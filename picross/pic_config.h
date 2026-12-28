@@ -52,6 +52,10 @@
 #define PI_LINUX_8664
 #define __PI_ARCH "linux x86-64"
 #endif
+#ifdef __aarch64__
+#define PI_LINUX_ARM64
+#define __PI_ARCH "linux arm64"
+#endif
 #endif
 
 #ifdef __APPLE__
@@ -76,6 +80,10 @@
 #ifdef __x86_64__
 #define PI_MACOSX_8664
 #define __PI_ARCH "macosx x86-64"
+#endif
+#ifdef __arm64__
+#define PI_MACOSX_ARM64
+#define __PI_ARCH "macosx arm64"
 #endif
 #endif
 

@@ -78,7 +78,7 @@ namespace
         {
             if((fd=socket(f,t,p))<0)
             {
-                pic::msg() << "can't open socket" << ": " << sys_errlist[errno] << pic::hurl;
+                pic::msg() << "can't open socket" << ": " << strerror(errno) << pic::hurl;
             }
         }
 
@@ -154,7 +154,7 @@ namespace
  
             if(bind(socket_.fd, (struct sockaddr*)&addr, sizeof(addr)))
             {
-                pic::msg() << "Can't bind sender socket" << ": " << sys_errlist[errno] << pic::hurl;
+                pic::msg() << "Can't bind sender socket" << ": " << strerror(errno) << pic::hurl;
             }
 
             getsockname(socket_.fd, (struct sockaddr*)&addr, &addrlen);
@@ -163,13 +163,13 @@ namespace
             u_char loopback=loop?1:0;
             if(setsockopt(socket_.fd, IPPROTO_IP, IP_MULTICAST_LOOP, (char *)&loopback, sizeof(loopback)) < 0)
             {
-                pic::msg() << "Can't setup looping" << ": " << sys_errlist[errno] << pic::hurl;
+                pic::msg() << "Can't setup looping" << ": " << strerror(errno) << pic::hurl;
             }
 
             u_char ttl=loop?0:1;
             if(setsockopt(socket_.fd, IPPROTO_IP, IP_MULTICAST_TTL, (char *)&ttl, sizeof(ttl)) < 0)
             {
-                pic::msg() << "Can't setup mcast ttl" << ": " << sys_errlist[errno] << pic::hurl;
+                pic::msg() << "Can't setup mcast ttl" << ": " << strerror(errno) << pic::hurl;
             }
 
             int ssz;
@@ -186,7 +186,7 @@ namespace
 
                 if(setsockopt(socket_.fd, SOL_SOCKET, SO_SNDBUF, (char *)&ssz, sizeof(ssz)) < 0)
                 {
-                    pic::msg() << "Can't set sndbuf size" << ": " << sys_errlist[errno] << pic::log;
+                    pic::msg() << "Can't set sndbuf size" << ": " << strerror(errno) << pic::log;
                 }
             }
 
@@ -202,7 +202,7 @@ namespace
 
             if(setsockopt(socket_.fd, IPPROTO_IP, IP_MULTICAST_IF, (char *)&mca, sizeof(mca)) < 0)
             {
-                pic::msg() << "Can't setup mcast if" << ": " << sys_errlist[errno] << pic::hurl;
+                pic::msg() << "Can't setup mcast if" << ": " << strerror(errno) << pic::hurl;
             }
 
         }
@@ -223,7 +223,7 @@ namespace
              ssize_t s = sendto(socket_.fd, (char *)data, len, 0, (struct sockaddr*)&group, sizeof(group));
              if(s != (int)len)
              {
-                pic::logmsg() << "Can't send multicast data on " << socket_.fd << ':' << (void *)this << ": " << sys_errlist[errno];
+                pic::logmsg() << "Can't send multicast data on " << socket_.fd << ':' << (void *)this << ": " << strerror(errno);
              }
         }
 
@@ -245,12 +245,12 @@ namespace
  
             if(setsockopt(socket_.fd, SOL_SOCKET, SO_REUSEADDR, (char *)&reuse, sizeof(reuse)) < 0)
             {
-                pic::msg() << "Can't setup mcast socket" << ": " << sys_errlist[errno] << pic::hurl;
+                pic::msg() << "Can't setup mcast socket" << ": " << strerror(errno) << pic::hurl;
             }
 
             if(setsockopt(socket_.fd, SOL_SOCKET, SO_REUSEPORT, (char *)&reuse, sizeof(reuse)) < 0)
             {
-                pic::msg() << "Can't setup mcast socket" << ": " << sys_errlist[errno] << pic::hurl;
+                pic::msg() << "Can't setup mcast socket" << ": " << strerror(errno) << pic::hurl;
             }
 
             int rsz;
@@ -267,7 +267,7 @@ namespace
 
                 if(setsockopt(socket_.fd, SOL_SOCKET, SO_RCVBUF, (char *)&rsz, sizeof(rsz)) < 0)
                 {
-                    pic::msg() << "Can't set rcvbuf size" << ": " << sys_errlist[errno] << pic::log;
+                    pic::msg() << "Can't set rcvbuf size" << ": " << strerror(errno) << pic::log;
                 }
             }
 
@@ -279,7 +279,7 @@ namespace
 
             if(setsockopt(socket_.fd, SOL_SOCKET, SO_RCVBUF, (char *)&rsz, sizeof(rsz)) < 0)
             {
-                pic::msg() << "Can't set rcvbuf size" << ": " << sys_errlist[errno] << pic::hurl;
+                pic::msg() << "Can't set rcvbuf size" << ": " << strerror(errno) << pic::hurl;
             }
 
             memset((char *) &addr, 0, sizeof(addr));
@@ -289,7 +289,7 @@ namespace
  
             if(bind(socket_.fd, (struct sockaddr*)&addr, sizeof(addr)))
             {
-                pic::msg() << "Can't bind mcast socket" << ": " << sys_errlist[errno] << pic::hurl;
+                pic::msg() << "Can't bind mcast socket" << ": " << strerror(errno) << pic::hurl;
             }
         }
 
@@ -328,7 +328,7 @@ namespace
 
             if(setsockopt(socket_.fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, (char *)&group, sizeof(group)) < 0)
             {
-                pic::msg() << "Can't join mcast socket: " << addr << ":" << sys_errlist[errno] << pic::log;
+                pic::msg() << "Can't join mcast socket: " << addr << ":" << strerror(errno) << pic::log;
             }
        }
 
@@ -353,7 +353,7 @@ namespace
 
             if(setsockopt(socket_.fd, IPPROTO_IP, IP_DROP_MEMBERSHIP, (char *)&group, sizeof(group)) < 0)
             {
-                pic::msg() << "Can't leave mcast socket: " << addr << ":" << sys_errlist[errno] << pic::log;
+                pic::msg() << "Can't leave mcast socket: " << addr << ":" << strerror(errno) << pic::log;
             }
         }
 
@@ -372,7 +372,7 @@ namespace
                     return 0;
                 }
 
-                pic::msg() << "error receiving multicast data" << ": " << sys_errlist[errno] << pic::hurl;
+                pic::msg() << "error receiving multicast data" << ": " << strerror(errno) << pic::hurl;
             }
 
             *addr = a.sin_addr.s_addr;
@@ -796,7 +796,7 @@ namespace
 
                 if((rv=::select(FD_SETSIZE,&r,0,0,&tv))<0)
                 {
-                    pic::msg() << "error in select: " << rv << ',' << sys_errlist[errno] << pic::hurl;
+                    pic::msg() << "error in select: " << rv << ',' << strerror(errno) << pic::hurl;
                 }
 
                 if(local_ || !process_monitor(&r))
@@ -956,7 +956,7 @@ struct pia::udpnet_t::impl_t: netbase_t
 
         if(ioctl(kevsock_.fd,SIOCSKEVFILT,&req) < 0)
         {
-            pic::msg() << "can't establish kernel event filter" << ": " << sys_errlist[errno] << pic::hurl;
+            pic::msg() << "can't establish kernel event filter" << ": " << strerror(errno) << pic::hurl;
         }
 
     }

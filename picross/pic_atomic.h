@@ -311,62 +311,28 @@ inline static int pic_atomicptrcas(void *p_, void *oval, void *nval)
 #endif
 #endif
 
-#ifdef PI_MACOSX
-
-#include <libkern/OSAtomic.h>
-
-#if defined(PI_MACOSX_86) || defined(PI_MACOSX_8664)
+#if defined(PI_MACOSX) || defined(PI_LINUX_ARM64)
 
 inline static uint32_t pic_atomicinc(pic_atomic_t *p)
 {
-    //__asm__ __volatile__("lock incl (%0);" :: "r" (p));
-    //return *p;
-    return (uint32_t)OSAtomicIncrement32Barrier((int32_t *)p);
+    return __atomic_add_fetch(p,1,__ATOMIC_SEQ_CST);
 }
 
 inline static uint32_t pic_atomicdec(pic_atomic_t *p)
 {
-    //__asm__ __volatile__("lock decl (%0);" :: "r" (p));
-    //return *p;
-    return (uint32_t)OSAtomicDecrement32Barrier((int32_t *)p);
+    return __atomic_sub_fetch(p,1,__ATOMIC_SEQ_CST);
 }
-
-#else
-
-inline static uint32_t pic_atomicinc(pic_atomic_t *p)
-{
-    return OSAtomicIncrement32Barrier((int32_t *)p);
-}
-
-inline static uint32_t pic_atomicdec(pic_atomic_t *p)
-{
-    return OSAtomicDecrement32Barrier((int32_t *)p);
-}
-
-#endif
 
 inline static int pic_atomiccas(pic_atomic_t *p, pic_atomic_t oval, pic_atomic_t nval)
 {
-    return OSAtomicCompareAndSwap32Barrier((int32_t)oval,(int32_t)nval,(int32_t *)p);
+    uint32_t expected = oval;
+    return __atomic_compare_exchange_n(p,&expected,nval,0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST);
 }
-
-#if defined(PI_MACOSX_86) || defined(PI_MACOSX_PPC32)
 
 inline static int pic_atomicptrcas(void *p, void *oval, void *nval)
 {
-    return OSAtomicCompareAndSwap32Barrier((int32_t)oval,(int32_t)nval,(int32_t *)p);
+    return __atomic_compare_exchange_n((void * volatile *)p,&oval,nval,0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST);
 }
-
-#endif
-
-#if defined(PI_MACOSX_8664) || defined(PI_MACOSX_PPC64)
-
-inline static int pic_atomicptrcas(void *p, void *oval, void *nval)
-{
-    return OSAtomicCompareAndSwap64Barrier((int64_t)oval,(int64_t)nval,(int64_t *)p);
-}
-
-#endif
 
 #endif
 

@@ -159,8 +159,12 @@ static void __realtime(pthread_t thread, int pri)
 
 void pic_set_fpu()
 {
-    // disable Intel denormal support to stop recursive DSP functions using high CPU for very small numbers
+    // disable denormal support to stop recursive DSP functions using high CPU for very small numbers
+#ifdef PI_MACOSX_ARM64
+    fesetenv(FE_DFL_DISABLE_DENORMS_ENV);
+#else
     fesetenv(FE_DFL_DISABLE_SSE_DENORMS_ENV);
+#endif
 }
 
 
@@ -208,7 +212,7 @@ bool pic_threadid_equal(pic_threadid_t a, pic_threadid_t b)
 
 static int __lock_stack()
 {
-    char stackstuff[16384];
+    char stackstuff[16384] = {0};
     mlock(stackstuff,sizeof(stackstuff));
     return 1;
 }

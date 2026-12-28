@@ -218,7 +218,7 @@ piw::samplearray_t::impl_t::impl_t(const char *filename, unsigned p, unsigned l)
 {
     fd = pic::fopen(filename,"rb");
 
-    if(fd<0)
+    if(!fd)
     {
         pic::msg() << "Can't open " << filename << pic::hurl;
     }
