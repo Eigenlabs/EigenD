@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import const, index, node, utils, domain, paths, async, timeout, logic, rpc
+from pi import const, index, node, utils, domain, paths, defer, timeout, logic, rpc
 from pi.logic.shortcuts import *
 
 import piw
@@ -256,7 +256,7 @@ class AtomProxy(node.Client):
             utils.log_exception()
 
     def add_sync(self):
-        r = async.Deferred()
+        r = defer.Deferred()
         if not self.__syncers and self.open():
             self.sync()
         if self.__syncers is None:
@@ -313,9 +313,9 @@ class AtomProxy(node.Client):
         try:
             node.Client.close_client(self)
         except:
-            print '************************'
+            print('************************')
             traceback.print_stack()
-            print '************************'
+            print('************************')
             raise
 
         if self.__syncers is not None:

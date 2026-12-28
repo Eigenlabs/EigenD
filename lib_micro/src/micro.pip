@@ -12,7 +12,7 @@ class passive[micro::passive_t]
     void sync()
     void set_ledcolour(unsigned,unsigned)
     void set_ledrgb(unsigned,unsigned,unsigned,unsigned)
-    stdstr debug()
+    stdbytes debug()
     void start_calibration_row(unsigned,unsigned)
     void set_calibration_range(unsigned short,unsigned short)
     void set_calibration_point(unsigned,unsigned short)

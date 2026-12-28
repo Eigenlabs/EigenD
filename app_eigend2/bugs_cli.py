@@ -25,7 +25,7 @@ import zipfile
 import glob
 import os.path
 import base64
-import httplib
+import http.client
 import mimetypes
 import os
 import datetime
@@ -38,7 +38,7 @@ class HttpError(RuntimeError):
 def file_bug(user,email,subj,desc):
     try:
         zf = resource.get_bugfile()
-        zip = zipfile.ZipFile(resource.WC(zf), 'w')
+        zip = zipfile.ZipFile(zf, 'w')
 
         zip.writestr('description',desc)
         zip.writestr('user',user)
@@ -49,7 +49,7 @@ def file_bug(user,email,subj,desc):
 
         def_state_file = resource.user_resource_file(resource.global_dir,resource.current_setup)
         for statefile in resource.glob_glob(def_state_file+'*'):
-            zip.write(resource.WC(statefile),resource.WC(os.path.join('Setup',os.path.basename(statefile))),compress_type=zipfile.ZIP_DEFLATED)
+            zip.write(statefile,os.path.join('Setup',os.path.basename(statefile)),compress_type=zipfile.ZIP_DEFLATED)
 
         # add the crash reports of today to the bug report
         if resource.is_macosx():
@@ -69,7 +69,7 @@ def file_bug(user,email,subj,desc):
         for file in resource.glob_glob(os.path.join(log_folder,"*")):
             path,filename = os.path.split(file)
             full_path = os.path.join('Log',filename)
-            zip.write(resource.WC(file),resource.WC(full_path),compress_type=zipfile.ZIP_DEFLATED )    
+            zip.write(file,full_path,compress_type=zipfile.ZIP_DEFLATED )    
         
         zip.close()
     except:
@@ -84,39 +84,39 @@ def post_multipart(host, selector, fields, files):
     Return the server's response page.
     """
     content_type, body = encode_multipart_formdata(fields, files)
-    h = httplib.HTTP(host)
-    h.putrequest('POST', selector)
-    h.putheader('content-type', content_type)
-    h.putheader('content-length', str(len(body)))
-    h.endheaders()
-    h.send(body)
-    errcode, errmsg, headers = h.getreply()
-    if errcode!=200:
-        raise HttpError('%s (%d)' % (errmsg,errcode))
+    h = http.client.HTTPConnection(host)
+    try:
+        h.request('POST', selector, body, {'content-type': content_type})
+        reply = h.getresponse()
+        if reply.status!=200:
+            raise HttpError('%s (%d)' % (reply.reason,reply.status))
+    finally:
+        h.close()
 
 def encode_multipart_formdata(fields, files):
     """
     fields is a sequence of (name, value) elements for regular form fields.
     files is a sequence of (name, filename, value) elements for data to be uploaded as files
-    Return (content_type, body) ready for httplib.HTTP instance
+    The values are bytes, and so is the body
+    Return (content_type, body) ready for an http.client.HTTPConnection
     """
     BOUNDARY = '----------ThIs_Is_tHe_bouNdaRY_$'
-    CRLF = '\r\n'
+    CRLF = b'\r\n'
     L = []
     for (key, value) in fields:
-        L.append('--' + BOUNDARY)
-        L.append('Content-Disposition: form-data; name="%s"' % key)
-        L.append('')
+        L.append(('--' + BOUNDARY).encode())
+        L.append(('Content-Disposition: form-data; name="%s"' % key).encode())
+        L.append(b'')
         L.append(value)
     for (key, filename, value) in files:
-        L.append('--' + BOUNDARY)
-        L.append('Content-Disposition: form-data; name="%s"; filename="%s"' % (key, filename))
-        L.append('Content-Type: %s' % get_content_type(filename))
-        L.append('Content-Transfer-Encoding: base64')
-        L.append('')
-        L.append(base64.encodestring(value))
-    L.append('--' + BOUNDARY + '--')
-    L.append('')
+        L.append(('--' + BOUNDARY).encode())
+        L.append(('Content-Disposition: form-data; name="%s"; filename="%s"' % (key, filename)).encode())
+        L.append(('Content-Type: %s' % get_content_type(filename)).encode())
+        L.append(b'Content-Transfer-Encoding: base64')
+        L.append(b'')
+        L.append(base64.encodebytes(value))
+    L.append(('--' + BOUNDARY + '--').encode())
+    L.append(b'')
     body = CRLF.join(L)
     content_type = 'multipart/form-data; boundary=%s' % BOUNDARY
     return content_type, body
@@ -126,12 +126,12 @@ def get_content_type(filename):
 
 def get_bug():
     dir = resource.user_resource_dir(resource.bugs_dir,version='')
-    print 'checking '+dir
+    print('checking '+dir)
     bugs = resource.glob_glob(os.path.join(dir,'*.zip'))
     return bugs[0] if bugs else None
 
 def send_bug(bug):
-    zip = zipfile.ZipFile(resource.WC(bug), 'r')
+    zip = zipfile.ZipFile(bug, 'r')
     subject = zip.read('subject')
     user = zip.read('user')
     email = zip.read('email')
@@ -149,13 +149,13 @@ def send_one_bug():
         return 0
 
     try:
-        print 'sending '+bug
+        print('sending '+bug)
         send_bug(bug)
         resource.os_unlink(bug)
-        print 'sent '+bug
+        print('sent '+bug)
         return 1
     except:
-        print 'failed to send '+bug
+        print('failed to send '+bug)
         return -1
 
 class BugsLogger(object):
@@ -168,7 +168,7 @@ class BugsLogger(object):
             self.logfile.write(msg)
             self.logfile.flush()
         else:
-            print >>sys.__stdout__,self.name,msg,
+            print(self.name,msg, end=' ', file=sys.__stdout__)
 
 def cli():
     parser = optparse.OptionParser()
@@ -181,25 +181,25 @@ def cli():
 
     lock = resource.LockFile(name)
     if not lock.lock():
-        print 'cannot get lock: aborting'
+        print('cannot get lock: aborting')
         sys.exit(-1)
 
     if not opts.stdout:
         sys.stdout = BugsLogger(name)
 
-    print 'starting bugfiler'
+    print('starting bugfiler')
     try:
-        print 'bugfiler running'
+        print('bugfiler running')
         while send_one_bug()>0:
-            print 'more bugs to send'
+            print('more bugs to send')
             continue
-        print 'bugfiler done'
+        print('bugfiler done')
     except:
         import traceback
-        print 'exception raised' 
-        print 'start traceback:'
+        print('exception raised') 
+        print('start traceback:')
         exeinfo = traceback.format_exc(limit=None)
-        print exeinfo
+        print(exeinfo)
         picross.exit(0)
 
-    print 'bugfiler exiting'
+    print('bugfiler exiting')

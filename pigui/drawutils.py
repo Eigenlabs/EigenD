@@ -82,7 +82,7 @@ def drawWindowHeader(parent,title,dc,blank=False):
     drawHeader(parent.GetSize(),title,dc,blank=blank)  
 
 def drawHeader(size,title,dc,position=(0,0),blank=False):
-    print 'drawHeader',title 
+    print('drawHeader',title) 
     if blank:
         viewBackground=colours.defaultViewBackground
         dc.SetPen(wx.Pen(viewBackground))
@@ -223,10 +223,10 @@ class rectangle:
     
     def getMidPoints(self):
         midPoints=[]
-        midPoints.append(mathutils.point(self.x,self.y+(self.h/2)))
-        midPoints.append(mathutils.point(self.x+self.w,self.y+(self.h/2)))
-        midPoints.append(mathutils.point((self.x+self.w/2),self.y))
-        midPoints.append(mathutils.point((self.x+self.w/2),self.y+self.h))
+        midPoints.append(mathutils.point(self.x,self.y+(self.h//2)))
+        midPoints.append(mathutils.point(self.x+self.w,self.y+(self.h//2)))
+        midPoints.append(mathutils.point((self.x+self.w//2),self.y))
+        midPoints.append(mathutils.point((self.x+self.w//2),self.y+self.h))
         return midPoints
 
     def getConnectionPoints(self):
@@ -373,7 +373,7 @@ class filledTitleItem:
         self.y=self.y-dyOffset
 
     def draw(self,dc):
-        print 'filledTitleItem:draw'
+        print('filledTitleItem:draw')
         pts,weight=fonts.setTableTitleFont(dc)
         dc.GradientFillLinear(wx.Rect(self.x,self.y,self.w,self.h),colours.titleBarGradient1,colours.titleBarGradient2,wx.SOUTH)
         x=self.x+0.5*(self.w-(dc.GetTextExtent(self.text)[0]))
@@ -400,7 +400,7 @@ class columnHeader:
         self.y=self.y-dyOffset
 
     def draw(self,dc):
-        print 'columnHeader:draw'
+        print('columnHeader:draw')
         pts,weight=fonts.setSubTableTitleFont(dc)
         h=dc.GetTextExtent('0')[1]
         dc.GradientFillLinear(wx.Rect(self.x,self.y,self.w,h),colours.titleBarGradient1,colours.titleBarGradient2,wx.SOUTH)
@@ -525,6 +525,8 @@ class line:
     def __eq__(self,other):
         
         return isinstance(other,line) and  self.v.getP1()==other.v.getP1() and self.v.getP2()==other.v.getP2()
+
+    __hash__ = object.__hash__
 
     def setDirectional(self,directional):
         self.directional=directional

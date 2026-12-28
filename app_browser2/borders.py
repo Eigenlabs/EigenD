@@ -141,7 +141,7 @@ class TopPanel(wx.Window):
         self.Bind(wx.EVT_PAINT, self.onPaint)
 
     def setLabel(self,label):
-        print 'setlabel',label
+        print('setlabel',label)
         self.title=label
         self.doPaint(wx.ClientDC(self))
         self.Refresh()
@@ -151,7 +151,7 @@ class TopPanel(wx.Window):
         pass
 
     def update(self):
-        print 'TopPanel update'
+        print('TopPanel update')
         title=''
         s=self.getTitle()
         if s:
@@ -166,7 +166,7 @@ class TopPanel(wx.Window):
     def doPaint(self,dc):
         font=wx.SystemSettings_GetFont(wx.SYS_DEFAULT_GUI_FONT)
         font.SetPointSize(11)
-	dc.SetFont(font)
+        dc.SetFont(font)
 
         size=self.GetClientSize()
         dc.GradientFillLinear(wx.Rect(0,0,size[0],size[1]),colours.horPanelGradient1,colours.horPanelGradient2,wx.SOUTH)

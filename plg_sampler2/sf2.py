@@ -132,7 +132,7 @@ class ZoneBuilder:
         for m in range(ms,me): self.__addmod(mod[m])
 
         if add:
-            for k,v in add.gen.iteritems():
+            for k,v in add.gen.items():
                 if k in gen_preset_ignore:
                     continue
 
@@ -177,7 +177,7 @@ class ZoneBuilder:
         rf = mtof(rk,transpose)
 
         looping = False
-        if self.gen.has_key(GEN_SAMPLEMODE):
+        if GEN_SAMPLEMODE in self.gen:
             if self.gen[GEN_SAMPLEMODE] != 0:
                 looping = True
 
@@ -201,8 +201,8 @@ class ZoneBuilder:
         return str(self.gen)
 
 def load_soundfont(file,bk,pre,transpose):
-    print 'loading bank',bk,'preset',pre,'from',file
-    f = resource.file_open(file,'rb',0)
+    print('loading bank',bk,'preset',pre,'from',file)
+    f = resource.file_open(file,'rb')
     sf = SF2.read(f,name=file)
     f.close()
 
@@ -232,7 +232,7 @@ def load_soundfont(file,bk,pre,transpose):
         if inst is not None:
             for ii in range(sf['pdta']['inst'][inst][1],sf['pdta']['inst'][inst+1][1]):
                 izb = ZoneBuilder(sf['pdta']['ibag'],sf['pdta']['igen'],sf['pdta']['imod'],ii,base=gizb,add=pzb)
-                if izb.gen.has_key(GEN_SAMPLEID):
+                if GEN_SAMPLEID in izb.gen:
                     p.add_zone(izb.zone(sf['sdta']['smpl'],sf['pdta']['shdr'],transpose))
                 else:
                     if gizb is None:
@@ -246,12 +246,10 @@ def load_soundfont(file,bk,pre,transpose):
 SF2info = Root('sfbk', List(pdta=List(phdr=StructList('<20sHH14x'))))
 
 def __trim(s):
-    if s.count('\0'):
-        return s[:s.index('\0')]
-    return s
+    return s.split(b'\0')[0].decode('latin-1')
 
 def sf_info(file):
-    file = resource.file_open(file,'rb',0)
+    file = resource.file_open(file,'rb')
     data = SF2info.read(file)
     file.close()
     for n,p,b in data['pdta']['phdr'][:-1]:

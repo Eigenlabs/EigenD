@@ -19,7 +19,7 @@
 #
 
 
-from pi import index,proxy,atom,domain,policy,bundles,async,logic,rpc,paths
+from pi import index,proxy,atom,domain,policy,bundles,defer,logic,rpc,paths
 import piw
 
 class FinderProxy(proxy.AtomProxy):
@@ -94,17 +94,17 @@ class Talker(atom.Atom):
 
         self.set_phrase(v)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def load_state(self,state,delegate,phase):
         self.__loading = True
         yield atom.Atom.load_state(self,state,delegate,phase)
         self.__loading = False
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def builtin_set_value(self,v):
         result = self.set_phrase(v)
         yield result
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
     def make_connection(self,index,dsc):
         return logic.make_term('conn',index,1,dsc.args[0],dsc.args[1],None)
@@ -139,7 +139,7 @@ class Talker(atom.Atom):
 
     def __phrase_done(self,r,*a,**kw):
         self.__running.remove(r)
-        print 'running:',self.__running
+        print('running:',self.__running)
 
         self.__active_phrase_operation = False 
 
@@ -173,12 +173,12 @@ class Talker(atom.Atom):
         else:
             self.__active_phrase_operation = False 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __clear_phrase(self):
         interp = self.get_property_string('interpreter')
         actions = self.get_property_string('actions')
 
-        print 'clear phrase',interp,actions
+        print('clear phrase',interp,actions)
 
         if actions and interp:
             r = rpc.invoke_rpc(interp,'cancel_action',actions)
@@ -188,19 +188,19 @@ class Talker(atom.Atom):
         self.del_property('actions')
         self.del_property('help')
         self.set_value('')
-        if self.has_key(1):
+        if 1 in self:
             self[1].clear_connections()
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __set_phrase(self,v):
         result = self.__clear_phrase()
         yield result
 
         interp = self.__finder.fetch()
         if not interp:
-            yield async.Coroutine.failure('no interpreter')
+            yield defer.Coroutine.failure('no interpreter')
 
-        print 'set phrase',interp,v
+        print('set phrase',interp,v)
 
         actions = logic.render_term(logic.make_term('phrase',self[2].id(),v))
         result = rpc.invoke_rpc(interp,'create_action',actions)
@@ -208,7 +208,7 @@ class Talker(atom.Atom):
         yield result
 
         if not result.status():
-            yield async.Coroutine.failure(*result.args(),**result.kwds())
+            yield defer.Coroutine.failure(*result.args(),**result.kwds())
 
         actions = result.args()[0]
         self.set_property_string('interpreter',interp)
@@ -222,8 +222,8 @@ class Talker(atom.Atom):
                 if a.args[1]:
                     c.append(self.make_connection(i,a.args[1]))
 
-        if self.has_key(1):
+        if 1 in self:
             self[1].set_connections(logic.render_termlist(c))
 
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 

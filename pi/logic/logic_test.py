@@ -21,12 +21,12 @@
 
 import unittest
 
-import engine
-import terms
-import parse
-import builtin
-import fixture
-from shortcuts import *
+from . import engine
+from . import terms
+from . import parse
+from . import builtin
+from . import fixture
+from .shortcuts import *
 
 PR = parse.parse_rule
 PT = parse.parse_term
@@ -73,44 +73,44 @@ class meta_test(fixture.Fixture):
 class compare_test(unittest.TestCase):
 
     def test_clause_cmp(self):
-        self.failUnless(PC('1') < PC('2'))
-        self.failUnless(PC('2') > PC('1'))
-        self.failUnless(PC('1') == PC('1'))
-        self.failUnless(PC('2') == PC('2'))
-        self.failUnless(PC('2') != PC('1'))
-        self.failUnless(PC('1') != PC('2'))
+        self.assertTrue(PC('1') < PC('2'))
+        self.assertTrue(PC('2') > PC('1'))
+        self.assertTrue(PC('1') == PC('1'))
+        self.assertTrue(PC('2') == PC('2'))
+        self.assertTrue(PC('2') != PC('1'))
+        self.assertTrue(PC('1') != PC('2'))
 
     def test_term_pred_cmp(self):
-        self.failUnless(PT('a1()') < PT('a2()'))
-        self.failUnless(PT('a2()') > PT('a1()'))
-        self.failUnless(PT('a1()') == PT('a1()'))
-        self.failUnless(PT('a2()') == PT('a2()'))
-        self.failUnless(PT('a1()') != PT('a2()'))
-        self.failUnless(PT('a2()') != PT('a1()'))
+        self.assertTrue(PT('a1()') < PT('a2()'))
+        self.assertTrue(PT('a2()') > PT('a1()'))
+        self.assertTrue(PT('a1()') == PT('a1()'))
+        self.assertTrue(PT('a2()') == PT('a2()'))
+        self.assertTrue(PT('a1()') != PT('a2()'))
+        self.assertTrue(PT('a2()') != PT('a1()'))
 
     def test_term_arg1_cmp(self):
-        self.failUnless(PT('a(1)') < PT('a(2)'))
-        self.failUnless(PT('a(2)') > PT('a(1)'))
-        self.failUnless(PT('a(1)') == PT('a(1)'))
-        self.failUnless(PT('a(2)') == PT('a(2)'))
-        self.failUnless(PT('a(1)') != PT('a(2)'))
-        self.failUnless(PT('a(2)') != PT('a(1)'))
+        self.assertTrue(PT('a(1)') < PT('a(2)'))
+        self.assertTrue(PT('a(2)') > PT('a(1)'))
+        self.assertTrue(PT('a(1)') == PT('a(1)'))
+        self.assertTrue(PT('a(2)') == PT('a(2)'))
+        self.assertTrue(PT('a(1)') != PT('a(2)'))
+        self.assertTrue(PT('a(2)') != PT('a(1)'))
 
     def test_term_arg2_cmp(self):
-        self.failUnless(PT('a(1,1)') < PT('a(1,2)'))
-        self.failUnless(PT('a(1,2)') > PT('a(1,1)'))
-        self.failUnless(PT('a(1,1)') == PT('a(1,1)'))
-        self.failUnless(PT('a(1,2)') == PT('a(1,2)'))
-        self.failUnless(PT('a(1,1)') != PT('a(1,2)'))
-        self.failUnless(PT('a(1,2)') != PT('a(1,1)'))
+        self.assertTrue(PT('a(1,1)') < PT('a(1,2)'))
+        self.assertTrue(PT('a(1,2)') > PT('a(1,1)'))
+        self.assertTrue(PT('a(1,1)') == PT('a(1,1)'))
+        self.assertTrue(PT('a(1,2)') == PT('a(1,2)'))
+        self.assertTrue(PT('a(1,1)') != PT('a(1,2)'))
+        self.assertTrue(PT('a(1,2)') != PT('a(1,1)'))
 
     def test_term_deep_cmp(self):
-        self.failUnless(PT('a(1,b(1))') < PT('a(1,b(2))'))
-        self.failUnless(PT('a(1,b(2))') > PT('a(1,b(1))'))
-        self.failUnless(PT('a(1,b(1))') == PT('a(1,b(1))'))
-        self.failUnless(PT('a(1,b(2))') == PT('a(1,b(2))'))
-        self.failUnless(PT('a(1,b(1))') != PT('a(1,b(2))'))
-        self.failUnless(PT('a(1,b(2))') != PT('a(1,b(1))'))
+        self.assertTrue(PT('a(1,b(1))') < PT('a(1,b(2))'))
+        self.assertTrue(PT('a(1,b(2))') > PT('a(1,b(1))'))
+        self.assertTrue(PT('a(1,b(1))') == PT('a(1,b(1))'))
+        self.assertTrue(PT('a(1,b(2))') == PT('a(1,b(2))'))
+        self.assertTrue(PT('a(1,b(1))') != PT('a(1,b(2))'))
+        self.assertTrue(PT('a(1,b(2))') != PT('a(1,b(1))'))
 
 class render_test(unittest.TestCase):
 
@@ -129,27 +129,27 @@ class render_test(unittest.TestCase):
         self.list4 = (self.const,self.const)
 
     def test_const(self):
-        self.assertEquals(str(self.const),"andrew")
+        self.assertEqual(str(self.const),"andrew")
         
     def test_variable(self):
-        self.assertEquals(str(self.variable),"Andrew")
+        self.assertEqual(str(self.variable),"Andrew")
         
     def test_term(self):
-        self.assertEquals(str(self.term1),"andrew()")
-        self.assertEquals(str(self.term2),"andrew(andrew,Andrew)")
+        self.assertEqual(str(self.term1),"andrew()")
+        self.assertEqual(str(self.term2),"andrew(andrew,Andrew)")
         
     def test_split(self):
-        self.assertEquals(str(self.split),"[Andrew|Andrew]")
+        self.assertEqual(str(self.split),"[Andrew|Andrew]")
         
     def test_rule(self):
-        self.assertEquals(str(self.rule1),"andrew().")
-        self.assertEquals(str(self.rule2),"andrew(andrew,Andrew):-andrew(andrew,Andrew),andrew(andrew,Andrew).")
+        self.assertEqual(str(self.rule1),"andrew().")
+        self.assertEqual(str(self.rule2),"andrew(andrew,Andrew):-andrew(andrew,Andrew),andrew(andrew,Andrew).")
 
     def test_list(self):
-        self.assertEquals(terms.render_term(self.list0),"[]")
-        self.assertEquals(terms.render_term(self.list1),"[andrew]")
-        self.assertEquals(terms.render_term(self.list2),"[andrew,Andrew]")
-        self.assertEquals(terms.render_term(self.list3),"[andrew,Andrew,[Andrew|Andrew]]")
+        self.assertEqual(terms.render_term(self.list0),"[]")
+        self.assertEqual(terms.render_term(self.list1),"[andrew]")
+        self.assertEqual(terms.render_term(self.list2),"[andrew,Andrew]")
+        self.assertEqual(terms.render_term(self.list3),"[andrew,Andrew,[Andrew|Andrew]]")
 
 class list_test(unittest.TestCase):
 
@@ -162,37 +162,37 @@ class list_test(unittest.TestCase):
         self.liste = ( )
 
     def check_invariants(self):
-        self.assertEquals(PC('[a,b,c,d,e]'),self.term1)
-        self.assertEquals(PC('[f,g,h,i,j]'),self.term2)
-        self.assertEquals(PC('[]'),self.terme)
+        self.assertEqual(PC('[a,b,c,d,e]'),self.term1)
+        self.assertEqual(PC('[f,g,h,i,j]'),self.term2)
+        self.assertEqual(PC('[]'),self.terme)
 
     def test_length(self):
-        self.assertEquals(len(self.term1),5)
-        self.assertEquals(len(self.term2),5)
-        self.assertEquals(len(self.terme),0)
+        self.assertEqual(len(self.term1),5)
+        self.assertEqual(len(self.term2),5)
+        self.assertEqual(len(self.terme),0)
 
     def test_make_decode(self):
-        self.assertEquals(self.term1,self.list1)
-        self.assertEquals(self.term2,self.list2)
-        self.assertEquals(self.terme,self.liste)
-        self.assertEquals(self.term1,self.list1)
-        self.assertEquals(self.term2,self.list2)
-        self.assertEquals(self.terme,self.liste)
+        self.assertEqual(self.term1,self.list1)
+        self.assertEqual(self.term2,self.list2)
+        self.assertEqual(self.terme,self.liste)
+        self.assertEqual(self.term1,self.list1)
+        self.assertEqual(self.term2,self.list2)
+        self.assertEqual(self.terme,self.liste)
         self.check_invariants()
 
     def test_join(self):
-        self.assertEquals(self.term1+self.term2,(self.list1+self.list2))
-        self.assertEquals(self.term1+self.term2,self.list1+self.list2)
-        self.assertEquals(self.terme+self.term2,(self.liste+self.list2))
-        self.assertEquals(self.terme+self.term2,self.liste+self.list2)
-        self.assertEquals(self.term1+self.terme,(self.list1+self.liste))
-        self.assertEquals(self.term1+self.terme,self.list1+self.liste)
+        self.assertEqual(self.term1+self.term2,(self.list1+self.list2))
+        self.assertEqual(self.term1+self.term2,self.list1+self.list2)
+        self.assertEqual(self.terme+self.term2,(self.liste+self.list2))
+        self.assertEqual(self.terme+self.term2,self.liste+self.list2)
+        self.assertEqual(self.term1+self.terme,(self.list1+self.liste))
+        self.assertEqual(self.term1+self.terme,self.list1+self.liste)
         self.check_invariants()
 
     def test_iter(self):
-        self.assertEquals(tuple([ e for e in self.term1]), self.list1)
-        self.assertEquals(tuple([ e for e in self.term2]), self.list2)
-        self.assertEquals(tuple([ e for e in self.terme]), self.liste)
+        self.assertEqual(tuple([ e for e in self.term1]), self.list1)
+        self.assertEqual(tuple([ e for e in self.term2]), self.list2)
+        self.assertEqual(tuple([ e for e in self.terme]), self.liste)
         self.check_invariants()
         
 class construction_test(unittest.TestCase):
@@ -213,101 +213,101 @@ class construction_test(unittest.TestCase):
         self.list4 = (self.const,self.const)
 
     def check_list0(self,list):
-        self.assertEquals(True, terms.is_list(list))
-        self.assertEquals(True, terms.is_bound(list))
-        self.assertEquals(False, terms.is_unbound(list))
-        self.assertEquals(True, terms.is_list(list))
-        self.assertEquals(False, terms.is_split(list))
+        self.assertEqual(True, terms.is_list(list))
+        self.assertEqual(True, terms.is_bound(list))
+        self.assertEqual(False, terms.is_unbound(list))
+        self.assertEqual(True, terms.is_list(list))
+        self.assertEqual(False, terms.is_split(list))
 
     def check_list1(self,list,e1):
-        self.assertEquals(terms.is_bound(e1), terms.is_bound(list))
-        self.assertEquals(tuple, list.__class__)
-        self.assertEquals(1, len(list))
-        self.assertEquals(e1, list[0])
+        self.assertEqual(terms.is_bound(e1), terms.is_bound(list))
+        self.assertEqual(tuple, list.__class__)
+        self.assertEqual(1, len(list))
+        self.assertEqual(e1, list[0])
         self.check_list0(list[1:])
 
     def check_list2(self,list,e1,e2):
-        self.assertEquals(terms.is_bound(e1) and terms.is_bound(e2), terms.is_bound(list))
-        self.assertEquals(tuple, list.__class__)
-        self.assertEquals(2, len(list))
-        self.assertEquals(e1, list[0])
+        self.assertEqual(terms.is_bound(e1) and terms.is_bound(e2), terms.is_bound(list))
+        self.assertEqual(tuple, list.__class__)
+        self.assertEqual(2, len(list))
+        self.assertEqual(e1, list[0])
         self.check_list1(list[1:],e2)
 
     def check_list3(self,list,e1,e2,e3):
-        self.assertEquals(terms.is_bound(e1) and terms.is_bound(e2) and terms.is_bound(e3), terms.is_bound(list))
-        self.assertEquals(tuple, list.__class__)
-        self.assertEquals(3, len(list))
-        self.assertEquals(e1, list[0])
+        self.assertEqual(terms.is_bound(e1) and terms.is_bound(e2) and terms.is_bound(e3), terms.is_bound(list))
+        self.assertEqual(tuple, list.__class__)
+        self.assertEqual(3, len(list))
+        self.assertEqual(e1, list[0])
         self.check_list2(list[1:],e2,e3)
 
     def test_const(self):
-        self.assertEquals(True, terms.is_const(self.const))
-        self.assertEquals(True, terms.is_bound(self.const))
-        self.assertEquals(False, terms.is_variable(self.const))
-        self.assertEquals(False, terms.is_term(self.const))
-        self.assertEquals(False, terms.is_unbound(self.const))
-        self.assertEquals(False, terms.is_list(self.const))
+        self.assertEqual(True, terms.is_const(self.const))
+        self.assertEqual(True, terms.is_bound(self.const))
+        self.assertEqual(False, terms.is_variable(self.const))
+        self.assertEqual(False, terms.is_term(self.const))
+        self.assertEqual(False, terms.is_unbound(self.const))
+        self.assertEqual(False, terms.is_list(self.const))
 
-        self.assertEquals(True, terms.is_const(True))
-        self.assertEquals(True, terms.is_bound(True))
-        self.assertEquals(False, terms.is_variable(True))
-        self.assertEquals(False, terms.is_term(True))
-        self.assertEquals(False, terms.is_unbound(True))
-        self.assertEquals(False, terms.is_list(True))
+        self.assertEqual(True, terms.is_const(True))
+        self.assertEqual(True, terms.is_bound(True))
+        self.assertEqual(False, terms.is_variable(True))
+        self.assertEqual(False, terms.is_term(True))
+        self.assertEqual(False, terms.is_unbound(True))
+        self.assertEqual(False, terms.is_list(True))
 
-        self.assertEquals(True, terms.is_const(False))
-        self.assertEquals(True, terms.is_bound(False))
-        self.assertEquals(False, terms.is_variable(False))
-        self.assertEquals(False, terms.is_term(False))
-        self.assertEquals(False, terms.is_unbound(False))
-        self.assertEquals(False, terms.is_list(False))
+        self.assertEqual(True, terms.is_const(False))
+        self.assertEqual(True, terms.is_bound(False))
+        self.assertEqual(False, terms.is_variable(False))
+        self.assertEqual(False, terms.is_term(False))
+        self.assertEqual(False, terms.is_unbound(False))
+        self.assertEqual(False, terms.is_list(False))
 
     def test_variable(self):
-        self.assertEquals(False, terms.is_const(self.variable))
-        self.assertEquals(False, terms.is_bound(self.variable))
-        self.assertEquals(True, terms.is_variable(self.variable))
-        self.assertEquals(False, terms.is_term(self.variable))
-        self.assertEquals(True, terms.is_unbound(self.variable))
-        self.assertEquals(False, terms.is_list(self.variable))
+        self.assertEqual(False, terms.is_const(self.variable))
+        self.assertEqual(False, terms.is_bound(self.variable))
+        self.assertEqual(True, terms.is_variable(self.variable))
+        self.assertEqual(False, terms.is_term(self.variable))
+        self.assertEqual(True, terms.is_unbound(self.variable))
+        self.assertEqual(False, terms.is_list(self.variable))
 
     def test_term(self):
-        self.assertEquals('andrew', self.term1.pred)
-        self.assertEquals('andrew', self.term2.pred)
-        self.assertEquals('andrew', self.term3.pred)
+        self.assertEqual('andrew', self.term1.pred)
+        self.assertEqual('andrew', self.term2.pred)
+        self.assertEqual('andrew', self.term3.pred)
 
-        self.assertEquals(False, terms.is_const(self.term1))
-        self.assertEquals(True, terms.is_bound(self.term1))
-        self.assertEquals(False, terms.is_variable(self.term1))
-        self.assertEquals(True, terms.is_term(self.term1))
-        self.assertEquals(False, terms.is_unbound(self.term1))
-        self.assertEquals(False, terms.is_list(self.term1))
+        self.assertEqual(False, terms.is_const(self.term1))
+        self.assertEqual(True, terms.is_bound(self.term1))
+        self.assertEqual(False, terms.is_variable(self.term1))
+        self.assertEqual(True, terms.is_term(self.term1))
+        self.assertEqual(False, terms.is_unbound(self.term1))
+        self.assertEqual(False, terms.is_list(self.term1))
     
-        self.assertEquals(False, terms.is_const(self.term2))
-        self.assertEquals(False, terms.is_bound(self.term2))
-        self.assertEquals(False, terms.is_variable(self.term2))
-        self.assertEquals(True, terms.is_term(self.term2))
-        self.assertEquals(True, terms.is_unbound(self.term2))
-        self.assertEquals(False, terms.is_list(self.term2))
+        self.assertEqual(False, terms.is_const(self.term2))
+        self.assertEqual(False, terms.is_bound(self.term2))
+        self.assertEqual(False, terms.is_variable(self.term2))
+        self.assertEqual(True, terms.is_term(self.term2))
+        self.assertEqual(True, terms.is_unbound(self.term2))
+        self.assertEqual(False, terms.is_list(self.term2))
     
-        self.assertEquals(False, terms.is_const(self.term3))
-        self.assertEquals(True, terms.is_bound(self.term3))
-        self.assertEquals(False, terms.is_variable(self.term3))
-        self.assertEquals(True, terms.is_term(self.term3))
-        self.assertEquals(False, terms.is_unbound(self.term3))
-        self.assertEquals(False, terms.is_list(self.term3))
+        self.assertEqual(False, terms.is_const(self.term3))
+        self.assertEqual(True, terms.is_bound(self.term3))
+        self.assertEqual(False, terms.is_variable(self.term3))
+        self.assertEqual(True, terms.is_term(self.term3))
+        self.assertEqual(False, terms.is_unbound(self.term3))
+        self.assertEqual(False, terms.is_list(self.term3))
     
     def test_split(self):
-        self.assertEquals(True, terms.is_split(self.split))
-        self.assertEquals(False, terms.is_term(self.split))
-        self.assertEquals(False, terms.is_bound(self.split))
-        self.assertEquals(self.variable, self.split.head)
-        self.assertEquals(self.variable, self.split.tail)
+        self.assertEqual(True, terms.is_split(self.split))
+        self.assertEqual(False, terms.is_term(self.split))
+        self.assertEqual(False, terms.is_bound(self.split))
+        self.assertEqual(self.variable, self.split.head)
+        self.assertEqual(self.variable, self.split.tail)
 
     def test_rule(self):
-        self.assertEquals(self.term1, self.rule1.head)
-        self.assertEquals((),self.rule1.goals)
-        self.assertEquals(self.term2, self.rule2.head)
-        self.assertEquals((self.term2,self.term2),self.rule2.goals)
+        self.assertEqual(self.term1, self.rule1.head)
+        self.assertEqual((),self.rule1.goals)
+        self.assertEqual(self.term2, self.rule2.head)
+        self.assertEqual((self.term2,self.term2),self.rule2.goals)
 
     def test_list(self):
         self.check_list0(self.list0)
@@ -325,83 +325,83 @@ class construction_test(unittest.TestCase):
 class parse_test(unittest.TestCase):
 
     def test_constant(self):
-        self.assertEquals('andrew',PC('andrew'))
-        self.assertEquals(1,PC('1'))
-        self.assertEquals(1.1,PC('1.1'))
-        self.assertEquals(True,PC('True'))
-        self.assertEquals(False,PC('False'))
-        self.assertEquals(None,PC('None'))
+        self.assertEqual('andrew',PC('andrew'))
+        self.assertEqual(1,PC('1'))
+        self.assertEqual(1.1,PC('1.1'))
+        self.assertEqual(True,PC('True'))
+        self.assertEqual(False,PC('False'))
+        self.assertEqual(None,PC('None'))
         
     def test_variable(self):
-        self.assertEquals(V('Andrew'),PC('Andrew'))
+        self.assertEqual(V('Andrew'),PC('Andrew'))
         
     def test_clause(self):
-        self.assertEquals('andrew',PC('andrew'))
-        self.assertEquals(T('andrew'),PC('andrew()'))
-        self.assertEquals(T('andrew','owen'),PC('andrew(owen)'))
-        self.assertEquals(T('andrew','owen','nicholas'),PC('andrew(owen,nicholas)'))
-        self.assertEquals(T('andrew','owen',V('Nicholas'),('a',S(V('B'),V('C')))),PC('andrew(owen,Nicholas,[a,[B|C]])'))
-        self.assertEquals('a string',PC("'a string'"))
-        self.assertEquals('a string',PC("'a string'"))
-        self.assertEquals(T('andrew',True),PC("andrew(True)"))
-        self.assertEquals(T('andrew',False),PC("andrew(False)"))
-        self.assertEquals(T('andrew',None),PC("andrew(None)"))
+        self.assertEqual('andrew',PC('andrew'))
+        self.assertEqual(T('andrew'),PC('andrew()'))
+        self.assertEqual(T('andrew','owen'),PC('andrew(owen)'))
+        self.assertEqual(T('andrew','owen','nicholas'),PC('andrew(owen,nicholas)'))
+        self.assertEqual(T('andrew','owen',V('Nicholas'),('a',S(V('B'),V('C')))),PC('andrew(owen,Nicholas,[a,[B|C]])'))
+        self.assertEqual('a string',PC("'a string'"))
+        self.assertEqual('a string',PC("'a string'"))
+        self.assertEqual(T('andrew',True),PC("andrew(True)"))
+        self.assertEqual(T('andrew',False),PC("andrew(False)"))
+        self.assertEqual(T('andrew',None),PC("andrew(None)"))
         
     def test_split(self):
-        self.assertEquals(S(V('A'),V('B')),PC('[A|B]'))
+        self.assertEqual(S(V('A'),V('B')),PC('[A|B]'))
         
     def test_list(self):
-        self.assertEquals((),PC('[]'))
-        self.assertEquals(('a',),PC('[a]'))
-        self.assertEquals(('a','b'),PC('[a,b]'))
-        self.assertEquals(('a',V('B'),T('t','a')),PC('[a,B,t(a)]'))
-        self.assertEquals((('a',V('B'),T('t','a')),),PC('[[a,B,t(a)]]'))
+        self.assertEqual((),PC('[]'))
+        self.assertEqual(('a',),PC('[a]'))
+        self.assertEqual(('a','b'),PC('[a,b]'))
+        self.assertEqual(('a',V('B'),T('t','a')),PC('[a,B,t(a)]'))
+        self.assertEqual((('a',V('B'),T('t','a')),),PC('[[a,B,t(a)]]'))
         
     def test_term(self):
-        self.assertEquals(T('andrew'),PT('andrew()'))
+        self.assertEqual(T('andrew'),PT('andrew()'))
         self.assertRaises(parse.ParseError,PT,'andrew')
         self.assertRaises(parse.ParseError,PT,'[]')
         self.assertRaises(parse.ParseError,PT,'Andrew')
         self.assertRaises(parse.ParseError,PT,'[A|B]')
-        self.assertEquals(T('andrew','owen'),PT('andrew(owen)'))
-        self.assertEquals(T('andrew',T('owen')),PT('andrew(owen())'))
+        self.assertEqual(T('andrew','owen'),PT('andrew(owen)'))
+        self.assertEqual(T('andrew',T('owen')),PT('andrew(owen())'))
 
     def test_clauselist(self):
-        self.assertEquals((),PCL(''))
+        self.assertEqual((),PCL(''))
 
     def test_termlist(self):
-        self.assertEquals((),PTL(''))
-        self.assertEquals((T('andrew'),),PTL('andrew()'))
+        self.assertEqual((),PTL(''))
+        self.assertEqual((T('andrew'),),PTL('andrew()'))
         self.assertRaises(parse.ParseError,PTL,'andrew')
-        self.assertEquals((T('andrew'),T('owen')),PTL('andrew(),owen()'))
+        self.assertEqual((T('andrew'),T('owen')),PTL('andrew(),owen()'))
 
     def test_rule(self):
-        self.assertEquals(R(T('andrew')), PR('andrew().'))
-        self.assertEquals(R(T('andrew',V('A'))), PR('andrew(A).'))
-        self.assertEquals(R(T('andrew',V('A')),T('andy',V('A'))), PR('andrew(A):-andy(A).'))
-        self.assertEquals(R(T('andrew',V('A')),T('andy',V('A')),T('laidback',V('A'))), PR('andrew(A):-andy(A),laidback(A).'))
+        self.assertEqual(R(T('andrew')), PR('andrew().'))
+        self.assertEqual(R(T('andrew',V('A'))), PR('andrew(A).'))
+        self.assertEqual(R(T('andrew',V('A')),T('andy',V('A'))), PR('andrew(A):-andy(A).'))
+        self.assertEqual(R(T('andrew',V('A')),T('andy',V('A')),T('laidback',V('A'))), PR('andrew(A):-andy(A),laidback(A).'))
         self.assertRaises(parse.ParseError,PR,'andrew.')
 
     def test_rulelist(self):
-        self.assertEquals((R(T('andrew')),), PRL('andrew().'))
-        self.assertEquals((R(T('andrew')),R(T('owen'),T('andrew'))), PRL('andrew().owen():-andrew().'))
-        self.assertEquals((),PRL(''))
+        self.assertEqual((R(T('andrew')),), PRL('andrew().'))
+        self.assertEqual((R(T('andrew')),R(T('owen'),T('andrew'))), PRL('andrew().owen():-andrew().'))
+        self.assertEqual((),PRL(''))
 
     def test_command(self):
-        self.assertEquals(T('assert',T('andrew')),PCMD('andrew().'))
-        self.assertEquals(T('query',T('andrew')),PCMD('andrew()'))
-        self.assertEquals(T('query',T('andrew'),T('owen')),PCMD('andrew(),owen()'))
+        self.assertEqual(T('assert',T('andrew')),PCMD('andrew().'))
+        self.assertEqual(T('query',T('andrew')),PCMD('andrew()'))
+        self.assertEqual(T('query',T('andrew'),T('owen')),PCMD('andrew(),owen()'))
 
     def test_insert(self):
-        self.assertEquals(T('andrew','andrew'), PC('andrew(~insert)',dict(insert='andrew')))
-        self.assertEquals(T('andrew','~insert'), PC('andrew("~insert")',dict(insert='andrew')))
-        self.assertEquals(T('andrew','~insert'), PC("andrew('~insert')",dict(insert='andrew')))
-        self.assertEquals(T('andrew','nicholas'), PC('andrew(~andrew)',dict(andrew='nicholas')))
-        self.assertEquals(T('andrew','nicholaskate'), PC('andrew(~(andrew)kate)',dict(andrew='nicholas')))
+        self.assertEqual(T('andrew','andrew'), PC('andrew(~insert)',dict(insert='andrew')))
+        self.assertEqual(T('andrew','~insert'), PC('andrew("~insert")',dict(insert='andrew')))
+        self.assertEqual(T('andrew','~insert'), PC("andrew('~insert')",dict(insert='andrew')))
+        self.assertEqual(T('andrew','nicholas'), PC('andrew(~andrew)',dict(andrew='nicholas')))
+        self.assertEqual(T('andrew','nicholaskate'), PC('andrew(~(andrew)kate)',dict(andrew='nicholas')))
         self.assertRaises(parse.ParseError,PC,'andrew(~andrew)')
 
     def test_nosubst(self):
-        self.assertEquals('andrew(~insert)', terms.render_term(PC('andrew(~insert)',nosubst=True)))
+        self.assertEqual('andrew(~insert)', terms.render_term(PC('andrew(~insert)',nosubst=True)))
 
 class assert_retract_test(fixture.Fixture):
 

@@ -26,7 +26,7 @@ import time
 import os
 import gc
 
-from pi import utils,async,resource
+from pi import utils,defer,resource
 
 class Logger:
     def __init__(self):
@@ -51,7 +51,7 @@ def run_session(session,user=None,mt=1,name='ctx',logger=None,clock=True,rt=True
         if logger:
             logger(msg)
         else:
-            print 
+            print() 
 
     context = None
 

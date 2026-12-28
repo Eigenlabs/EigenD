@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import logic, async, rpc
+from pi import logic, defer, rpc
 from pi import resource as pi_resource
 from picross import resource
 
@@ -32,6 +32,9 @@ def get_ideal_term(server,cookie,file,perm):
     return logic.make_term('ideal',(server,'file'), (perm,(file.label(),file.type(),file.size(),file.md5()),cookie))
 
 class LiteralFile:
+    """
+    A file held in memory.  The contents are bytes.
+    """
     def __init__(self,label,type,contents):
         self.__contents = contents
         self.__type = type
@@ -54,7 +57,7 @@ class LiteralFile:
 
 class ResourceFile(LiteralFile):
     def __init__(self,name):
-        type = os.path.splitext(name).strip('.')
+        type = os.path.splitext(name)[1].strip('.')
         contents = resource.get_resource(name,level=2)
         LiteralFile.__init__(self,name,type,contents)
 
@@ -70,10 +73,10 @@ class PkgResourceFile(LiteralFile):
 class FileSystemFile:
     def __init__(self,name,label):
         self.__name = name
-        self.__hash = hashlib.md5(pi_resource.file_open(name,'r').read()).hexdigest()
+        self.__hash = hashlib.md5(pi_resource.file_open(name,'rb').read()).hexdigest()
         self.__size = pi_resource.os_path_getsize(name)
         self.__label = label
-        print 'file system file, name=',name,'hash=',self.__hash
+        print('file system file, name=',name,'hash=',self.__hash)
 
     def label(self):
         return self.__label
@@ -96,20 +99,20 @@ class FileSystemFile:
 
 transfer_size = 7000
 
-@async.coroutine('internal error')
+@defer.coroutine('internal error')
 def get_data(ideal,cache=None):
     t = logic.parse_clause(ideal)
 
     if not logic.is_pred_arity(t,'ideal',2,2) or not logic.is_list(t.args[0]) or t.args[0][1] != 'file':
-        yield async.Coroutine.failure('%s not a file reference' % ideal)
+        yield defer.Coroutine.failure('%s not a file reference' % ideal)
         return
 
 
     server = t.args[0][0]
     (perm,(label,type,size,md5),(server,cookie)) = t.args[1]
 
-    print 'files.get_data:',server,':',cookie
-    data = ''
+    print('files.get_data:',server,':',cookie)
+    data = b''
     hash = hashlib.md5()
 
     while True:
@@ -123,16 +126,16 @@ def get_data(ideal,cache=None):
             remaining = transfer_size
 
         x = logic.render_term((cookie,fetched,remaining))
-        result = rpc.invoke_rpc(server,'download',x)
+        result = rpc.invoke_rpc(server,'download',x,raw=True)
         yield result
 
         if not result.status():
-            yield async.Coroutine.failure('file transfer error: %s' % result.args()[0])
+            yield defer.Coroutine.failure('file transfer error: %s' % result.args()[0])
             return
 
         rsp = result.args()[0]
         if len(rsp) < remaining:
-            yield async.Coroutine.failure('file transfer error: short read')
+            yield defer.Coroutine.failure('file transfer error: short read')
             return
             
 
@@ -140,9 +143,9 @@ def get_data(ideal,cache=None):
         data += rsp
 
     if hash.hexdigest() == md5:
-        yield async.Coroutine.success(data)
+        yield defer.Coroutine.success(data)
 
-    yield async.Coroutine.failure('file transfer error: checksum error')
+    yield defer.Coroutine.failure('file transfer error: checksum error')
 
 class FileCache:
     def __init__(self,cache):
@@ -159,17 +162,17 @@ class FileCache:
         t = logic.parse_clause(ideal)
 
         if not logic.is_pred_arity(t,'ideal',2,2) or not logic.is_list(t.args[0]) or t.args[0][1] != 'file':
-            return async.failure('%s not a file reference' % ideal)
+            return defer.failure('%s not a file reference' % ideal)
 
         server = t.args[0][0]
         (perm,(label,type,size,md5),cookie) = t.args[1]
 
         uuid = '%s-%d-%s.%s' % (label,size,md5,type)
 
-        r = async.Deferred()
+        r = defer.Deferred()
 
         if uuid in self.__waiters:
-            print 'tagging onto',uuid,'download'
+            print('tagging onto',uuid,'download')
             self.__waiters[uuid].append(r)
             return r
 
@@ -192,22 +195,22 @@ class FileCache:
 
         return r
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __getfile(self,cache_file,size,server,cookie,md5):
 
         if pi_resource.os_path_exists(cache_file) and pi_resource.os_path_getsize(cache_file)==size:
-            print 'returning',server,':',cookie,'from cache'
-            yield async.Coroutine.success(cache_file)
+            print('returning',server,':',cookie,'from cache')
+            yield defer.Coroutine.success(cache_file)
 
-        print 'FileCache.__getfile:downloading',server,':',cookie,'->',cache_file
+        print('FileCache.__getfile:downloading',server,':',cookie,'->',cache_file)
 
         hash = hashlib.md5()
-        data = pi_resource.file_file(cache_file,"w")
+        data = pi_resource.file_file(cache_file,"wb")
         fetched = 0
 
         while True:
             remaining = size-fetched
-            print 'FileCache.__getfile:',server,cookie,'size',size,'fetched',fetched,'transfer_size',transfer_size
+            print('FileCache.__getfile:',server,cookie,'size',size,'fetched',fetched,'transfer_size',transfer_size)
 
             if remaining <= 0:
                 break
@@ -216,17 +219,17 @@ class FileCache:
                 remaining = transfer_size
 
             x = logic.render_term((cookie,fetched,remaining))
-            print 'x=',x
-            result = rpc.invoke_rpc(server,'download',x)
+            print('x=',x)
+            result = rpc.invoke_rpc(server,'download',x,raw=True)
             yield result
 
             if not result.status():
-                yield async.Coroutine.failure('file transfer error: %s' % result.args()[0])
+                yield defer.Coroutine.failure('file transfer error: %s' % result.args()[0])
                 return
 
             rsp = result.args()[0]
             if len(rsp) < remaining:
-                yield async.Coroutine.failure('file transfer error: short read')
+                yield defer.Coroutine.failure('file transfer error: short read')
                 return
                 
 
@@ -237,25 +240,25 @@ class FileCache:
         data.close()
 
         if hash.hexdigest() == md5:
-            yield async.Coroutine.success(cache_file)
+            yield defer.Coroutine.success(cache_file)
 
-        yield async.Coroutine.failure('file transfer error: checksum error')
+        yield defer.Coroutine.failure('file transfer error: checksum error')
 
-@async.coroutine('internal error')
+@defer.coroutine('internal error')
 def copy_file(ideal,filename):
     t = logic.parse_clause(ideal)
 
     if not logic.is_pred_arity(t,'ideal',2,2) or not logic.is_list(t.args[0]) or t.args[0][1] != 'file':
-        yield async.Coroutine.failure('%s not a file reference' % filename)
+        yield defer.Coroutine.failure('%s not a file reference' % filename)
         return
 
     server = t.args[0][0]
     (perm,(label,type,size,md5),cookie) = t.args[1]
 
-    print 'downloading',ideal,'to',filename
+    print('downloading',ideal,'to',filename)
 
     hash = hashlib.md5()
-    data = pi_resource.file_file(filename,"w")
+    data = pi_resource.file_file(filename,"wb")
     fetched = 0
 
     while True:
@@ -268,18 +271,18 @@ def copy_file(ideal,filename):
             remaining = transfer_size
 
         x = logic.render_term((cookie,fetched,remaining))
-        result = rpc.invoke_rpc(server,'download',x)
+        result = rpc.invoke_rpc(server,'download',x,raw=True)
         yield result
 
         if not result.status():
             pi_resource.os_unlink(filename)
-            yield async.Coroutine.failure('file transfer error: %s' % result.args()[0])
+            yield defer.Coroutine.failure('file transfer error: %s' % result.args()[0])
             return
 
         rsp = result.args()[0]
         if len(rsp) < remaining:
             pi_resource.os_unlink(filename)
-            yield async.Coroutine.failure('file transfer error: short read')
+            yield defer.Coroutine.failure('file transfer error: short read')
             return
 
         hash.update(rsp)
@@ -287,10 +290,10 @@ def copy_file(ideal,filename):
         data.write(rsp)
 
     data.close()
-    print 'size',size,'fetched',fetched,'transfer_size',transfer_size
+    print('size',size,'fetched',fetched,'transfer_size',transfer_size)
 
     if hash.hexdigest() == md5:
-        yield async.Coroutine.success(filename)
+        yield defer.Coroutine.success(filename)
 
     pi_resource.os_unlink(filename)
-    yield async.Coroutine.failure('file transfer error: checksum error')
+    yield defer.Coroutine.failure('file transfer error: checksum error')

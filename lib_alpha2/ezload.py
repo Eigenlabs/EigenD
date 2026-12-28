@@ -66,7 +66,7 @@ def psu_firmware():
     return find_release_resource('firmware','psu_mm_fw_%s.ihx' % psu_version)
 
 def ez_cpucs(ez, x):
-    ez.control_out(usb_type_vendor, firmware_load, cpucs_addr, 0, chr(x))
+    ez.control_out(usb_type_vendor, firmware_load, cpucs_addr, 0, bytes([x]))
 
 def ez_reset(ez):
     ez_cpucs(ez, 1)
@@ -92,18 +92,18 @@ def download(device, filename):
             raise RuntimeError('unexpected ihx record type %d' % type)
 
         hex = line[9:]
-        bytes = [int(hex[x:x+2],16) for x in range(0,len*2,2)]
-        ez_poke(ez, offset, ''.join(map(chr,bytes)))
+        data = [int(hex[x:x+2],16) for x in range(0,len*2,2)]
+        ez_poke(ez, offset, bytes(data))
 
     ez_run(ez)
 
 def main():
     def bs_doit(s):
-        print 'downloading base station MM firmware to',s
+        print('downloading base station MM firmware to',s)
         download(s, bs_firmware())
 
     def psu_doit(s):
-        print 'downloading PSU MM firmware to',s
+        print('downloading PSU MM firmware to',s)
         download(s, psu_firmware())
 
     picross.enumerate(vendor,bs_product,picross.make_string_functor(bs_doit))

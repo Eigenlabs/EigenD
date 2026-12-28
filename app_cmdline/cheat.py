@@ -19,15 +19,16 @@
 #
 
 from pibelcanto import lexicon
+from functools import reduce
 
 def makecheat(lex,width=5):
     wordlength = max([len(k) for k in lex])
     wordformat = '%%-%ds %%-4s' % wordlength
 
-    keys = [ chr(x) for x in [ord('!')]+range(ord('a'),ord('z')+1) ]
+    keys = [ chr(x) for x in [ord('!')]+list(range(ord('a'),ord('z')+1)) ]
     lists = dict([(x,[]) for x in keys])
 
-    for (k,v) in lex.items():
+    for (k,v) in list(lex.items()):
         f = wordformat % (k,v[0])
         c1 = k[0].lower()
         if c1.isalpha():
@@ -43,8 +44,8 @@ def makecheat(lex,width=5):
             keys.remove(k)
 
     cols = [[] for c in range(0,width)]
-    sum = reduce(lambda x,y: x+y, [len(l) for l in lists.values()], 0)
-    collen = sum/len(cols)
+    sum = reduce(lambda x,y: x+y, [len(l) for l in list(lists.values())], 0)
+    collen = sum//len(cols)
     cfmt = [0 for c in cols]
 
     for c in range(0,len(cols)):
@@ -67,4 +68,4 @@ def makecheat(lex,width=5):
     return '\n'.join([fmt % x for x in zip(*cols)])
 
 def main():
-    print makecheat(lexicon.lexicon)
+    print(makecheat(lexicon.lexicon))

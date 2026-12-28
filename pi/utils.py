@@ -20,7 +20,6 @@
 
 import os.path
 import piw
-import struct
 import traceback
 import picross
 import weakref
@@ -29,6 +28,7 @@ import sys
 
 class WeakFunctionCallback:
     def __init__(self,callback,default):
+        self.default = default
         self.callback = callback
 
     def __call__(self,*args,**kwds):
@@ -41,15 +41,14 @@ class WeakFunctionCallback:
 class WeakMethodCallback:
     def __init__(self,callback,default):
         self.default = default
-        self.im_class = callback.im_class
-        self.im_self = weakref.ref(callback.im_self)
-        self.im_func = callback.im_func
+        self.instance = weakref.ref(callback.__self__)
+        self.function = callback.__func__
 
     def __call__(self,*args,**kwds):
         try:
-            o = self.im_self()
+            o = self.instance()
             if o is not None:
-                return types.MethodType(self.im_func,o,self.im_class)(*args,**kwds)
+                return self.function(o,*args,**kwds)
 
             return self.default
         except:
@@ -69,21 +68,21 @@ def weaken(callback,default=None):
     return WeakFunctionCallback(callback,default)
 
 def log_exception():
-    print 'start traceback:'
+    print('start traceback:')
     traceback.print_exc(limit=None)
-    print 'end traceback:'
+    print('end traceback:')
 
 def log_trace():
-    print 'start traceback:'
+    print('start traceback:')
     traceback.print_stack(limit=None)
-    print 'end traceback:'
+    print('end traceback:')
 
 def __nothrow(func,ret):
     def __do_nothrow(*args,**kwds):
         try:
             return func(*args,**kwds)
         except:
-            print 'ignored:'
+            print('ignored:')
             traceback.print_exc(limit=None)
             return ret
     return __do_nothrow
@@ -101,7 +100,7 @@ def safe(func, *args, **kwds):
     return func(*args, **kwds)
 
 def client_iter(client, p=None):
-    path = p or ''
+    path = p or b''
     if client.open():
         i=client.child_enum_child_str(path,len(path),0)
         while i>0:
@@ -119,7 +118,7 @@ def index_iter(index):
             break
 
         if old_count != None:
-            print 'reiterating',new_count,old_count
+            print('reiterating',new_count,old_count)
 
         for i in range(0,new_count):
             m = index.member_name(i)
@@ -210,13 +209,12 @@ def make_locked_callable(callable):
     return lambda *args: call_locked_callable(snapshot,callable,*args)
 
 def pack_str(*l):
-    ll=len(l)
-    return struct.pack('BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'[0:ll],*l)
+    return bytes(l)
 
 def makedict(items,ts):
     d = piw.dictnull(ts)
     if type(items) == dict:
-        for (k,v) in items.iteritems():
+        for (k,v) in items.items():
             d = piw.dictset(d,k,v)
     elif type(items) == list:
         for e in items:
@@ -226,7 +224,7 @@ def makedict(items,ts):
 def makedict_nb(items,ts):
     d = piw.dictnull_nb(ts)
     if type(items) == dict:
-        for (k,v) in items.iteritems():
+        for (k,v) in items.items():
             d = piw.dictset_nb(d,k,v)
     elif type(items) == list:
         for e in items:

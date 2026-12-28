@@ -89,7 +89,7 @@ class Agent(agent.Agent):
         #
         self.key_input = bundles.VectorInput(self.key_output, self.domain, signals=(1,2,3,4))
 
-		#
+                #
         # Create a null atom just to group our inputs. We still name this atom so that it
         # shows up with a meaningful name through introspection by tools like Workbench.
         #
@@ -153,10 +153,10 @@ class Agent(agent.Agent):
         #
         self[3] = atom.Atom(domain=domain.BoundedInt(0,100), policy=atom.default_policy(self.__decimation), names='decimation')
 
-	#
-	# This method will be called when the decimation atom is changed and
-	# is connection up through the policy.
-	#
+        #
+        # This method will be called when the decimation atom is changed and
+        # is connection up through the policy.
+        #
     def __decimation(self,value):
         self[3].set_value(value)
         self.osc.set_decimation(value)

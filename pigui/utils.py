@@ -52,7 +52,7 @@ def parentId(id):
  
 def iconHandler(image):
     if image:
-        input=open(image,'r')
+        input=open(image,'rb')
         s=input.read()
         input.close()
         if len(s)>0:
@@ -60,7 +60,7 @@ def iconHandler(image):
             img=wx.Image(image)
             return img.ConvertToBitmap()
         else:
-            print 'utils.iconHandler: image file length <=0'
+            print('utils.iconHandler: image file length <=0')
         return None
 
 def getDigitIndex(s):
@@ -76,9 +76,6 @@ def presort(str):
     namePart=str[:i]
     numPart='000000'+numPart
     return namePart+numPart[-4:]
-
-def sortAgentNames(a,b):
-    return cmp(presort(a),presort(b))
 
 def stripSpaces(s):
     return s.replace(' ','')

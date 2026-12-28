@@ -20,6 +20,7 @@
 
 import os
 import glob
+import configparser
 
 import time
 import datetime
@@ -28,7 +29,7 @@ import shutil
 import sys
 import traceback
 
-from pi import version,utils
+from pi import version,utils,compat
 
 if os.name != 'nt':
     import fcntl
@@ -59,71 +60,72 @@ def is_windows():
     return picross.is_windows()
 
 # convert to multi-byte string if needed
-def MB(string):
-    if is_windows() and string is not None and isinstance(string,unicode):
-        return string.encode('utf_8')
-    return string
-
-# convert to wide character string if needed
-def WC(string):
-    if is_windows() and string is not None and isinstance(string,str):
-        return string.decode('utf_8')
-    return string
-
 def safe_walk(rd):
     if rd and os_path_isdir(rd):
-        for (a,b,c) in os.walk(WC(rd)):
-            a = MB(a)
-            b = map(MB,b)
-            c = map(MB,c)
+        for (a,b,c) in os.walk(rd):
             yield (a,b,c)
 
 def os_listdir(name):
-    result = os.listdir(WC(name))
-    return map(MB,result)
+    result = os.listdir(name)
+    return result
 
 def os_mkdir(name):
-    return os.mkdir(WC(name))
+    return os.mkdir(name)
 
 def os_makedirs(name):
-    return os.makedirs(WC(name))
+    return os.makedirs(name)
 
 def os_unlink(name):
-    return os.unlink(WC(name))
+    return os.unlink(name)
 
 def os_rename(name1,name2):
-    return os.rename(WC(name1),WC(name2))
+    return os.rename(name1,name2)
 
 def os_path_exists(path):
-    return os.path.exists(WC(path))
+    return os.path.exists(path)
 
 def os_path_getsize(path):
-    return os.path.getsize(WC(path))
+    return os.path.getsize(path)
 
 def os_path_isdir(path):
-    return os.path.isdir(WC(path))
+    return os.path.isdir(path)
 
 def os_path_isfile(path):
-    return os.path.isfile(WC(path))
+    return os.path.isfile(path)
 
 def os_path_getmtime(path):
-    return os.path.getmtime(WC(path))
+    return os.path.getmtime(path)
 
 def glob_glob(pattern):
-    result = glob.glob(WC(pattern))
-    return map(MB,result)
+    result = glob.glob(pattern)
+    return result
 
 def os_remove(name):
-    return os.remove(WC(name))
+    return os.remove(name)
 
 def file_open(name,mode='r',buff=-1):
-    return open(WC(name),mode,buff)
+    """
+    Open a file.  Text files are UTF-8 on every platform, and any bytes which
+    are not survive being read and written back.
+    """
+    if 'b' in mode:
+        return open(name,mode,buff)
 
-def file_file(name,mode='r',buff=-1):
-    return file(WC(name),mode,buff)
+    return open(name,mode,buff,encoding='utf-8',errors='surrogateescape')
+
+file_file = file_open
+
+def read_config(name):
+    """
+    Read a .ini style file, accepting all that Python 2 did
+    """
+    cp = configparser.ConfigParser(strict=False,inline_comment_prefixes=(';',))
+    with file_open(name) as f:
+        cp.read_file(f)
+    return cp
 
 def shutil_copyfile(src,dst):
-    shutil.copyfile(WC(src),WC(dst))
+    shutil.copyfile(src,dst)
 
 bugs_dir='Bugs'
 conductor_dir='Conductor'
@@ -169,7 +171,7 @@ def get_home_dir(version=None):
     userdir_g = picross.global_library_dir()
     __mkdir(userdir_g)
 
-    if release is '':
+    if release == '':
         return userdir_g
 
     userdir_r = os.path.join(userdir_g,release)
@@ -186,8 +188,7 @@ def find_installed_versions(filter=None):
 
     ver = {}
      
-    for r in os_listdir(WC(userdir_g)):
-        r = MB(r)
+    for r in os_listdir(userdir_g):
         v,t = split_version(r)
 
         if v is None:
@@ -200,8 +201,7 @@ def find_installed_versions(filter=None):
         if os_path_isdir(p):
             ver[(v,t)]=r
 
-    ver_keys = ver.keys()
-    ver_keys.sort(reverse=True)
+    ver_keys = sorted(ver,key=compat.sort_key,reverse=True)
     vers = [ver[k] for k in ver_keys ]
 
     return vers
@@ -287,7 +287,7 @@ def clean_current_setup():
 
 class LockFile:
     def __init__(self,name):
-        print 'init lock file',name
+        print('init lock file',name)
         
         filename = lock_file(name)
         self.__file = file_open(filename,'wb')
@@ -324,7 +324,7 @@ class LockFile:
 
 
 def rotate_logfile(dir,target,logfile_max,suffix='log'):
-    suffixes = range(0,logfile_max)
+    suffixes = list(range(0,logfile_max))
     suffixes.reverse()
 
     lf = os.path.join(dir,'%s.%d.%s' % (target,logfile_max,suffix))
@@ -354,7 +354,7 @@ class LogFile:
     def __init__(self,target,logfile_max=7):
         self.__file =  file_open(get_logfile(target,logfile_max=logfile_max),'w')
         self.__start = time.time()
-        print >>self.__file,target,'startup on',str(datetime.datetime.today())
+        print(target,'startup on',str(datetime.datetime.today()), file=self.__file)
 
     def write(self,s):
         if s=='\n' or s==' ':
@@ -370,7 +370,7 @@ def open_logfile(target,logfile_max=7):
     try:
         return LogFile(target,logfile_max)
     except:
-        print >>sys.__stderr__,"Unexpected error while opening logfile target '%s'" % (target)
+        print("Unexpected error while opening logfile target '%s'" % (target), file=sys.__stderr__)
         traceback.print_exc()
         return None
 

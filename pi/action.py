@@ -21,7 +21,7 @@
 import random
 import piw
 import traceback
-from pi import logic, utils, vocab, async, rpc
+from pi import compat, logic, utils, vocab, defer, rpc
 from pi.logic.shortcuts import *
 
 def abstract_wordlist(arg):
@@ -59,7 +59,7 @@ def concrete_object(arg):
     return concrete_objects(arg)[0]
 
 def arg_objects(arg,filter=None):
-    return map(filter,arg) if filter else arg
+    return list(map(filter,arg)) if filter else arg
 
 def is_ideal(obj):
     return logic.is_pred_arity(obj,'ideal',2)
@@ -90,7 +90,7 @@ def crack_concrete(obj):
 
 def crack_composite(obj,filter=lambda x:x):
     assert is_composite(obj)
-    return map(filter, obj.args[0])
+    return list(map(filter, obj.args[0]))
 
 def crack_ideal(obj):
     assert is_ideal(obj)
@@ -99,7 +99,7 @@ def crack_ideal(obj):
 def timespec_map(arg):
     import sys
     l=arg[0].args[0]
-    print l
+    print(l)
     m={}
     while l:
         clk=l[1]
@@ -147,7 +147,7 @@ def mass_quantity(arg):
     return float(arg[0].args[0][0])
 
 def mass_unit(arg):
-    return ' '.join(str(a) for a in arg[0].args[0][1:])
+    return ' '.join(compat.text(a) for a in arg[0].args[0][1:])
 
 def mode_event(arg):
     return arg

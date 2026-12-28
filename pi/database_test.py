@@ -21,40 +21,41 @@
 
 import unittest
 from pi import database,logic
+from pisession import test
 
 class PartofTest(unittest.TestCase):
     
     def test1(self):
-        c = database.RelationCache()
-        self.failIf(c.relation(1,2))
-        self.failIf(c.direct_relation(1,2))
-        c.assert_relation(database.Relation('x',1,2))
-        self.failUnless(c.relation(1,2))
-        self.failUnless(c.direct_relation(1,2))
-        c.assert_relation(database.Relation('x',1,2))
-        self.failUnless(c.relation(1,2))
-        self.failUnless(c.direct_relation(1,2))
-        c.retract_relation(database.Relation('x',1,2))
-        self.failUnless(c.relation(1,2))
-        self.failUnless(c.direct_relation(1,2))
-        c.retract_relation(database.Relation('x',1,2))
-        self.failIf(c.relation(1,2))
-        self.failIf(c.direct_relation(1,2))
+        c = database.RelationCache('x')
+        self.assertFalse(c.relation(1,2))
+        self.assertFalse(c.direct_relation(1,2))
+        c.assert_relation(database.Relation(c,1,2))
+        self.assertTrue(c.relation(1,2))
+        self.assertTrue(c.direct_relation(1,2))
+        c.assert_relation(database.Relation(c,1,2))
+        self.assertTrue(c.relation(1,2))
+        self.assertTrue(c.direct_relation(1,2))
+        c.retract_relation(database.Relation(c,1,2))
+        self.assertTrue(c.relation(1,2))
+        self.assertTrue(c.direct_relation(1,2))
+        c.retract_relation(database.Relation(c,1,2))
+        self.assertFalse(c.relation(1,2))
+        self.assertFalse(c.direct_relation(1,2))
 
     def test2(self):
-        c = database.RelationCache()
-        c.assert_relation(database.Relation('x',1,2))
-        c.assert_relation(database.Relation('x',3,4))
-        self.failUnless(c.relation(1,2))
-        self.failUnless(c.relation(3,4))
-        self.failUnless(c.direct_relation(1,2))
-        self.failUnless(c.direct_relation(3,4))
-        self.failIf(c.relation(2,3))
-        self.failIf(c.relation(1,3))
-        self.failIf(c.relation(1,4))
-        self.failIf(c.direct_relation(2,3))
-        self.failIf(c.direct_relation(1,3))
-        self.failIf(c.direct_relation(1,4))
+        c = database.RelationCache('x')
+        c.assert_relation(database.Relation(c,1,2))
+        c.assert_relation(database.Relation(c,3,4))
+        self.assertTrue(c.relation(1,2))
+        self.assertTrue(c.relation(3,4))
+        self.assertTrue(c.direct_relation(1,2))
+        self.assertTrue(c.direct_relation(3,4))
+        self.assertFalse(c.relation(2,3))
+        self.assertFalse(c.relation(1,3))
+        self.assertFalse(c.relation(1,4))
+        self.assertFalse(c.direct_relation(2,3))
+        self.assertFalse(c.direct_relation(1,3))
+        self.assertFalse(c.direct_relation(1,4))
 
         self.assertEqual(set((2,)),c.direct_rights(1))
         self.assertEqual(set(),c.direct_rights(2))
@@ -74,7 +75,7 @@ class PartofTest(unittest.TestCase):
         self.assertEqual(set(),c.lefts(3))
         self.assertEqual(set((3,)),c.lefts(4))
 
-        c.assert_relation(database.Relation('x',2,3))
+        c.assert_relation(database.Relation(c,2,3))
 
         self.assertEqual(set((2,3,4)),c.rights(1))
         self.assertEqual(set((3,4)),c.rights(2))
@@ -94,7 +95,7 @@ class PartofTest(unittest.TestCase):
         self.assertEqual(set((2,)),c.direct_lefts(3))
         self.assertEqual(set((3,)),c.direct_lefts(4))
 
-        c.retract_relation(database.Relation('x',2,3))
+        c.retract_relation(database.Relation(c,2,3))
 
         self.assertEqual(set((2,)),c.direct_rights(1))
         self.assertEqual(set(),c.direct_rights(2))
@@ -114,19 +115,22 @@ class PartofTest(unittest.TestCase):
         self.assertEqual(set(),c.lefts(3))
         self.assertEqual(set((3,)),c.lefts(4))
 
-class CircleTest(logic.Fixture):
+class DatabaseTest(test.SessionFixture,logic.Fixture):
 
-    def __init__(self,*a,**k):
-        logic.Fixture.__init__(self,database.Database(),*a,**k)
+    # the database can only be made inside the session
 
-    def setUp(self):
-        r = (database.Relation('partof','wheel','car'),
-             database.Relation('partof','hub','wheel'),
-             database.Relation('partof','car','hub'))
+    def make_engine(self,*parts):
+        self.engine = database.Database()
+        partof = self.engine.get_partcache()
+        self.engine.assert_rules([database.Relation(partof,o,c) for (o,c) in parts])
 
-        self.engine.assert_rules(r)
+class CircleTest(DatabaseTest):
+
+    def make_circle(self):
+        self.make_engine(('wheel','car'),('hub','wheel'),('car','hub'))
 
     def test1(self):
+        self.make_circle()
         self.checkVar('@partof(O,car)','O','wheel','hub','car')
         self.checkVar('@partof(O,hub)','O','wheel','hub','car')
         self.checkTrue('@partof(hub,car)')
@@ -135,11 +139,13 @@ class CircleTest(logic.Fixture):
         self.checkTrue('@partof(car,car)')
 
     def test1d(self):
+        self.make_circle()
         self.checkVar('@partof_direct(O,car)','O','wheel')
         self.checkFalse('@partof_direct(hub,car)')
         self.checkTrue('@partof_direct(wheel,car)')
 
     def test1e(self):
+        self.make_circle()
         self.checkVar('@partof_extended(O,car)','O','wheel','hub','car')
         self.checkTrue('@partof_extended(hub,car)')
         self.checkTrue('@partof_extended(car,car)')
@@ -147,19 +153,13 @@ class CircleTest(logic.Fixture):
         self.checkTrue('@partof_extended(wheel,wheel)')
         self.checkTrue('@partof_extended(car,wheel)')
 
-class RulesTest(logic.Fixture):
+class RulesTest(DatabaseTest):
 
-    def __init__(self,*a,**k):
-        logic.Fixture.__init__(self,database.Database(),*a,**k)
-
-    def setUp(self):
-        r = (database.Relation('partof','wheel','car'),
-             database.Relation('partof','hub','wheel'),
-             database.Relation('partof','tyre','wheel'))
-
-        self.engine.assert_rules(r)
+    def make_wheel(self):
+        self.make_engine(('wheel','car'),('hub','wheel'),('tyre','wheel'))
 
     def test1(self):
+        self.make_wheel()
         self.checkTrue('@partof(wheel,car)')
         self.checkTrue('@partof(hub,car)')
         self.checkTrue('@partof(tyre,car)')
@@ -176,6 +176,7 @@ class RulesTest(logic.Fixture):
         self.checkFalse('@partof(wheel,wheel)')
 
     def test1e(self):
+        self.make_wheel()
         self.checkTrue('@partof_extended(wheel,car)')
         self.checkTrue('@partof_extended(hub,car)')
         self.checkTrue('@partof_extended(tyre,car)')
@@ -192,6 +193,7 @@ class RulesTest(logic.Fixture):
         self.checkTrue('@partof_extended(wheel,wheel)')
 
     def test1d(self):
+        self.make_wheel()
         self.checkTrue('@partof_direct(wheel,car)')
         self.checkFalse('@partof_direct(hub,car)')
         self.checkFalse('@partof_direct(tyre,car)')
@@ -208,6 +210,7 @@ class RulesTest(logic.Fixture):
         self.checkFalse('@partof_direct(wheel,wheel)')
 
     def test2(self):
+        self.make_wheel()
         self.checkVar('@partof(C,car)','C','wheel','tyre','hub')
         self.checkVar('@partof(C,wheel)','C','tyre','hub')
         self.checkVar('@partof(wheel,C)','C','car')
@@ -216,6 +219,7 @@ class RulesTest(logic.Fixture):
         self.checkResults('@partof(O,C)',[])
 
     def test2e(self):
+        self.make_wheel()
         self.checkVar('@partof_extended(C,car)','C','wheel','tyre','hub','car')
         self.checkVar('@partof_extended(C,wheel)','C','tyre','hub','wheel')
         self.checkTrue('@partof_extended(wheel,wheel)')
@@ -226,6 +230,7 @@ class RulesTest(logic.Fixture):
         self.checkResults('@partof_extended(O,C)',[])
 
     def test2d(self):
+        self.make_wheel()
         self.checkVar('@partof_direct(C,car)','C','wheel')
         self.checkVar('@partof_direct(C,wheel)','C','tyre','hub')
         self.checkVar('@partof_direct(wheel,C)','C','car')

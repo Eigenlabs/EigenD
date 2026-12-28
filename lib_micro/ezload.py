@@ -57,7 +57,7 @@ def firmware(vendor,product):
     return find_release_resource('firmware','micro.ihx')
 
 def ez_cpucs(ez, x):
-    ez.control_out(usb_type_vendor, firmware_load, cpucs_addr, 0, chr(x))
+    ez.control_out(usb_type_vendor, firmware_load, cpucs_addr, 0, bytes([x]))
 
 def ez_reset(ez):
     ez_cpucs(ez, 1)
@@ -83,8 +83,8 @@ def download(device, filename):
             raise RuntimeError('unexpected ihx record type %d' % type)
 
         hex = line[9:]
-        bytes = [int(hex[x:x+2],16) for x in range(0,len*2,2)]
-        ez_poke(ez, offset, ''.join(map(chr,bytes)))
+        data = [int(hex[x:x+2],16) for x in range(0,len*2,2)]
+        ez_poke(ez, offset, bytes(data))
 
     ez_run(ez)
 
@@ -95,7 +95,7 @@ def main():
         code = sys.argv[1]
 
     def doit(s):
-        print 'downloading to',s
+        print('downloading to',s)
         download(s, code)
 
     picross.enumerate(vendor,product,picross.make_string_functor(doit))

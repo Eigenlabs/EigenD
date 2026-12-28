@@ -17,11 +17,11 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,bundles,atom,action,domain,paths,upgrade,const,policy,node,utils,async,resource
+from pi import agent,bundles,atom,action,domain,paths,upgrade,const,policy,node,utils,defer,resource
 from . import clip_manager_version as version
 
 import piw
-import conductor_native
+from . import conductor_native
 
 class ClipManagerWidget(atom.Atom):
     def __init__(self, manager):
@@ -31,7 +31,7 @@ class ClipManagerWidget(atom.Atom):
         manager.initialise_widget(self.__widget)
 
     def widget_rpc(self,method,arg):
-        result = async.Deferred()
+        result = defer.Deferred()
 
         def completed(rv):
             if not rv.is_string():

@@ -55,12 +55,12 @@ class Agent(agent.Agent):
         #
         self.domain.set_source(piw.makestring('*',0))
 
-		#
-		# Create an atom to bundle the outputs also create sub-atoms that correspond to
-		# each of the input streams.
+                #
+                # Create an atom to bundle the outputs also create sub-atoms that correspond to
+                # each of the input streams.
         # An output is created on each sub-atom with a dedicated signal number and name.
         # Setting the second argument to false means that they're not isochronous data streams.
-		#
+                #
         self[2] = atom.Atom(names="outputs")
         self[2][1] = bundles.Output(1, False, names='pressure output')
         self[2][2] = bundles.Output(2, False, names='roll output')
@@ -70,7 +70,7 @@ class Agent(agent.Agent):
         # bundles.Splitter is a bundle component which demultiplexes the events onto separate
         # Outputs, 1 output per signal.  The bundle, which carries events containing signals,
         # is represented on the output as signals containing events.
-		#
+                #
         self.output = bundles.Splitter(self.domain,*self[2].values())
         
         #
@@ -89,7 +89,7 @@ class Agent(agent.Agent):
         #
         self.key_input = bundles.VectorInput(self.native.cookie(), self.domain, signals=(1,2,3))
 
-		#
+                #
         # Create a null atom just to group our inputs. We still name this atom so that it
         # shows up with a meaningful name through introspection by tools like Workbench.
         #
@@ -121,19 +121,19 @@ class Agent(agent.Agent):
         self[3] = atom.Atom(domain=domain.BoundedFloat(0,1), init=0.5, policy=atom.default_policy(self.__minimum), names='minimum')
         self[4] = atom.Atom(domain=domain.BoundedInt(1,3), init=1, policy=atom.default_policy(self.__controller), names='controller')
 
-	#
-	# This method will be called when the 'minimum' atom is changed and
-	# is connection up through the policy.
-	#
+        #
+        # This method will be called when the 'minimum' atom is changed and
+        # is connection up through the policy.
+        #
     def __minimum(self,m):
         self[3].set_value(m)
         self.native.set_minimum(m)
         return True
 
-	#
-	# This method will be called when the 'controller' atom is changed and
-	# is connection up through the policy.
-	#
+        #
+        # This method will be called when the 'controller' atom is changed and
+        # is connection up through the policy.
+        #
     def __controller(self,c):
         self[4].set_value(c)
         self.native.set_controller(c)

@@ -25,7 +25,7 @@ from app_browser2 import displayutils
 class ListPanel(wx.Window):
     def __init__(self,parent,size,agent,style=wx.BORDER_NONE | wx.VSCROLL):
         wx.Window.__init__(self,parent,-1,size=size,style=style)  
-	self.SetBackgroundStyle(wx.BG_STYLE_CUSTOM)
+        self.SetBackgroundStyle(wx.BG_STYLE_CUSTOM)
         self.SetBackgroundColour(colours.borderGradient1)
         self.model=agent[8].model
         self.model.addListListener(self)
@@ -38,7 +38,7 @@ class ListPanel(wx.Window):
         self.Bind(wx.EVT_IDLE,self.onIdle)
         self.offset=0
 
-	# XXX
+        # XXX
         #self.font=wx.Font(13,wx.FONTFAMILY_MODERN,wx.FONTSTYLE_NORMAL,weight=wx.FONTWEIGHT_LIGHT)
 
         self.font=wx.SystemSettings_GetFont(wx.SYS_DEFAULT_GUI_FONT)
@@ -152,7 +152,7 @@ class ListPanel(wx.Window):
                 self.model.activate(self.topSelection+1-self.numColDisp)
                 self.timer2.Start(500,oneShot=True)
             else:
-                print '__doTap',self.topSelection, self.model.cinfo[self.topSelection]
+                print('__doTap',self.topSelection, self.model.cinfo[self.topSelection])
                 if self.model.cinfo[self.topSelection][1]=='Up one level':
                     self.model.back() 
                 else:
@@ -161,9 +161,9 @@ class ListPanel(wx.Window):
 #            self.timer2.Start(500,oneShot=True)
 
     def update(self):
-        print 'ListPanel:update'
+        print('ListPanel:update')
 
-	dc=self.__getClientDC()
+        dc=self.__getClientDC()
         self.doPaint(dc)
         self.__borderDrawing(dc)
     
@@ -178,11 +178,11 @@ class ListPanel(wx.Window):
 #        self.__agent.reset1(1,v)
  
     def onPaint(self,evt):
-	bdc=self.__getClientDC()
+        bdc=self.__getClientDC()
         bdc.Clear()
-	brush=bdc.GetBrush()
-	brush.SetColour(colours.borderGradient1)
-	bdc.SetBackground(brush)
+        brush=bdc.GetBrush()
+        brush.SetColour(colours.borderGradient1)
+        bdc.SetBackground(brush)
 
         bdc.SetFont(self.font)
         self.doPaint(bdc)
@@ -191,14 +191,14 @@ class ListPanel(wx.Window):
     def doPaint(self,dc):
         if self.refresh:
             self.__history=[]
-	self.__backgroundDrawing(dc)
+        self.__backgroundDrawing(dc)
         self.doDrawing(dc)
         self.__borderDrawing(dc)
 
     def __backgroundDrawing(self,dc):
-	size=self.GetClientSize()
-	drawutils.setPenColour(dc,colours.borderGradient1)
-	drawutils.setBrushColour(dc,colours.borderGradient1)
+        size=self.GetClientSize()
+        drawutils.setPenColour(dc,colours.borderGradient1)
+        drawutils.setBrushColour(dc,colours.borderGradient1)
         dc.DrawRectangle(0,0,size[0],size[1])
 
 
@@ -216,7 +216,7 @@ class ListPanel(wx.Window):
         dc.SetPen(pen)
     
     def doDrawing(self,dc):
-        print 'list_panel:doDrawing',self.model.numFiles,self.model.numCollections
+        print('list_panel:doDrawing',self.model.numFiles,self.model.numCollections)
         if self.model.numFiles==0 and self.model.numCollections==0:
             self.SetScrollbar(wx.VERTICAL,0,0,0)
             self.__drawIcon(dc)
@@ -226,12 +226,12 @@ class ListPanel(wx.Window):
             self.fl.draw(dc)
 
     def __drawIcon(self,dc):
-        print 'list_panel:drawIcon'
+        print('list_panel:drawIcon')
         if self.model.icon:
             icon=utils.iconHandler(self.model.icon)
             dc.DrawBitmap(icon,(0.5*self.GetClientSize()[0])-32,20)
         else:
-            print 'icon is None'
+            print('icon is None')
 
     def __doTopPanelDraw(self,dc):
         if self.model.finfo_for_new_category and self.model.finfo:
@@ -239,7 +239,7 @@ class ListPanel(wx.Window):
             self.model.finfo_for_new_category=False
         
         if self.topSelection>=self.model.numFiles+self.model.numCollections:
-            print 'topSelection=',self.topSelection,'numFiles=',self.model.numFiles
+            print('topSelection=',self.topSelection,'numFiles=',self.model.numFiles)
             self.topSelection=0
 #            self.resetVScroller(1)
 
@@ -272,13 +272,13 @@ class ListPanel(wx.Window):
         return selection>= self.model.numCollections
 
     def __getDisplayList(self,browseType,offset,maxOffset):
-       print '__getDisplayList:browseType=',browseType, maxOffset
+       print('__getDisplayList:browseType=',browseType, maxOffset)
        return displayutils.BrowseList(self,offset,maxOffset,position=(0,0),margins=(10,0),width=self.GetSize()[0],height=self.GetSize()[1],selected=self.topSelection)
 
     def __doTopSelection(self,force=False):
 #        print '__doTopSelection: force=',force,'scrolling',self.__scrolling,'selection_changed',self.__selection_changed
         if force or((not self.__scrolling) and self.__selection_changed):
-            print 'TopPanel:onTimer',self.topSelection
+            print('TopPanel:onTimer',self.topSelection)
             
             if self.__isFile(self.topSelection):
                 self.model.setSelectedFile(self.topSelection+1-self.numColDisp)
@@ -435,22 +435,22 @@ class ListPanel(wx.Window):
 #        print 'scrollDrawFiles'
         self.__drawRequired=False
         if self.fl:
-	    dc=self.__getClientDC()
-	    self.__backgroundDrawing(dc)
+            dc=self.__getClientDC()
+            self.__backgroundDrawing(dc)
             self.__doScrollDrawFiles(dc)
             self.__borderDrawing(dc)
 
     def __getClientDC(self):
-	if self.IsDoubleBuffered():
+        if self.IsDoubleBuffered():
            dc=wx.ClientDC(self)
-	else:
-	   dc=wx.BufferedDC(wx.ClientDC(self))
+        else:
+           dc=wx.BufferedDC(wx.ClientDC(self))
         dc.Clear()
         brush=dc.GetBrush()
         brush.SetColour(colours.borderGradient1)
         dc.SetBackground(brush)
         dc.SetFont(self.font)
-	return dc
+        return dc
 
     def __doScrollDrawFiles(self,dc):
         if self.fl:

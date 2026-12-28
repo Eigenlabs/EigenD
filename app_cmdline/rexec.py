@@ -19,19 +19,19 @@
 #
 
 from pisession import session
-from pi import index,async,timeout,proxy
+from pi import index,defer,timeout,proxy
 
 import optparse
 import sys
 import piw
 import picross
 
-class Connector(proxy.AtomProxy,async.Deferred):
+class Connector(proxy.AtomProxy,defer.Deferred):
 
     monitor = set()
 
     def __init__(self,address):
-        async.Deferred.__init__(self)
+        defer.Deferred.__init__(self)
         proxy.AtomProxy.__init__(self)
         self.__anchor = piw.canchor()
         self.__anchor.set_client(self)
@@ -48,9 +48,9 @@ class Connector(proxy.AtomProxy,async.Deferred):
     def node_ready(self):
         self.succeeded()
 
-class Finder(piw.index,async.Deferred):
+class Finder(piw.index,defer.Deferred):
     def __init__(self):
-        async.Deferred.__init__(self)
+        defer.Deferred.__init__(self)
         piw.index.__init__(self)
         piw.tsd_index('<language>',self)
 
@@ -79,22 +79,22 @@ def main():
     agent = [None]
 
     def rpc_ok(*a,**kw):
-        if not opts.quiet: print 'rpc completed'
+        if not opts.quiet: print('rpc completed')
         language[0].original().cancel()
         picross.exit(0)
 
     def rpc_failed(msg):
-        if not opts.quiet: print 'rpc failed: ',msg
+        if not opts.quiet: print('rpc failed: ',msg)
         language[0].original().cancel()
         picross.exit(-1)
 
     def lang_connected():
-        if not opts.quiet: print 'connected to',agent[0]
+        if not opts.quiet: print('connected to',agent[0])
         rpc[0] = language[0].original().invoke_rpc('exec',cmdline,time=opts.rtimeout)
         rpc[0].setCallback(rpc_ok).setErrback(rpc_failed)
 
     def lang_discon():
-        if not opts.quiet: print 'language agent not connected'
+        if not opts.quiet: print('language agent not connected')
         language[0].original().cancel()
 
     def lang_found(name):
@@ -104,7 +104,7 @@ def main():
         finder[0].original().close_index()
 
     def lang_notfound():
-        if not opts.quiet: print 'language agent not found'
+        if not opts.quiet: print('language agent not found')
         finder[0].original().close_index()
 
     def doexec(manager):

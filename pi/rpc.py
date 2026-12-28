@@ -19,13 +19,29 @@
 #
 
 import piw
-from pi import async,paths
+from pi import defer,paths
 
-class RpcInvocation(async.Deferred,piw.rpcclient):
-    def __init__(self,id,path,name,arg,timeout=30000):
-        async.Deferred.__init__(self)
+def encode(value):
+    """
+    Make the data for an rpc argument or result from text or bytes
+    """
+    if isinstance(value,str):
+        value = value.encode('utf-8','replace')
+
+    return piw.makestring_bytes(value,0)
+
+def decode(value):
+    """
+    Get the text of an rpc argument or result
+    """
+    return value.as_stdbytes().decode('utf-8','replace')
+
+class RpcInvocation(defer.Deferred,piw.rpcclient):
+    def __init__(self,id,path,name,arg,timeout=30000,raw=False):
+        defer.Deferred.__init__(self)
         piw.rpcclient.__init__(self)
-        arg = piw.makestring_len(arg,len(arg),0)
+        self.__raw = raw
+        arg = encode(arg)
         name = piw.makestring(name,0)
         piw.tsd_rpcclient(self,id.as_string(),path.make_normal(),name,arg,timeout)
         self.py_lock()
@@ -37,20 +53,23 @@ class RpcInvocation(async.Deferred,piw.rpcclient):
             self.failed('timeout/internal error')
             return
 
-        val = val.as_stdstr()
         if status<0:
-            self.failed(val)
+            self.failed(decode(val))
             return
 
-        self.succeeded(val)
+        self.succeeded(val.as_stdbytes() if self.__raw else decode(val))
 
-def invoke_rpc(id,name,arg,timeout=30000):
+def invoke_rpc(id,name,arg,timeout=30000,raw=False):
+    """
+    Invoke an rpc.  The argument is text, or bytes which are sent as they
+    are.  The result is text, or bytes if raw is set.
+    """
     (addr,path) = paths.breakid(id)
-    return RpcInvocation(addr,path,name,arg,timeout)
+    return RpcInvocation(addr,path,name,arg,timeout,raw)
 
 def invoke_async_rpc(id,name,arg,timeout=30000):
     (addr,path) = paths.breakid(id)
-    arg = piw.makestring_len(arg,len(arg),0)
+    arg = encode(arg)
     name = piw.makestring(name,0)
     piw.tsd_rpcasync(addr.as_string(),path.make_normal(),name,arg,timeout)
 

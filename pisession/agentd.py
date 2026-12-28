@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import atom,agent,action,errors,node,utils,async,index,guid,logic,files,resource,state,rpc,async,timeout,version,container,database
+from pi import compat,atom,agent,action,errors,node,utils,defer,index,guid,logic,files,resource,state,rpc,defer,timeout,version,container,database
 from pi.logic.shortcuts import *
 from pi.logic.terms import *
 from pisession import registry,upgrade,upgrade_agentd,session,workspace
@@ -33,8 +33,7 @@ import os
 import pisession_native
 import re
 import glob
-import urllib
-import binascii
+import urllib.parse
 import traceback
 import gc
 
@@ -58,13 +57,13 @@ def try_int(s):
     except: return s
 
 def natsort_key(s):
-    return map(try_int, re.findall(r'(\d+|\D+)', s))
+    return list(map(try_int, re.findall(r'(\d+|\D+)', s)))
 
-def natcmp(a, b):
-    return cmp(natsort_key(a[0]), natsort_key(b[0]))
+def nat_key(s):
+    return compat.sort_key(natsort_key(s[0]))
 
-def slotcmp(a, b):
-    return cmp(natsort_key(a), natsort_key(b))
+def slot_key(s):
+    return compat.sort_key(natsort_key(s))
 
 class ProbeInstrument:
     def __init__(self):
@@ -96,7 +95,7 @@ class ProbeInstrument:
         if not self.__instrument and usbname:
             device = picross.usbdevice(usbname,0)
             instcfg = device.control_in(0x40|0x80,0xc6,0,0,64)
-            self.__instrument = ord(instcfg[0])
+            self.__instrument = instcfg[0]
             device.close()
 
 
@@ -108,8 +107,8 @@ def get_detected_setup():
     rd = resource.get_release_dir('state')
     if rd is not None:
         rs = [os.path.basename(x) for x in resource.glob_glob(os.path.join(rd,'*'))]
-        fs = filter(filter_valid_setup,rs)
-        fs.sort(natcmp,reverse=False)
+        fs = [s for s in rs if filter_valid_setup(s)]
+        fs.sort(key=nat_key)
 
         for s in fs:
             if s.startswith('pico') and not pico_setup: pico_setup=os.path.join(rd,s)
@@ -171,9 +170,9 @@ def find_setup(srcname):
 def user_setup_file(slot,tag):
     if tag:
         # url encode any illegal chars except ' ' to stop them ending up in the filename
-        tag = urllib.quote(tag, ' ')
+        tag = compat.quote(tag, ' ')
         # must encode . also as urllib doesn't do this
-        tag = str.replace(tag, '.', '%'+binascii.b2a_hex('.')) 
+        tag = tag.replace('.', '%2e')
         base = '%s ~ %s' % (slot,tag)
     else:
         base = slot
@@ -199,7 +198,7 @@ def get_setup_slot(slot):
             s3 = upgrade.split_setup(s)
             if s3[1]==slot:
                 # unencode url encoded illegal chars to display them properly
-                return urllib.unquote(s3[0]) or 'none'
+                return urllib.parse.unquote(s3[0]) or 'none'
 
     return ''
 
@@ -214,7 +213,7 @@ def find_user_setups_flat():
             t3 = piw.term('leaf',0)
             s3 = upgrade.split_setup(s)
             # unencode url encoded illegal chars to display them properly
-            name = piw.term(piw.makestring(urllib.unquote(s3[0]),0)) if s3[0] else piw.term()
+            name = piw.term(piw.makestring(urllib.parse.unquote(s3[0]),0)) if s3[0] else piw.term()
             slot = piw.term(piw.makestring(s3[1],0))
             t3.add_arg(-1,name)
             t3.add_arg(-1,slot)
@@ -255,8 +254,8 @@ class Menu:
         return self.children2[n0].get_submenu(n)
 
     def term(self):
-        names = self.setups.keys()
-        names.sort(slotcmp)
+        names = list(self.setups.keys())
+        names.sort(key=slot_key)
 
         for n in names:
             m = self.get_submenu(n.split())
@@ -267,8 +266,8 @@ class Menu:
         for c in self.children:
             children.add_arg(-1,c.term())
 
-        k = self.children2.keys()
-        k.sort(slotcmp)
+        k = list(self.children2.keys())
+        k.sort(key=slot_key)
 
         for c in k:
             children.add_arg(-1,self.children2[c].term())
@@ -298,7 +297,7 @@ def find_user_setups():
     for (sp,sd,sn) in resource.safe_walk(rd):
         for s in filter(filter_valid_setup,sn):
             s3 = upgrade.split_setup(s)
-            m.add_setup(urllib.unquote(s3[0]),s3[1],os.path.join(rd,s),False,True)
+            m.add_setup(urllib.parse.unquote(s3[0]),s3[1],os.path.join(rd,s),False,True)
 
     return m
 
@@ -310,7 +309,7 @@ def find_example_setups():
     for (sp,sd,sn) in resource.safe_walk(rd):
         for s in filter(filter_valid_setup,sn):
             s3 = upgrade.split_setup(s)
-            m.add_setup(urllib.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
+            m.add_setup(urllib.parse.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
 
     return m
 
@@ -322,7 +321,7 @@ def find_experimental_setups():
     for (sp,sd,sn) in resource.safe_walk(rd):
         for s in filter(filter_valid_setup,sn):
             s3 = upgrade.split_setup(s)
-            m.add_setup(urllib.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
+            m.add_setup(urllib.parse.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
 
     return m
 
@@ -334,7 +333,7 @@ def find_factory_setups():
     for (sp,sd,sn) in resource.safe_walk(rd):
         for s in filter(filter_valid_setup,sn):
             s3 = upgrade.split_setup(s)
-            m.add_setup(urllib.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
+            m.add_setup(urllib.parse.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
 
     return m
 
@@ -346,12 +345,12 @@ def find_old_setups():
         rd = resource.user_resource_dir(resource.setup_dir,version=v)
         for (sp,sd,sn) in resource.safe_walk(rd):
             sd=()
-            sv = filter(filter_valid_setup,sn)
+            sv = [s for s in sn if filter_valid_setup(s)]
             if sv:
                 m2 = Menu(v)
                 for s in sv:
                     s3 = upgrade.split_setup(s)
-                    m2.add_setup(urllib.unquote(s3[0]),s3[1],os.path.join(rd,s),True,False)
+                    m2.add_setup(urllib.parse.unquote(s3[0]),s3[1],os.path.join(rd,s),True,False)
                 m.add_child(m2)
 
     return m
@@ -429,7 +428,7 @@ def upgradeable_old_setups():
                         slots.append(slot)
 
     mapping = []
-    for (n,(vs,vf,v)) in releases.items():
+    for (n,(vs,vf,v)) in list(releases.items()):
         mapping.append((os.path.join(md,n),vf,v))
 
     return mapping
@@ -498,8 +497,8 @@ class Agent(agent.Agent):
     def rpc_destroy(self,arg):
         a=logic.parse_clause(arg)
         if not self.__workspace.unload(a,True):
-            return async.failure('no such agent')
-        return async.success(a)
+            return defer.failure('no such agent')
+        return defer.success(a)
 
     def server_opened(self):
         agent.Agent.server_opened(self)
@@ -526,7 +525,7 @@ class Agent(agent.Agent):
             factory = self.__registry.get_module(plugin_name)
 
         if not factory:
-            return async.failure('no such agent')
+            return defer.failure('no such agent')
 
         class DummyDelegate():
             def __init__(self):
@@ -538,37 +537,37 @@ class Agent(agent.Agent):
         address = self.__workspace.create(factory,delegate,address=address)
 
         if not address:
-            return async.failure(','.join(delegate.errors))
+            return defer.failure(','.join(delegate.errors))
 
-        return async.success(address)
+        return defer.success(address)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __rigcreateverb(self,subject,plugin,rig):
         rig = action.concrete_object(rig)
         plugin = action.abstract_string(plugin)
         result = rpc.invoke_rpc(rig,"createagent",plugin);
         yield result
         if result.status():
-            yield async.Coroutine.success(logic.parse_clause(result.args()[0]))
-        yield async.Coroutine.failure(*result.args())
+            yield defer.Coroutine.success(logic.parse_clause(result.args()[0]))
+        yield defer.Coroutine.failure(*result.args())
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __riguncreateverb(self,subject,agents):
         results = []
 
         for a in action.arg_objects(agents):
-            print 'a',a
+            print('a',a)
             o = action.crack_composite(a,action.crack_concrete)
             plugin = o[0]
             rig = o[1]
-            print 'un creating',plugin,'in',rig
+            print('un creating',plugin,'in',rig)
             result = rpc.invoke_rpc(rig,'uncreateagent',logic.render_term((plugin,)))
             yield result
             if result.status():
                 results.extend(logic.parse_clause(result.args()[0]))
 
-        yield async.Coroutine.success(results)
+        yield defer.Coroutine.success(results)
 
     def __createverb(self,subject,plugin):
         plugin = action.abstract_string(plugin)
@@ -576,7 +575,7 @@ class Agent(agent.Agent):
         factory = self.__registry.get_module(plugin)
 
         if not factory:
-            return async.failure('no such agent')
+            return defer.failure('no such agent')
 
         class DummyDelegate():
             def __init__(self):
@@ -598,21 +597,21 @@ class Agent(agent.Agent):
             if not self.__workspace.unload(a,True):
                 r.append(errors.doesnt_exist('agent','un create'))
 
-        return async.success(r)
+        return defer.success(r)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def save_file(self,path,desc=''):
         r = self.__workspace.save_file(path,desc)
-        print 'calling workspace save'
+        print('calling workspace save')
         yield r
-        print 'called workspace save',r.status()
+        print('called workspace save',r.status())
         if not r.status():
-            yield async.Coroutine.failure(*r.args(),**r.kwds())
+            yield defer.Coroutine.failure(*r.args(),**r.kwds())
 
         self.__backend.setups_changed(path)
-        print 'finished agentd save_file'
+        print('finished agentd save_file')
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __saveverb(self,subject,tag):
         tag = self.__process_tag(action.abstract_string(tag))
         delete_user_slot(tag)
@@ -621,7 +620,7 @@ class Agent(agent.Agent):
         r = self.__workspace.save_file(filename,'')
         yield r
         if not r.status():
-            yield async.Coroutine.failure('failed to save setup')
+            yield defer.Coroutine.failure('failed to save setup')
 
         self.__backend.setups_changed(filename)
 
@@ -630,9 +629,9 @@ class Agent(agent.Agent):
         path = find_setup(tag)
 
         if not path:
-            print 'no such state',tag
+            print('no such state',tag)
             thing= 'setup %s' %str(tag)
-            return async.success(errors.doesnt_exist(thing,'load'))
+            return defer.success(errors.doesnt_exist(thing,'load'))
 
 
         def deferred_load():
@@ -645,7 +644,7 @@ class Agent(agent.Agent):
         piw.tsd_thing(self.__thing)
         self.__thing.set_slow_timer_handler(utils.notify(deferred_load))
         self.__thing.timer_slow(500)
-        return async.success()
+        return defer.success()
 
 
     def load_file(self,filename,upgrade_flag = False):
@@ -661,7 +660,7 @@ class Agent(agent.Agent):
 
     def __set_startup(self,subject,dummy,tag):
         tag = self.__process_tag(action.abstract_string(tag))
-        print '__set_startup',tag
+        print('__set_startup',tag)
         self.__backend.set_default_setup(tag)
 
     def __process_tag(self,tag):
@@ -675,9 +674,9 @@ class Agent(agent.Agent):
 def set_default_setup(path):
     try:
         def_state_file = resource.user_resource_file(resource.global_dir,resource.default_setup)
-        print 'default file:',def_state_file,path
-        fd = resource.file_open(def_state_file,'w').write(path)
-        fd.close()
+        print('default file:',def_state_file,path)
+        with resource.file_open(def_state_file,'w') as fd:
+            fd.write(path)
     except:
         pass
 

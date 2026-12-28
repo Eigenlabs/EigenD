@@ -21,7 +21,7 @@
 import piw
 import picross
 
-from pi import agent,atom,domain,bundles,resource,action,logic,utils,async,node,upgrade,const
+from pi import agent,atom,domain,bundles,resource,action,logic,utils,defer,node,upgrade,const
 from . import sampler_oscillator_version as version,sf2,sampler2_native
 
 from pi.logic.shortcuts import T
@@ -132,7 +132,7 @@ class Sample(atom.Atom):
         if self.__split(cookie):
             i = self.__ideal(cookie)
             return i
-        return async.failure('invalid cookie')
+        return defer.failure('invalid cookie')
 
     def rpc_resolve(self,arg):
         (a,o) = logic.parse_clause(arg)
@@ -202,12 +202,12 @@ class Sample(atom.Atom):
         g = lambda path: resource.glob_glob(os.path.join(path,pat))
         paths = g(self.reldir) + g(self.userdir)
         b = lambda path: os.path.splitext(os.path.basename(path))[0]
-        return map(b,paths), map(f,paths)
+        return [b(p) for p in paths], [f(p) for p in paths]
 
     def __scan(self):
         files,paths = self.__scan1('*.[sS][fF]2')
         self.__f2p = dict(zip(files,paths))
-        self.__files = self.__f2p.keys()
+        self.__files = list(self.__f2p.keys())
         names,cookies = self.__scan1('*.name', lambda p: resource.file_open(p).read().strip())
         self.__n2c = dict(zip(names,cookies))
         self.__c2n = dict(zip(cookies,names))
@@ -230,7 +230,7 @@ class Sample(atom.Atom):
     def choose_cookie(self,c):
         if self.__setcurrent(c):
             return action.nosync_return()
-        return async.failure('choose_cookie failed %s' % c) 
+        return defer.failure('choose_cookie failed %s' % c) 
 
     def resolve_name(self,n):
         if n=='selection':
@@ -253,7 +253,7 @@ class Sample(atom.Atom):
         if p:
             self.__setcurrent(p[0][0])
             return action.nosync_return()
-        return async.failure('first failed')
+        return defer.failure('first failed')
 
     def next(self):
         self.__scan()
@@ -286,7 +286,7 @@ class Sample(atom.Atom):
                 self.__setcurrent(ps[0])   
                 return action.nosync_return()
 
-        return async.failure('no files')
+        return defer.failure('no files')
 
     def unname(self,cookie):
         self.__scan()

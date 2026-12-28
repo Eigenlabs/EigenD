@@ -267,13 +267,13 @@ class Coroutine(Deferred):
                     return
 
                 if isinstance(result,Coroutine.__Error):
-                    self.__result = self.__generator.throw(type(result.value),result.value)
+                    self.__result = self.__generator.throw(result.value)
                     continue
                 
                 result = self.__generator.send(result)
 
             except GeneratorExit:
-                print 'generator exit'
+                print('generator exit')
                 raise
             except StopIteration:
                 result = self.success()

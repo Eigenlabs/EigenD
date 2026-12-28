@@ -19,14 +19,14 @@
 #
 
 import post_install_native
-import xmlrpclib
+import xmlrpc.client
 
 from pi import resource
 from app_install import version
 
 def get_latest_release():
     try:
-        srv = xmlrpclib.Server('https://www.eigenlabs.com/xmlrpc/')
+        srv = xmlrpc.client.Server('https://www.eigenlabs.com/xmlrpc/')
         (myversion,mytag) = resource.split_version(version.version)
         latest = srv.get_latest_tag('stable')
         latestv = resource.split_version(latest)[0]

@@ -33,7 +33,7 @@ import sys
 import piw
 import picross
 import math
-from pi import  action,agent,atom,bundles,domain,files,paths,policy,resource,riff,upgrade,utils,node,logic,index,guid,rpc,async,state,container
+from pi import  action,agent,atom,bundles,domain,files,paths,policy,resource,riff,upgrade,utils,node,logic,index,guid,rpc,defer,state,container
 from pi.logic.shortcuts import T
 from . import convolver_version as version, convolver_native
 
@@ -58,7 +58,7 @@ class WavSample:
 wav_reader = riff.Root('WAVE', riff.List(**{ 'fmt ': riff.Struct('<hHLLHH'), 'data': WavSample() }))
 
 def fgetsamples(filename):
-    f = resource.file_open(filename,'rb',0)
+    f = resource.file_open(filename,'rb')
     r = wav_reader.read(f)
     chans = r['fmt '][1]
     rate = r['fmt '][2]
@@ -66,9 +66,9 @@ def fgetsamples(filename):
     return convolver_native.canonicalise_samples(r['data'],rate,chans,bps)
 
 def rgetsamples(res):
-    from cStringIO import StringIO
+    from io import BytesIO
     r = files.PkgResourceFile(res)
-    r2 = wav_reader.read(StringIO(r.data(0,r.size())))
+    r2 = wav_reader.read(BytesIO(r.data(0,r.size())))
     chans = r2['fmt '][1]
     rate = r2['fmt '][2]
 
@@ -131,7 +131,7 @@ class ImpulseBrowser(atom.Atom):
     def __setcurrent(self,cookie):
         if cookie!=self.get_value():
             # cookie is the stripped filename
-            if not self.__f2p.has_key(cookie):
+            if cookie not in self.__f2p:
                 return False
             filepath = self.__f2p[cookie]
             self.agent.load_impulse_response(filepath)
@@ -181,7 +181,7 @@ class ImpulseBrowser(atom.Atom):
         b = lambda path: os.path.splitext(os.path.basename(path))[0]
         # return filenames without extensions, 
         # and function applied to paths
-        return map(b,paths), map(f,paths)
+        return [b(p) for p in paths], [f(p) for p in paths]
 
     # scan: scan for wav files and create a list of filenames
     def __scan(self):
@@ -190,7 +190,7 @@ class ImpulseBrowser(atom.Atom):
         # dict of filenames to their full paths
         self.__f2p = dict(zip(files,paths))
         # list of filenames
-        self.__files = self.__f2p.keys()
+        self.__files = list(self.__f2p.keys())
         # read .name files whose filenames are belcanto names (phrases) and contents are the 
         # impulse cookies that the belcanto maps to
         names,cookies = self.__scan1('*.name', lambda p: resource.file_open(p).read().strip())
@@ -208,7 +208,7 @@ class ImpulseBrowser(atom.Atom):
     def choose_cookie(self,c):
         if self.__setcurrent(c):
             return action.nosync_return()
-        return async.failure('choose_cookie failed %s' % c) 
+        return defer.failure('choose_cookie failed %s' % c) 
 
     # called from resolve
     def __ideals(self,*cookies):
@@ -343,13 +343,13 @@ class Agent(agent.Agent):
 
 class Upgrader(upgrade.Upgrader):
     def upgrade_1_0_0_to_1_0_1(self,tools,address):
-        print 'upgrading convolver',address
+        print('upgrading convolver',address)
         root = tools.get_root(address)
         dry_vol = root.get_node(7,254).get_data().as_float()
         wet_vol = 1-dry_vol
         dry_db = 20*math.log10(dry_vol)
         wet_db = 20*math.log10(wet_vol)+24 # we're now automatically reducing by 24 db in the impulse importer
-        print 'dry vol',dry_vol,'dry db',dry_db,'wet vol',wet_vol,'wet db',wet_db
+        print('dry vol',dry_vol,'dry db',dry_db,'wet vol',wet_vol,'wet db',wet_db)
         root.get_node(7,254).set_data(piw.makefloat_bounded(24,-24,0,dry_db,0))
         root.ensure_node(11,254).set_data(piw.makefloat_bounded(24,-24,0,wet_db,0))
 

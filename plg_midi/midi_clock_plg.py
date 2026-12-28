@@ -27,7 +27,7 @@
 from pi import agent,atom,logic,node,utils,bundles,audio,domain,const,resource,guid,upgrade,policy
 from pi.logic.shortcuts import T
 from pibelcanto import lexicon
-import piw,urllib,sys,os,operator,glob,shutil
+import piw,sys,os,operator,glob,shutil
 from . import midi_clock_version as version,midi_native
 
 

@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import const, node, domain,errors, utils, policy, vocab, async, logic, files, action, rpc, paths
+from pi import compat, const, node, domain,errors, utils, policy, vocab, defer, logic, files, action, rpc, paths
 from pi import domain as pidomain
 
 import piw
@@ -109,7 +109,7 @@ class Atom(node.Server):
         user_p = set(user_p.split())
         policy_p = set(policy_p.split())
         combined_p = user_p.union(policy_p)
-        effective_p = " ".join(combined_p)
+        effective_p = " ".join(compat.ordered(combined_p))
         self.set_property_string('protocols',effective_p,notify=False)
 
         self.set_internal(const.data_node,self.__policy.data_node())
@@ -136,7 +136,7 @@ class Atom(node.Server):
 
     def set_vocab(self,vocab):
         if vocab:
-            self.set_property_termlist('vocab',[ logic.make_term(e,m,c) for (e,(m,c)) in vocab.iteritems() ],notify=False)
+            self.set_property_termlist('vocab',[ logic.make_term(e,m,c) for (e,(m,c)) in vocab.items() ],notify=False)
         else:
             self.del_property('vocab')
 
@@ -155,9 +155,9 @@ class Atom(node.Server):
         d = DummyDelegate()
         self.__server_change(new_value,d)
         if d.errors:
-            print 'errors setting value'
+            print('errors setting value')
             for e in d.errors:
-                print '* ',e
+                print('* ',e)
 
     def __server_change(self,new_value,delegate):
 
@@ -316,7 +316,7 @@ class Atom(node.Server):
             value = dom.data2value(dom.value2data(value))
         except:
             if dom.numeric:
-                range='%s to %s' % (str(dom.min), str(dom.max))
+                range='%s to %s' % (compat.text(dom.min), compat.text(dom.max))
                 return (errors.out_of_range(range,'set'),)
             return (errors.invalid_value(value,'set'),)
         self.change_value(value)
@@ -335,14 +335,14 @@ class Atom(node.Server):
         s.status_action = utils.weaken(status_action)
 
         self.__verblist[label]=s
-        self.set_property_string('verbs',','.join([s.schema for s in self.__verblist.itervalues()]))
+        self.set_property_string('verbs',','.join([s.schema for (l,s) in sorted(self.__verblist.items())]))
 
     def rpc_vfind(self,arg):
         args = action.unmarshal(arg)
         index = int(args[0])
         args = args[1:]
         events = self.__container.verbcontainer_find(self.__label,index,args)
-        return async.success(action.marshal(events))
+        return defer.success(action.marshal(events))
 
     def rpc_vdefer(self,arg):
         args = action.unmarshal(arg)
@@ -354,12 +354,12 @@ class Atom(node.Server):
         (id,status) = self.verb_defer(index,None,trigger,subject,*args)
 
         if id is None:
-            return async.failure('deferred function setup failed')
+            return defer.failure('deferred function setup failed')
         else:
-            return async.success(action.marshal((id,status)))
+            return defer.success(action.marshal((id,status)))
 
     def verb_defer(self,index,ctx,trigger,subject,*args):
-        print 'deferring',self.__label,index,args
+        print('deferring',self.__label,index,args)
         args = ((subject or self.id()),) + args
         return self.__container.verbcontainer_defer(self.__label,index,ctx,trigger,*args)
 
@@ -369,9 +369,9 @@ class Atom(node.Server):
         id = args[1]
 
         if self.verb_cancel(id):
-            return async.success(action.marshal(id))
+            return defer.success(action.marshal(id))
         else:
-            return async.success(action.marshal(None))
+            return defer.success(action.marshal(None))
 
     def verb_cancel(self,id):
         return self.__container.verbcontainer_cancel(id)
@@ -385,7 +385,7 @@ class Atom(node.Server):
         f = server.create_action(None,*args)
 
         if f is None:
-            return async.failure()
+            return defer.failure()
 
         ff = piw.fastchange(utils.changify_nb(f[0]))
         t = piw.tsd_time()
@@ -393,21 +393,21 @@ class Atom(node.Server):
         ff(piw.makefloat_bounded(1,0,0,0,t+1))
 
         ret = (action.nosync_return(),)
-        return async.success(action.marshal(ret))
+        return defer.success(action.marshal(ret))
 
     def __slowinvoke(self,server,interp,args):
         result = server.callback(*args)
 
-        if not isinstance(result,async.Deferred):
+        if not isinstance(result,defer.Deferred):
             v = result if result else ()
             if not isinstance(v,tuple):
                 if isinstance(v,list):
                     v = tuple(v)
                 else:
                     v=(v,)
-            return async.success(action.marshal(v))
+            return defer.success(action.marshal(v))
 
-        deferred = async.Deferred()
+        deferred = defer.Deferred()
 
         def success(value = None):
             v = value if value else ()
@@ -422,7 +422,7 @@ class Atom(node.Server):
         return deferred
         
     def rpc_vinvoke(self,arg):
-        print 'verb:',arg
+        print('verb:',arg)
         args = action.unmarshal(arg)
         interp = args[0]
         index = int(args[1])
@@ -449,7 +449,7 @@ class Atom(node.Server):
             return s.create_action(ctx,*arg)
 
         def func(value):
-            print 'TRIGGER FUNCTION',value,value.as_norm()
+            print('TRIGGER FUNCTION',value,value.as_norm())
             if not value.is_null() and value.as_norm()!=0:
                 s.callback(*arg)
 
@@ -497,7 +497,7 @@ class Atom(node.Server):
             file = self.resolve_file_cookie(cookie)
 
             if file is None:
-                return async.failure('bad cookie %s' % cookie)
+                return defer.failure('bad cookie %s' % cookie)
 
             cache[cookie] = file
 
@@ -511,7 +511,7 @@ class Atom(node.Server):
         return rsp
 
     def resolve_file_cookie(self,cookie):
-        print 'resolve_file_cookie',cookie
+        print('resolve_file_cookie',cookie)
         if cookie.startswith('pkg_res:'):
             return files.PkgResourceFile(cookie[8:])
         elif cookie.startswith('file_sys:'):
@@ -645,7 +645,7 @@ class Atom(node.Server):
         self.__connection_scope = scope
 
     def notify_destroy(self):
-        print self.id(),'notify destroy'
+        print(self.id(),'notify destroy')
         for slave in self.get_property_termlist('slave'):
             slave = paths.to_absolute(slave,self.__connection_scope)
             myrid = paths.to_relative(self.id(),scope=paths.id2scope(slave))
@@ -653,7 +653,7 @@ class Atom(node.Server):
 
         self.clear_connections();
 
-        for (k,v) in self.iteritems():
+        for (k,v) in self.items():
             v.notify_destroy()
 
     def update_slaves(self,old):
@@ -752,12 +752,12 @@ class FastEvent(Bool):
     def rpc_cancel(self,arg):
         self.clear()
 
-        for (i,e) in self.container.items():
+        for (i,e) in list(self.container.items()):
             if e is self:
                 del self.container[i]
                 break
 
-        return async.success(action.marshal(None))
+        return defer.success(action.marshal(None))
 
     def compare(self,label,index,args):
         if self.args is None:
@@ -847,7 +847,7 @@ class VerbContainer(Atom):
     def load_state(self,state,delegate,phase):
         if phase == 1:
             delegate.set_deferred(self,state)
-            return async.success()
+            return defer.success()
 
         return Atom.load_state(self,state,delegate,phase-1)
 
@@ -864,7 +864,7 @@ class VerbContainer(Atom):
         e.clear()
 
     def events(self):
-        for e in self.values():
+        for e in list(self.values()):
             if e.ctx:
                 yield (e.label,e.index,e.id(),e.ctx,e.data)
 
@@ -895,7 +895,7 @@ class VerbContainer(Atom):
         return (event.id(),event.status)
 
     def verbcontainer_cancel(self,id):
-        for (i,e) in self.iteritems():
+        for (i,e) in self.items():
             if e.id()==id:
                 e.clear()
                 del self[i]
@@ -904,7 +904,7 @@ class VerbContainer(Atom):
         return False
 
     def verbcontainer_find(self,label,index,args):
-        events = tuple( e.id() for e in self.itervalues() if e.compare(label,index,args) )
+        events = tuple( e.id() for e in self.values() if e.compare(label,index,args) )
         return events
 
     def isclocked(self,label,index):

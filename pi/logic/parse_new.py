@@ -19,9 +19,9 @@
 #
 
 import piw
-import urllib
-import terms
-import tpg
+import urllib.parse
+from . import terms
+from . import tpg
 
 class Delegate(piw.python_delegate):
     def __init__(self, subst={}, nosubst=False):
@@ -33,7 +33,7 @@ class Delegate(piw.python_delegate):
         if self.__nosubst:
             return terms.make_subst(key)
         if key not in self.__subst:
-            print 'invalid substitution keyword %s' % key
+            print('invalid substitution keyword %s' % key)
             return None
         return self.__subst[key]
 
@@ -65,7 +65,7 @@ class Delegate(piw.python_delegate):
         return None
 
     def py_make_string(self, obj):
-        return urllib.unquote(obj)
+        return urllib.parse.unquote(obj)
 
     def py_make_variable(self, obj):
         return terms.make_variable(obj)

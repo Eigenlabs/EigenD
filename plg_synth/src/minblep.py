@@ -34,7 +34,7 @@ def sinctable(p,os,nz,f):
     phase = linspace(-nz,nz,w)
     sm = sinc(f*phase)
     sm = sm*blackman(w)
-    pl = int(po/2-w/2)
+    pl = int(po//2-w//2)
     pad1 = [0.0]*pl
     pad2 = [0.0]*(pl-1)
     ret = array(pad1+list(sm)+pad2)
@@ -42,13 +42,13 @@ def sinctable(p,os,nz,f):
 
 def rcwin(n):
     l = [1.0]
-    l.extend((n/2-1)*[2.0])
+    l.extend((n//2-1)*[2.0])
     if n%2==0:
         l.append(1.0)
     else:
         l.append(2.0)
         l.append(1.0)
-    l.extend((n/2-1)*[0.0])
+    l.extend((n//2-1)*[0.0])
     return array(l)
 
 def rceps(v):
@@ -57,7 +57,7 @@ def rceps(v):
     wy = rcwin(n)*y
     return y,real(ifft(exp(fft(wy))))
 
-period = float(96000/20)
+period = float(96000//20)
 oversampling = 128
 zc = 64
 f = 0.9
@@ -97,14 +97,14 @@ if __name__ == '__main__':
     for x in blep: fo.write('%.18f\n'%x)
     fo.close()
 
-    bl = len(blep)/4
+    bl = len(blep)//4
     ramp = add.accumulate(blep)[bl:bl*2]
     xramp = arange(bl,bl*2)
     g,i,r,p,e = linregress(xramp,ramp)
-    print 'intercept is',i
+    print('intercept is',i)
 
     osd = delay*oversampling
-    print 'shift is',osd+i
+    print('shift is',osd+i)
     sblep = shift(blep,osd+i)
     fo = open('sblep.out','w')
     for x in sblep: fo.write('%.18f\n'%x)

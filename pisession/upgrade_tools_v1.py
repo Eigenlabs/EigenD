@@ -99,7 +99,7 @@ def get_setup_signature(snap,text=False):
     if text:
         return signature_text
     else:
-        return hashlib.md5(signature_text).hexdigest()
+        return hashlib.md5(signature_text.encode('utf-8')).hexdigest()
 
 
 class Node:
@@ -202,7 +202,7 @@ class Node:
         return []
 
     def move_connection(self,old_id,new_id):
-        print self.id(),'replacing',old_id,'with',new_id
+        print(self.id(),'replacing',old_id,'with',new_id)
         conn = self.get_meta('master')
         if conn and conn.is_string() and conn.as_string():
             conn_parsed = logic.parse_termlist(conn.as_string())
@@ -214,7 +214,7 @@ class Node:
                     conn_replaced.append(c)
             conn_new = logic.render_termlist(conn_replaced)
             self.set_meta_string('master',conn_new)
-            print self.id(),'replaced',conn,'with',conn_new
+            print(self.id(),'replaced',conn,'with',conn_new)
 
     def get_name(self):
         d = self.get_data()
@@ -232,7 +232,7 @@ class Node:
     def get_tree(self,index=0):
         node = self.dbnode
         value = node.get_data()
-        child_names = map(ord,node.list_children())
+        child_names = node.list_children()
         children = [self.get_node(c).get_tree(c) for c in child_names]
         return (index,value,children)
 
@@ -327,7 +327,7 @@ class Node:
                         conn_txt = logic.render_termlist(output_connections)
                         c = self.ensure_node(*to)
                         c.set_meta_string('master', conn_txt)
-                        print 'connected',name,'for',c.id(),'from',conn_txt
+                        print('connected',name,'for',c.id(),'from',conn_txt)
             
 
 class Agent:
@@ -415,7 +415,7 @@ class UpgradeTools:
         new_server,new_path = paths.breakid_list(new_id)
         new_path = tuple(new_path)
 
-        for src_path,tgt_id_set in old_connections.items():
+        for src_path,tgt_id_set in list(old_connections.items()):
             if src_path[:old_path_len] == old_path:
                 old_src_id = paths.makeid_list(old_server,*src_path)
                 new_src_id = paths.makeid_list(new_server,*(new_path+src_path[old_path_len:]))
@@ -463,13 +463,13 @@ class UpgradeTools:
         return a
 
     def get_agents(self):
-        return self.__mapping.keys()
+        return list(self.__mapping.keys())
 
     def get_subsystems(self,agent):
         (id1,id2) = guid.split(agent)
         ss = []
 
-        for a in self.__mapping.keys():
+        for a in list(self.__mapping.keys()):
             if a == agent:
                 continue
 
@@ -524,32 +524,32 @@ class UpgradeTools:
             return False
 
     def do_upgrade(self):
-        for (k,(oldsig,m)) in self.__mapping.iteritems():
+        for (k,(oldsig,m)) in self.__mapping.items():
             if self.get_root(k):
                 if oldsig.as_dict_lookup("subsystem").is_null():
                     if not self.call_phase(m,k,0):
-                        print 'upgrade v1 phase 0 failed',k
+                        print('upgrade v1 phase 0 failed',k)
                         return False
 
-        for (k,(oldsig,m)) in self.__mapping.iteritems():
+        for (k,(oldsig,m)) in self.__mapping.items():
             if self.get_root(k):
                 if oldsig.as_dict_lookup("subsystem").is_null():
                     if not self.call_phase(m,k,1):
-                        print 'upgrade v1 phase 1 failed',k
+                        print('upgrade v1 phase 1 failed',k)
                         return False
 
-        for (k,(oldsig,m)) in self.__mapping.iteritems():
+        for (k,(oldsig,m)) in self.__mapping.items():
             if self.get_root(k):
                 if oldsig.as_dict_lookup("subsystem").is_null():
                     if not self.call_phase(m,k,2):
-                        print 'upgrade v1 phase 2 failed',k
+                        print('upgrade v1 phase 2 failed',k)
                         return False
 
-        for (k,(oldsig,m)) in self.__mapping.iteritems():
+        for (k,(oldsig,m)) in self.__mapping.items():
             if self.get_root(k):
                 if oldsig.as_dict_lookup("subsystem").is_null():
                     if not self.call_phase(m,k,3):
-                        print 'upgrade v1 phase 3 failed',k
+                        print('upgrade v1 phase 3 failed',k)
                         return False
 
             root = self.get_root(k)

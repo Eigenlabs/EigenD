@@ -22,7 +22,7 @@ import sys
 import os
 import piw
 
-from pi import atom,node,action,container,index,guid,files,utils,logic,rpc,async,const,paths,upgrade
+from pi import atom,node,action,container,index,guid,files,utils,logic,rpc,defer,const,paths,upgrade
 
 import time
 import types
@@ -112,16 +112,13 @@ class RpcNode(piw.rpcserver):
         self.close_rpcserver()
 
     def __completed(self,token,status,arg):
-        arg = piw.makestring_len(arg,len(arg),0)
+        arg = rpc.encode(arg)
         self.completed(token,status,arg)
 
     def get_rpc(self,path,name):
         a = self.__root
-        p = path.as_pathstr()
 
-        while len(p)>0:
-            f = ord(p[0])
-            p = p[1:]
+        for f in path.as_pathstr():
             a = a.get_internal(f)
             if a is None:
                 return None
@@ -129,7 +126,7 @@ class RpcNode(piw.rpcserver):
         return a.get_rpc(name)
 
     def rpcserver_invoke(self,token,path,name,arg):
-        arg = arg.as_stdstr()
+        arg = rpc.decode(arg)
         name = name.as_string()
 
         func = self.get_rpc(path,name)
@@ -144,8 +141,8 @@ class RpcNode(piw.rpcserver):
 
         try:
             r = func(arg)
-            if r is None: r=async.success()
-            if not isinstance(r,async.Deferred): r=async.success(r)
+            if r is None: r=defer.success()
+            if not isinstance(r,defer.Deferred): r=defer.success(r)
             self.__running.add(r)
         except:
             utils.log_exception()
@@ -211,10 +208,10 @@ class Agent(atom.Atom):
         self.__enclosure = None
 
     def load_agent_state(self,delegate):
-        return async.success()
+        return defer.success()
 
     def set_enclosure(self,enclosure):
-        print 'enclosure set to',enclosure
+        print('enclosure set to',enclosure)
         self.__enclosure = enclosure
 
     def rpc_set_enclosure(self,enclosure):
@@ -232,7 +229,7 @@ class Agent(atom.Atom):
         return d
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def rpc_loadstate(self,arg):
         (i,c,a) = arg.split(':',2)
 
@@ -244,7 +241,7 @@ class Agent(atom.Atom):
 
         if i!=c:
             self.__state_buffer[i] = a
-            yield async.Coroutine.success('[]')
+            yield defer.Coroutine.success('[]')
 
         path = a
         arg = ''.join(self.__state_buffer)
@@ -286,7 +283,7 @@ class Agent(atom.Atom):
             oldkeys = newkeys
 
         if delegate.residual:
-            print 'didnt load after phase 1:',[(k,v.render()) for (k,v) in delegate.residual.items()]
+            print('didnt load after phase 1:',[(k,v.render()) for (k,v) in list(delegate.residual.items())])
 
         delegate.residual = delegate.deferred
 
@@ -307,9 +304,9 @@ class Agent(atom.Atom):
             oldkeys = newkeys
 
         if delegate.residual:
-            print 'didnt load after phase 2:',[(k,v.render()) for (k,v) in delegate.residual.items()]
+            print('didnt load after phase 2:',[(k,v.render()) for (k,v) in list(delegate.residual.items())])
 
-        yield async.Coroutine.success(delegate.retval())
+        yield defer.Coroutine.success(delegate.retval())
 
     def rpc_preload(self,arg):
         return self.agent_preload(arg)
@@ -339,11 +336,11 @@ class Agent(atom.Atom):
                 return None
         return c
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __verb_builtin(self,target,op):
         targets = action.concrete_objects(target)
         rv = []
-        agg = async.Aggregate(accumulate=True)
+        agg = defer.Aggregate(accumulate=True)
 
         for t in targets:
             (a,p) = paths.breakid_list(t)
@@ -351,7 +348,7 @@ class Agent(atom.Atom):
             if c is not None:
                 r = op(c)
                 if r is not None:
-                    if isinstance(r,async.Deferred):
+                    if isinstance(r,defer.Deferred):
                         agg.add(t,r)
                     else:
                         rv.extend(r)
@@ -359,10 +356,10 @@ class Agent(atom.Atom):
         if agg.get_outstanding():
             agg.enable()
             yield agg
-            for r in agg.successes().values(): rv.extend(r)
-            for r in agg.failures().values(): rv.extend(r)
+            for r in list(agg.successes().values()): rv.extend(r)
+            for r in list(agg.failures().values()): rv.extend(r)
 
-        yield async.Coroutine.success(rv)
+        yield defer.Coroutine.success(rv)
 
     def __verb_builtin_set_value(self,subject,target,value):
         value = action.abstract_string(value)
@@ -451,10 +448,10 @@ class Agent(atom.Atom):
         subsys.close_server()
 
     def subsystem_keys(self):
-        return self.__subsystems.keys()
+        return list(self.__subsystems.keys())
 
     def subsystem_ids(self):
-        return tuple([self.__ssname(id) for id in self.__subsystems.keys()])
+        return tuple([self.__ssname(id) for id in list(self.__subsystems.keys())])
 
     def add_subsystem(self,id,subsys):
         v = self.__subsystems.get(id)
@@ -481,7 +478,7 @@ class Agent(atom.Atom):
         return None    
 
     def iter_subsys_items(self):
-        return self.__subsystems.iteritems()
+        return iter(self.__subsystems.items())
 
     def iter_subsystem(self):
         return iter(self.__subsystems)
@@ -490,23 +487,23 @@ class Agent(atom.Atom):
         atom.Atom.server_opened(self)
         self.__rpc.rpc_open(self.servername())
 
-        for (k,v) in self.__subsystems.items():
+        for (k,v) in list(self.__subsystems.items()):
             self.__ssopen(k,v)
 
     def close_server(self):
-        for (k,v) in self.__subsystems.items():
+        for (k,v) in list(self.__subsystems.items()):
             self.__ssclose(k,v)
         self.__rpc.rpc_close()
         atom.Atom.close_server(self)
 
     def unload(self,destroy=False):
-        print 'agent unload, destroy=',destroy
+        print('agent unload, destroy=',destroy)
         if destroy:
             self.notify_destroy()
         self.close_server()
 
     def quit(self):
-        for v in self.__subsystems.itervalues():
+        for v in self.__subsystems.values():
             if hasattr(v,'on_quit'): v.on_quit()
         if hasattr(self,'on_quit'): self.on_quit()
 

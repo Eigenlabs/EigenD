@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import atom,logic,const,resource,node,agent,async
+from pi import atom,logic,const,resource,node,agent,defer
 import os
 import piw
 import picross
@@ -60,28 +60,26 @@ class ScriptManager(atom.Atom):
 
     def __build_cache(self):
 
-        def walker(top_dir,dir_name,fnames):
-            dir_name = resource.MB(dir_name)
-            for fname in fnames:
-                fname = resource.MB(fname)
-                full_name = os.path.join(dir_name,fname)
-                x = self.read_script(full_name)
+        def walker(top_dir):
+            for (dir_name,dnames,fnames) in resource.safe_walk(top_dir):
+                for fname in fnames:
+                    full_name = os.path.join(dir_name,fname)
+                    x = self.read_script(full_name)
 
-                if not x:
-                    continue
+                    if not x:
+                        continue
 
-                (sn,sd,ss,rn) = x
+                    (sn,sd,ss,rn) = x
 
-                if not rn:
-                    continue
+                    if not rn:
+                        continue
 
-                self.__cache[rn] = (full_name,resource.os_path_getmtime(full_name))
-
+                    self.__cache[rn] = (full_name,resource.os_path_getmtime(full_name))
 
         self.__cache = {}
-        os.path.walk(resource.WC(self.__factorydir),walker,resource.WC(self.__factorydir))
-        os.path.walk(resource.WC(self.__userdir),walker,resource.WC(self.__userdir))
-        print 'rebuilt cache:',len(self.__cache),'named scripts'
+        walker(self.__factorydir)
+        walker(self.__userdir)
+        print('rebuilt cache:',len(self.__cache),'named scripts')
 
 
     def read_script(self,filename):
@@ -138,7 +136,7 @@ class ScriptManager(atom.Atom):
             
 
     def rpc_fideal(self,arg):
-        return async.failure('invalid cookie')
+        return defer.failure('invalid cookie')
 
     def rpc_displayname(self,arg):
         return 'scripts'
@@ -212,7 +210,7 @@ class ScriptManager(atom.Atom):
         self.__selected = selected
         self.__armed = selected
         self.__status='armed'
-        print 'arming',self.__armed
+        print('arming',self.__armed)
         self.update()
         return logic.render_term(('',''))
 
@@ -302,7 +300,7 @@ class ScriptManager(atom.Atom):
 
     def __cinfo0(self,path):
         if self.__armed:
-            print 'disarming'
+            print('disarming')
             self.__armed=None
             self.__status=None
             self.update()

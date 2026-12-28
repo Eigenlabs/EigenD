@@ -229,7 +229,7 @@ class gate[piw::gate_t]
 
 class correlator[piw::correlator_t] /gc/
 {
-    correlator(clockdomain_ctl *, const stdstr &, const d2d_nb &, const cookie &,unsigned,unsigned)
+    correlator(clockdomain_ctl *, const stdbytes &, const d2d_nb &, const cookie &,unsigned,unsigned)
     clocksink *clocksink()
     void clock_plumbed(unsigned,bool)
     void plumb_input(unsigned,unsigned,const data &,int,unsigned,fastdata *, const converter_ref &, const d2d_nb &)
@@ -313,7 +313,7 @@ class coordinate[piw::coordinate_t]
 
 class controller2[piw::controller2_t]
 {
-    controller2(const cookie &,const stdstr &)
+    controller2(const cookie &,const stdbytes &)
     cookie event_cookie()
     cookie controller_cookie()
     cookie converter_cookie()
@@ -344,7 +344,7 @@ class controlled2[piw::controlled2_t]: controlled_base2
 
 class controller[piw::controller_t]
 {
-    controller(const cookie &,const stdstr &)
+    controller(const cookie &,const stdbytes &)
     cookie event_cookie()
     virtual void controller_clock(clockref *)
     virtual void controller_latency(unsigned)
@@ -1363,8 +1363,8 @@ class client[piw::client_t] /gc/
 class subcanchor[piw::subcanchor_t]: client /gc/
 {
     subcanchor()
-    bool set_path(const stdstr &)
-    stdstr get_path()
+    bool set_path(const stdbytes &)
+    stdbytes get_path()
     bool clear_path();
     void set_client(client *)
     void clear_client()
@@ -1521,8 +1521,21 @@ class data_base[piw::data_base_t]
     long __hash__[hash]()
 
     stdstr as_stdstr()
-    stdstr as_blob2()
-    stdstr as_pathstr()
+        """
+        self.as_stdstr() -> string value, decoded from UTF-8
+        """
+    stdbytes as_stdbytes()
+        """
+        self.as_stdbytes() -> string value as raw bytes
+        """
+    stdbytes as_blob2()
+        """
+        self.as_blob2() -> blob value as bytes
+        """
+    stdbytes as_pathstr()
+        """
+        self.as_pathstr() -> path as bytes, one for each element
+        """
 
     const char *as_string()
         """
@@ -1622,13 +1635,6 @@ data_nb makefloat_nb[piw::makefloat_nb](float,unsigned long long)
 
 data_nb makenull_nb[piw::makenull_nb](unsigned long long)
 
-data_nb makestring_len_nb[piw::makestring_len_nb](const char *,unsigned,unsigned long long)
-    """
-    makestring(value,timestamp) -> data
-    
-    make a string data value
-    """
-
 data_nb makestring_nb[piw::makestring_nb](const char *,unsigned long long)
     """
     makestring(value,timestamp) -> data
@@ -1713,11 +1719,11 @@ data makefloat[piw::makefloat](float,unsigned long long)
 
 data makenull[piw::makenull](unsigned long long)
 
-data makestring_len[piw::makestring_len](const char *,unsigned,unsigned long long)
+data makestring_bytes[piw::makestring](const stdbytes &,unsigned long long)
     """
-    makestring(value,timestamp) -> data
+    makestring_bytes(value,timestamp) -> data
     
-    make a string data value
+    make a string data value from raw bytes
     """
 
 data makestring[piw::makestring](const char *,unsigned long long)
@@ -1727,7 +1733,7 @@ data makestring[piw::makestring](const char *,unsigned long long)
     make a string data value
     """
 
-data makeblob2[piw::makeblob2](const stdstr &,unsigned long long)
+data makeblob2[piw::makeblob2](const stdbytes &,unsigned long long)
     """
     makeblob(value,timestamp) -> data
     

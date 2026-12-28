@@ -19,7 +19,7 @@
 #
 
 from pisession import session
-from pi import async,paths,const,policy
+from pi import defer,paths,const,policy
 
 import optparse
 import sys
@@ -31,12 +31,12 @@ class Plumber:
     def __init__(self,name,address,abs,wav):
         self.__cdomain = piw.clockdomain_ctl()
         self.__backend = piw.capture_backend(name,1,abs,wav)
-        self.__correlator = piw.correlator(self.__cdomain,chr(1),piw.null_filter(),self.__backend.cookie(),0,0)
+        self.__correlator = piw.correlator(self.__cdomain,b'\x01',piw.null_filter(),self.__backend.cookie(),0,0)
         self.__filter = piw.signal_cnc_filter(0,0)
         self.__plumber = policy.Plumber(self.__correlator,1,1,-1,policy.Plumber.input_input,policy.AnisoStreamPolicy(),address,self.__filter,False,self.__connected)
 
     def __connected(self,plumber):
-        print 'connected to',plumber.id(),plumber.domain()
+        print('connected to',plumber.id(),plumber.domain())
 
 def main():
     parser = optparse.OptionParser(usage=sys.argv[0]+' [options] tag=id ..')
@@ -61,27 +61,27 @@ def main():
         map[spl[1]]=prefix+spl[0]
 
     def coroutine():
-        r = async.Deferred()
+        r = defer.Deferred()
         d = {}
 
-        for (id,tag) in map.items():
+        for (id,tag) in list(map.items()):
             d[id] = Plumber(tag,id,opt.abs,opt.wav)
 
         yield r
 
     def handler(ei):
         traceback.print_exception(file=sys.stderr,*ei)
-        return async.Coroutine.failure('internal error')
+        return defer.Coroutine.failure('internal error')
 
     def failed(msg):
-        print msg
+        print(msg)
         picross.exit(-1)
 
     def succeeded():
         picross.exit(0)
 
     def startup(dummy):
-        result = async.Coroutine(coroutine(),handler)
+        result = defer.Coroutine(coroutine(),handler)
         result.setErrback(failed).setCallback(succeeded)
         return result
 

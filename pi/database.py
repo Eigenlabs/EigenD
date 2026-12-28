@@ -23,7 +23,7 @@ import sys
 import time
 import pibelcanto
 
-from pi import const,logic,paths,proxy,action,utils,index,async,constraints,rpc
+from pi import compat,const,logic,paths,proxy,action,utils,index,defer,constraints,rpc
 from pi.logic.shortcuts import *
 
 rules_database = """
@@ -70,8 +70,7 @@ rules_database = """
 
 def popset(s):
     if s:
-        for i in s:
-            return i
+        return compat.ordered(s)[0]
     return None
 
 def filter_term(filt,term):
@@ -89,7 +88,7 @@ def filter_term(filt,term):
 
     return logic.make_term(term.pred,*filter_term(filt,term.args))
 
-class VerbProxy:
+class VerbProxy(compat.Ordered):
     def __init__(self,db,namespace,database_id,schema):
         self.__database = db
         self.__database_id = database_id
@@ -179,10 +178,10 @@ class VerbProxy:
     def __hash__(self):
         return hash((self.__database_id,self.__index))
 
-    def __cmp__(self,other):
+    def compare_to(self,other):
         if self is other: return 0
         if not isinstance(other,VerbProxy): return 1
-        return cmp((self.__database_id,self.__index),(other.__database_id,other.__index))
+        return compat.compare((self.__database_id,self.__index),(other.__database_id,other.__index))
 
     def convert_args(self,term):
         t2 = filter_term(self.to_relative,term)
@@ -192,7 +191,7 @@ class VerbProxy:
         t2 = filter_term(self.to_database,term)
         return t2
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def invoke(self, interp, *args):
         interpid = str(id(interp))
 
@@ -203,29 +202,13 @@ class VerbProxy:
         rv = r.args()[0]
 
         if not r.status():
-            yield async.Coroutine.failure(rv or 'rpc error')
+            yield defer.Coroutine.failure(rv or 'rpc error')
 
         rv = self.convert_result(action.unmarshal(rv))
-        print 'verb returns',rv
-        yield async.Coroutine.success(*rv)
+        print('verb returns',rv)
+        yield defer.Coroutine.success(*rv)
 
-    @async.coroutine('internal error')
-    def defer(self, interp, *args):
-        verb_args = action.marshal((self.__index,)+self.convert_args(args))
-        r = rpc.invoke_rpc(self.__usable_id,'vdefer',verb_args)
-
-        yield r
-        rv = r.args()[0]
-
-        if not r.status():
-            yield async.Coroutine.failure(rv or 'rpc error')
-
-        rv = self.convert_result(action.unmarshal(rv))
-        print 'verb defer returns',rv
-        yield async.Coroutine.success(rv)
-
-
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def find(self, interp, *args):
         verb_args = action.marshal((self.__index,)+self.convert_args(args))
         r = rpc.invoke_rpc(self.__usable_id,'vfind',verb_args)
@@ -234,13 +217,13 @@ class VerbProxy:
         rv = r.args()[0]
 
         if not r.status():
-            yield async.Coroutine.failure(rv or 'rpc error')
+            yield defer.Coroutine.failure(rv or 'rpc error')
 
         rv = self.convert_result(action.unmarshal(rv))
-        print 'verb defer returns',rv
-        yield async.Coroutine.success(rv)
+        print('verb defer returns',rv)
+        yield defer.Coroutine.success(rv)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def cancel(self,interp,*args):
         verb_args = action.marshal((self.__index,)+self.convert_args(args))
         r = rpc.invoke_rpc(self.__usable_id,'vcancel',verb_args)
@@ -249,11 +232,11 @@ class VerbProxy:
         rv = r.args()[0]
 
         if not r.status():
-            yield async.Coroutine.failure(rv or 'rpc error')
+            yield defer.Coroutine.failure(rv or 'rpc error')
 
         rv = self.convert_result(action.unmarshal(rv))
-        print 'verb defer returns',rv
-        yield async.Coroutine.success(rv)
+        print('verb defer returns',rv)
+        yield defer.Coroutine.success(rv)
 
     def __str__(self):
         return "<verb %s:%s>" % (self.__database_id,self.__index)
@@ -264,15 +247,35 @@ class VerbProxy:
     def id(self):
         return self.__database_id
 
+    # this name hides the defer module for the rest of the class, so keep it last
+    @defer.coroutine('internal error')
+    def defer(self, interp, *args):
+        verb_args = action.marshal((self.__index,)+self.convert_args(args))
+        r = rpc.invoke_rpc(self.__usable_id,'vdefer',verb_args)
+
+        yield r
+        rv = r.args()[0]
+
+        if not r.status():
+            yield defer.Coroutine.failure(rv or 'rpc error')
+
+        rv = self.convert_result(action.unmarshal(rv))
+        print('verb defer returns',rv)
+        yield defer.Coroutine.success(rv)
+
 class Relation:
     def __init__(self,r,o,c):
         self.r = r
         self.o = o
         self.c = c
-    def __cmp__(self,other):
-        return cmp((self.r.name,self.o,self.c),other)
+    def __key(self):
+        return (self.r.name,self.o,self.c)
+    def __eq__(self,other):
+        if not isinstance(other,Relation):
+            return NotImplemented
+        return self.__key() == other.__key()
     def __hash__(self):
-        return hash((self.r.name,self.o,self.c))
+        return hash(self.__key())
     def __str__(self):
         return "%s(%s,%s)" % (self.r.name,self.o,self.c)
     def __repr__(self):
@@ -400,7 +403,7 @@ class RelationCache:
                 return self.extended_relation(left,right)
 
             r = []
-            for c in self.extended_rights(left):
+            for c in compat.ordered(self.extended_rights(left)):
                 env_copy = env.copy()
                 if logic.unify(c,env,right,env_copy):
                     r.append(env_copy)
@@ -409,7 +412,7 @@ class RelationCache:
         if logic.is_bound(right):
             r = []
 
-            for c in self.extended_lefts(right):
+            for c in compat.ordered(self.extended_lefts(right)):
                 env_copy = env.copy()
                 if logic.unify(c,env,left,env_copy):
                     r.append(env_copy)
@@ -428,7 +431,7 @@ class RelationCache:
                 return self.direct_relation(left,right)
 
             r = []
-            for c in self.direct_rights(left):
+            for c in compat.ordered(self.direct_rights(left)):
                 env_copy = env.copy()
                 if logic.unify(c,env,right,env_copy):
                     r.append(env_copy)
@@ -436,7 +439,7 @@ class RelationCache:
 
         if logic.is_bound(right):
             r = []
-            for c in self.direct_lefts(right):
+            for c in compat.ordered(self.direct_lefts(right)):
                 env_copy = env.copy()
                 if logic.unify(c,env,left,env_copy):
                     r.append(env_copy)
@@ -455,7 +458,7 @@ class RelationCache:
                 return self.relation(left,right)
 
             r = []
-            for c in self.rights(left):
+            for c in compat.ordered(self.rights(left)):
                 env_copy = env.copy()
                 if logic.unify(c,env,right,env_copy):
                     r.append(env_copy)
@@ -463,7 +466,7 @@ class RelationCache:
 
         if logic.is_bound(right):
             r = []
-            for c in self.lefts(right):
+            for c in compat.ordered(self.lefts(right)):
                 env_copy = env.copy()
                 if logic.unify(c,env,left,env_copy):
                     r.append(env_copy)
@@ -552,9 +555,9 @@ class Lexicon:
 
     def lexicon_iter(self,base=False):
         if base:
-            for i in self.__base_forward.iteritems():
+            for i in self.__base_forward.items():
                 yield i
-        for (e,(sid,m,c)) in self.__forward.iteritems():
+        for (e,(sid,m,c)) in self.__forward.items():
             yield (e,(m,c))
 
     def set_vocab(self,sid,lex):
@@ -563,7 +566,7 @@ class Lexicon:
         changed = False
         rlex = {}
 
-        for (e,(m,c)) in lex.iteritems():
+        for (e,(m,c)) in lex.items():
             rlex[m] = (e,c)
 
             if e in self.__base_forward or m in self.__base_reverse:
@@ -590,7 +593,7 @@ class Lexicon:
         echeck = set()
         mcheck = set()
 
-        for (e,(m,c)) in s[0].iteritems():
+        for (e,(m,c)) in s[0].items():
             f = self.__forward.get(e)
             r = self.__reverse.get(m)
 
@@ -605,7 +608,7 @@ class Lexicon:
         if not mcheck and not echeck:
             return
 
-        for (sid,(lex,rlex)) in self.__sources.iteritems():
+        for (sid,(lex,rlex)) in self.__sources.items():
             for e in echeck.copy():
                 if not e in lex:
                     continue
@@ -776,23 +779,23 @@ class ConnectionCache:
 
 
     def dump_subsys(self,id):
-        for (sss,ssd) in self.__sss.items():
+        for (sss,ssd) in list(self.__sss.items()):
             if not id or id==sss:
-                print 'slave',sss
-                for (mss,cd) in ssd.items():
-                    print '-master',mss
-                    for (sid,mids) in cd.items():
+                print('slave',sss)
+                for (mss,cd) in list(ssd.items()):
+                    print('-master',mss)
+                    for (sid,mids) in list(cd.items()):
                         for mid in mids:
-                            print '--',sid,'<-',mid
+                            print('--',sid,'<-',mid)
 
-        for (mss,msd) in self.__mss.items():
+        for (mss,msd) in list(self.__mss.items()):
             if not id or id==mss:
-                print 'master',mss
-                for (sss,cd) in msd.items():
-                    print '-slave',sss
-                    for (sid,mids) in cd.items():
+                print('master',mss)
+                for (sss,cd) in list(msd.items()):
+                    print('-slave',sss)
+                    for (sid,mids) in list(cd.items()):
                         for mid in mids:
-                            print '--',sid,'<-',mid
+                            print('--',sid,'<-',mid)
 
     def get_subsys_masters(self,ss):
         msd = self.__mss.get(ss)
@@ -802,8 +805,8 @@ class ConnectionCache:
 
         cn={}
 
-        for (sss,d) in msd.iteritems():
-            for (sid,mids) in d.iteritems():
+        for (sss,d) in msd.items():
+            for (sid,mids) in d.items():
                 cn.setdefault(sss,[]).extend([(mid,sid) for mid in mids])
 
         return cn
@@ -816,8 +819,8 @@ class ConnectionCache:
 
         cn={}
 
-        for (mss,d) in ssd.iteritems():
-            for (sid,mids) in d.iteritems():
+        for (mss,d) in ssd.items():
+            for (sid,mids) in d.items():
                 cn.setdefault(mss,[]).extend([(mid,sid) for mid in mids])
 
         return cn
@@ -835,7 +838,7 @@ class ConnectionCache:
                 return master in m
 
             r = []
-            for mm in m:
+            for mm in compat.ordered(m):
                 env_copy = env.copy()
                 if logic.unify(mm,env,master,env_copy):
                     r.append(env_copy)
@@ -869,7 +872,7 @@ class ConnectionCache:
                 return master in m
 
             r = []
-            for mm in m:
+            for mm in compat.ordered(m):
                 env_copy = env.copy()
                 if logic.unify(mm,env,master,env_copy):
                     r.append(env_copy)
@@ -882,7 +885,7 @@ class ConnectionCache:
                 return False
 
             r = []
-            for s in m[2]:
+            for s in compat.ordered(m[2]):
                 env_copy = env.copy()
                 if logic.unify(s,env,slave,env_copy):
                     r.append(env_copy)
@@ -897,12 +900,12 @@ class PropertyCache:
         self.__value2id = dict() # value -> frozenset(ids)
 
     def iterrules(self,pred):
-        for (id,props) in self.__id2value.iteritems():
+        for (id,props) in self.__id2value.items():
             if isinstance(props,frozenset):
                 yield "%s(%s,[%s])" % (pred,id,','.join(props))
             else:
                 yield "%s(%s,[%s])" % (pred,id,props)
-        for (prop,ids) in self.__value2id.iteritems():
+        for (prop,ids) in self.__value2id.items():
             yield "%s_reverse(%s,[%s])" % (pred,prop,','.join(ids))
 
     def set_id(self,id,values):
@@ -913,7 +916,7 @@ class PropertyCache:
 
         if values:
             if 1 == len(values):
-                self.__id2value[id]=iter(values).next()
+                self.__id2value[id]=next(iter(values))
             else:
                 self.__id2value[id]=frozenset(values)
             vs = frozenset((id,))
@@ -969,7 +972,7 @@ class PropertyCache:
 
         if n:
             if 1 == len(n):
-                self.__id2value[id]=iter(n).next()
+                self.__id2value[id]=next(iter(n))
             else:
                 self.__id2value[id]=n
         else:
@@ -999,7 +1002,7 @@ class PropertyCache:
                 return (isinstance(vs,frozenset) and value in vs) or value == vs
 
             r = []
-            for v in vs:
+            for v in compat.ordered(vs):
                 env_copy = env.copy()
                 if logic.unify(v,env,value,env_copy):
                     r.append(env_copy)
@@ -1010,7 +1013,7 @@ class PropertyCache:
             ids = self.__value2id.get(value,frozenset())
 
             r = []
-            for i in ids:
+            for i in compat.ordered(ids):
                 env_copy = env.copy()
                 if logic.unify(i,env,id,env_copy):
                     r.append(env_copy)
@@ -1120,10 +1123,10 @@ class DatabaseProxy(proxy.AtomProxy):
             self.database.get_verbcache().set_verbs(myid,verbs)
 
         if self.__rules is not None:
-            for v in self.__rules.itervalues():
+            for v in self.__rules.values():
                 self.database.assert_rules(v)
 
-        for c,(a,r) in props.iteritems():
+        for c,(a,r) in props.items():
             self.database.get_propcache(c).set_id(myid,a);
 
         utils.safe(self.database.object_added,self)
@@ -1156,7 +1159,7 @@ class DatabaseProxy(proxy.AtomProxy):
         oldrules = self.__rules
         if oldrules is None:
             oldrules = {}
-        for (k,v) in newrules.iteritems():
+        for (k,v) in newrules.items():
             o = oldrules.get(k)
             if o is not None:
                 self.database.retract_rules(o)
@@ -1170,7 +1173,7 @@ class DatabaseProxy(proxy.AtomProxy):
         elif newrules is not None:
             self.__rules.update(newrules)
 
-        for c,(a,r) in newprops.iteritems():
+        for c,(a,r) in newprops.items():
             if r is None:
                 self.database.get_propcache(c).set_id(myid,a);
             else:
@@ -1195,7 +1198,7 @@ class DatabaseProxy(proxy.AtomProxy):
         self.database.get_lexicon().remove_vocab(myid)
 
         if self.__rules is not None:
-            for v in self.__rules.itervalues():
+            for v in self.__rules.values():
                 self.database.retract_rules(v)
 
         for c in self.database.get_propcaches():
@@ -1337,7 +1340,7 @@ class Database(logic.Engine):
         return self.__lexicon
 
     def get_propcaches(self):
-        return self.__properties.iterkeys()
+        return iter(self.__properties.keys())
 
     def get_propcache(self,name):
         return self.__properties[name]
@@ -1488,7 +1491,7 @@ class Database(logic.Engine):
             return VerbProxy(self,n,dbid,schema)
         except:
             utils.log_exception()
-            print 'malformed verb',dbid,schema
+            print('malformed verb',dbid,schema)
             return None
 
     @staticmethod
@@ -1710,7 +1713,7 @@ class Database(logic.Engine):
         return proxy
 
     def find_help(self, pid):
-        return ' '.join(self.__helpcache.get_valueset(pid))
+        return ' '.join(compat.ordered(self.__helpcache.get_valueset(pid)))
 
     def find_full_canonical(self, pid, as_string=True):
         aid = paths.id2server(pid)
@@ -1766,7 +1769,7 @@ class Database(logic.Engine):
             mid = self.find_joined_master(aid)
             if mid:
                 sdesc = adesc
-                adesc = self.find_full_desc(set(mid).pop())
+                adesc = self.find_full_desc(popset(mid))
 
         return ' '.join((adesc,sdesc,pdesc)).replace('  ',' ')
 
@@ -1785,13 +1788,13 @@ class Database(logic.Engine):
             mid = self.find_joined_master(aid)
             if mid:
                 sdesc = adesc
-                adesc = self.find_full_desc(set(mid).pop())
+                adesc = self.find_full_desc(popset(mid))
 
         return ' '.join((adesc,sdesc,pdesc)).replace('  ',' ')
 
 
     def find_desc(self, id):
-        desc = ' '.join(self.__desccache.get_valueset(id))
+        desc = ' '.join(compat.ordered(self.__desccache.get_valueset(id)))
         return desc or ''
 
     def translate_to_english(self,word):
@@ -1832,7 +1835,7 @@ class Database(logic.Engine):
             td = self.find_full_desc(t) or t
 
             us = self.get_inputs(t,f)
-            for u in us:
+            for u in compat.ordered(us):
                 if u:
                     d = '%s -> %s using %s' % (fd,td,u)
                 else:
@@ -1909,7 +1912,7 @@ class SimpleDatabase(Database):
     def sync(self, *args,**kwds):
         if self.__index:
             return self.__index.sync(*args,**kwds)
-        return async.success()
+        return defer.success()
 
     def to_absolute_id(self,dbid):
         qid = self.__index.to_absolute(dbid)

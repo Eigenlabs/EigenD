@@ -19,16 +19,19 @@
 #
 
 import piw
-import const
+from . import const
 import picross
-import utils
+from . import utils
 import traceback
-import async
+from . import defer
 
 """
 This module contains utility classes for creating hierarchies
 of state variables.
 """
+
+def sorted_items(children):
+    return sorted(children.items(),key=lambda i: i[0])
 
 class server(piw.server):
     __slots__ = ('__children','__wrecker','__creator','__extension')
@@ -66,7 +69,7 @@ class server(piw.server):
         self.set_change_handler(change)
         self.set_data(value or piw.data())
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def load_state(self,state,delegate,phase):
         if state.arity()==0 or phase!=1:
             return
@@ -131,15 +134,15 @@ class server(piw.server):
         piw.server.set_change_handler(self,utils.changify(c))
         self.set_readwrite()
 
-    def __nonzero__(self):
+    def __bool__(self):
         return True
 
     def find_hole(self):
         """
         Find an unused index
         """
-        for i in xrange(1,255):
-            if not self.isinternal(i) and (self.__children is None or not self.__children.has_key(i)):
+        for i in range(1,255):
+            if not self.isinternal(i) and (self.__children is None or i not in self.__children):
                 return i
 
         ex = self.__extension
@@ -157,7 +160,7 @@ class server(piw.server):
         """
         remove child from node
         """
-        for (k,v) in self.iteritems():
+        for (k,v) in self.items():
             if v is child:
                 del self[k]
                 return True
@@ -233,7 +236,7 @@ class server(piw.server):
         if key<1 or key>255:
             raise OverflowError('key %d not in range'%key)
 
-        if self.__children is not None and self.__children.has_key(key):
+        if self.__children is not None and key in self.__children:
             oldval=self.__children[key]
             del self.__children[key]
             oldval.close_server()
@@ -262,7 +265,7 @@ class server(piw.server):
         self.set_internal(key,val)
 
     def del_internal(self,key):
-        if self.__children is not None and self.__children.has_key(key):
+        if self.__children is not None and key in self.__children:
             oldval=self.__children[key]
             del self.__children[key]
             if len(self.__children) == 0:
@@ -284,21 +287,11 @@ class server(piw.server):
 
         self.del_internal(key)
 
-    def values(self):
-        return list(self.itervalues())
-
-    def items(self):
-        return list(self.iteritems())
-
-    def keys(self):
-        return list(self.iterkeys())
+    # children are always visited in key order
 
     def __iter__(self):
-        return self.iterkeys()
-
-    def iterkeys(self):
         if self.__children is not None:
-            for k in self.__children:
+            for k in sorted(self.__children):
                 if not self.isinternal(k):
                     yield k
 
@@ -311,38 +304,31 @@ class server(piw.server):
         for k in en:
             yield k-1+ex
 
-    def itervalues(self):
+    def keys(self):
+        return list(self)
+
+    def values(self):
+        return [v for (k,v) in self.items()]
+
+    def items(self):
+        items = []
+
         if self.__children is not None:
-            for (k,v) in self.__children.iteritems():
-                if not self.isinternal(k):
-                    yield v
+            items.extend([(k,v) for (k,v) in sorted_items(self.__children) if not self.isinternal(k)])
 
         ex = self.__extension
         en = self.get_internal(ex)
 
-        if en is None:
-            return
+        if en is not None:
+            items.extend([(k-1+ex,v) for (k,v) in en.items()])
 
-        for v in en.itervalues():
-            yield v
+        return items
 
-    def iteritems(self):
-        if self.__children is not None:
-            for (k,v) in self.__children.iteritems():
-                if not self.isinternal(k):
-                    yield (k,v)
+    def __contains__(self,k):
+        if self.isinternal(k):
+            return False
 
-        ex = self.__extension
-        en = self.get_internal(ex)
-
-        if en is None:
-            return
-
-        for (k,v) in en.iteritems():
-            yield (k-1+ex,v)
-
-    def has_key(self,k):
-        if self.__children is not None and self.__children.has_key(k):
+        if self.__children is not None and k in self.__children:
             return True
 
         ex = self.__extension
@@ -351,7 +337,7 @@ class server(piw.server):
         if en is None:
             return False
 
-        return en.has_key(k+1-ex)
+        return k+1-ex in en
 
     def setdefault(self,key,default=None):
         try:
@@ -362,8 +348,8 @@ class server(piw.server):
 
     def pop(self, key, *args):
         if len(args) > 1:
-            raise TypeError, "pop expected at most 2 arguments, got "\
-                              + repr(1 + len(args))
+            raise TypeError("pop expected at most 2 arguments, got "\
+                              + repr(1 + len(args)))
         try:
             value = self[key]
         except KeyError:
@@ -375,9 +361,9 @@ class server(piw.server):
 
     def popitem(self):
         try:
-            k, v = self.iteritems().next()
-        except StopIteration:
-            raise KeyError, 'container is empty'
+            k, v = self.items()[0]
+        except IndexError:
+            raise KeyError('container is empty')
         del self[k]
         return (k, v)
 
@@ -385,8 +371,8 @@ class server(piw.server):
         # Make progressively weaker assumptions about "other"
         if other is None:
             pass
-        elif hasattr(other, 'iteritems'):  # iteritems saves memory and lookups
-            for k, v in other.iteritems():
+        elif hasattr(other, 'items'):
+            for k, v in other.items():
                 self[k] = v
         elif hasattr(other, 'keys'):
             for k in other.keys():
@@ -396,9 +382,6 @@ class server(piw.server):
                 self[k] = v
         if kwargs:
             self.update(kwargs)
-
-    def __contains(self,k):
-        return self.has_key(k)
 
     def get(self, key, default=None):
         try:
@@ -415,7 +398,7 @@ class server(piw.server):
 
     def attached(self):
         if self.__children is not None and self.open():
-            for (k,v) in self.__children.iteritems():
+            for (k,v) in sorted_items(self.__children):
                 if not v.open():
                     self.child_add(k,v)
 
@@ -429,7 +412,7 @@ class server(piw.server):
     def close_server(self):
         piw.server.close_server(self)
         if self.__children is not None:
-            for (k,v) in self.__children.iteritems():
+            for (k,v) in sorted_items(self.__children):
                 v.close_server()
 
     def populate(self,child_list):
@@ -440,7 +423,7 @@ class server(piw.server):
         ditch = []
 
         if self.__children is not None:
-            for k in self.__children:
+            for k in sorted(self.__children):
                 if k in want:
                     want.discard(k)
                 else:
@@ -456,7 +439,7 @@ class server(piw.server):
             self.__wrecker(k,c)
             self.del_internal(k)
 
-        for k in want:
+        for k in sorted(want):
             if self.isinternal(k):
                 if self.__extension and k==self.__extension:
                     c=self.__make_extension()
@@ -491,7 +474,7 @@ class client(piw.client):
 
         self.set_change_handler(change)
 
-    def __nonzero__(self):
+    def __bool__(self):
         return True
 
     def __make_extension(self):
@@ -560,9 +543,9 @@ class client(piw.client):
         ks=[]
 
         if self.__children is not None:
-            ks.extend([k for k in self.__children.keys() if not self.isinternal(k)])
+            ks.extend([k for k in sorted(self.__children) if not self.isinternal(k)])
         if self.__dynamic is not None:
-            ks.extend([k for k in self.__dynamic.keys() if not self.isinternal(k)])
+            ks.extend([k for k in sorted(self.__dynamic) if not self.isinternal(k)])
 
         ex = self.__extension
         if ex:
@@ -586,44 +569,28 @@ class client(piw.client):
         if ex:
             en = self.get_internal(ex)
             if en:
-                return en.__contains__(k-ex+1)
+                return en.__contains__(key-ex+1)
 
         return False
 
     def __iter__(self):
-        if self.__children is not None:
-            for k in self.__children:
-                if not self.isinternal(k):
-                    yield k
+        return iter(self.keys())
 
+    def items(self):
+        items=[]
+
+        if self.__children is not None:
+            items.extend([i for i in sorted_items(self.__children) if not self.isinternal(i[0])])
         if self.__dynamic is not None:
-            for k in self.__dynamic:
-                if not self.isinternal(k):
-                    yield k
+            items.extend([i for i in sorted_items(self.__dynamic) if not self.isinternal(i[0])])
 
         ex = self.__extension
         if ex:
             en = self.get_internal(ex)
             if en:
-                for k in en:
-                    yield k+ex-1
+                items.extend([(k+ex-1,v) for (k,v) in en.items()])
 
-    def iteritems(self):
-        if self.__children is not None:
-            for i in self.__children.iteritems():
-                if not self.isinternal(i[0]):
-                    yield i
-        if self.__dynamic is not None:
-            for i in self.__dynamic.iteritems():
-                if not self.isinternal(i[0]):
-                    yield i
-
-        ex = self.__extension
-        if ex:
-            en = self.get_internal(ex)
-            if en:
-                for (k,v) in en.iteritems():
-                    yield (k+ex-1,v)
+        return items
 
     def set_internal(self,key,val):
         if not isinstance(val,piw.client):
@@ -652,7 +619,7 @@ class client(piw.client):
             try:
                 self.child_add(key,val)
             except:
-                print 'child',key,'of',self.id(),'disappeared'
+                print('child',key,'of',self.id(),'disappeared')
 
     def __setitem__(self,key,val):
         ex = self.__extension
@@ -670,7 +637,7 @@ class client(piw.client):
         return self.set_internal(key,val)
 
     def del_internal(self,key):
-        if self.__children is not None and self.__children.has_key(key):
+        if self.__children is not None and key in self.__children:
             oldval=self.__children[key]
             self.safe_close(oldval)
             del self.__children[key]
@@ -678,7 +645,7 @@ class client(piw.client):
                 self.__children = None
             return
 
-        if self.__dynamic is not None and self.__dynamic.has_key(key):
+        if self.__dynamic is not None and key in self.__dynamic:
             oldval=self.__dynamic[key]
             self.__wreck(key,oldval)
             del self.__dynamic[key]
@@ -722,7 +689,7 @@ class client(piw.client):
                         self.__dynamic[k]=v
                     except:
                         #utils.log_trace()
-                        print 'child',k,'of',self.id(),'disappeared'
+                        print('child',k,'of',self.id(),'disappeared')
                         self.__wreck(k,v)
                 else:
                     if not v.open():
@@ -730,11 +697,11 @@ class client(piw.client):
                             self.child_add(k,v)
                         except:
                             #utils.log_trace()
-                            print 'child',k,'of',self.id(),'disappeared'
+                            print('child',k,'of',self.id(),'disappeared')
 
             rep=None 
             if self.__dynamic is not None:
-                for (k,v) in self.__dynamic.iteritems():
+                for (k,v) in sorted_items(self.__dynamic):
                     if not v.open():
                         if self.__extension and k==self.__extension:
                             v.close_client()
@@ -775,10 +742,10 @@ class client(piw.client):
 
     def close_client(self):
         if self.__children is not None:
-            for (k,v) in self.__children.iteritems():
+            for (k,v) in sorted_items(self.__children):
                 self.safe_close(v)
         if self.__dynamic is not None:
-            for (k,v) in self.__dynamic.items():
+            for (k,v) in sorted_items(self.__dynamic):
                 self.__wreck(k,v)
             self.__dynamic.clear()
             self.__dynamic=None
@@ -813,24 +780,9 @@ class client(piw.client):
     def is_fast(self):
         return bool(self.get_host_flags()&const.server_fast)
 
-    def has_key(self, key):
-        try:
-            value = self[key]
-        except KeyError:
-            return False
-        return True
-
-    def iterkeys(self):
-        return self.__iter__()
-
-    # fourth level uses definitions from lower levels
-    def itervalues(self):
-        for _, v in self.iteritems():
-            yield v
     def values(self):
-        return [v for _, v in self.iteritems()]
-    def items(self):
-        return list(self.iteritems())
+        return [v for (k,v) in self.items()]
+
     def clear(self):
         for key in self.keys():
             del self[key]
@@ -844,8 +796,8 @@ class client(piw.client):
 
     def pop(self, key, *args):
         if len(args) > 1:
-            raise TypeError, "pop expected at most 2 arguments, got "\
-                              + repr(1 + len(args))
+            raise TypeError("pop expected at most 2 arguments, got "\
+                              + repr(1 + len(args)))
         try:
             value = self[key]
         except KeyError:
@@ -857,9 +809,9 @@ class client(piw.client):
 
     def popitem(self):
         try:
-            k, v = self.iteritems().next()
-        except StopIteration:
-            raise KeyError, 'container is empty'
+            k, v = self.items()[0]
+        except IndexError:
+            raise KeyError('container is empty')
         del self[k]
         return (k, v)
 
@@ -867,8 +819,8 @@ class client(piw.client):
         # Make progressively weaker assumptions about "other"
         if other is None:
             pass
-        elif hasattr(other, 'iteritems'):  # iteritems saves memory and lookups
-            for k, v in other.iteritems():
+        elif hasattr(other, 'items'):
+            for k, v in other.items():
                 self[k] = v
         elif hasattr(other, 'keys'):
             for k in other.keys():
@@ -892,7 +844,7 @@ Client = client
 def static(value=None,**children):
     a = Server(value)
 
-    for(k,v) in children.iteritems():
+    for(k,v) in children.items():
         if k[0:1]=='_':
             a[int(k[1:])] = v
 

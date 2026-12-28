@@ -78,7 +78,7 @@ class point:
         return point(self.x+other.x,self.y+other.y)
 
     def __mul__(self,other):
-        if isinstance(other,types.IntType) or isinstance(other,types.FloatType):
+        if isinstance(other,int) or isinstance(other,float):
             return point(self.x*other,self.y*other)
 
     def __sub__(self,other):
@@ -89,6 +89,8 @@ class point:
     
     def __eq__(self,other):
         return self.x==other.x and self.y ==other.y
+
+    __hash__ = object.__hash__
 
     def getY(self):
         return self.y

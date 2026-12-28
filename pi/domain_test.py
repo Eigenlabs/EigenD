@@ -19,7 +19,7 @@
 #
 
 from pisession import test
-import domain
+from . import domain
 import unittest
 import piw
 
@@ -30,15 +30,15 @@ class DomainTest(test.SessionFixture):
 
     def check_domain(self, signature, v,dv, canonical=None):
         dom = domain.traits(signature)
-        self.assertEquals(canonical or signature, str(dom))
+        self.assertEqual(canonical or signature, str(dom))
 
         if isinstance(v,float):
             checker=self.float_checker
         else:
-            checker=self.assertEquals
+            checker=self.assertEqual
 
         checker(v, dom.data2value(dv))
-        self.assertEquals(dv, dom.value2data(v))
+        self.assertEqual(dv, dom.value2data(v))
 
         n = dom.normalizer()
         d = dom.denormalizer()
@@ -57,11 +57,11 @@ class DomainTest(test.SessionFixture):
         b = True
         n = None
 
-        df = piw.makefloat(f,0L)
-        di = piw.makelong(i,0L)
-        df2 = piw.makefloat(f2,0L)
-        di2 = piw.makelong(i2,0L)
-        db = piw.makebool(b,0L)
+        df = piw.makefloat(f,0)
+        di = piw.makelong(i,0)
+        df2 = piw.makefloat(f2,0)
+        di2 = piw.makelong(i2,0)
+        db = piw.makebool(b,0)
         dn = piw.data()
 
         self.check_domain('bint(1,10)',i,di)
@@ -73,22 +73,22 @@ class DomainTest(test.SessionFixture):
 
     def test_string(self):
         sdom = domain.traits('string()')
-        self.assertEquals('string()',str(sdom))
+        self.assertEqual('string()',str(sdom))
 
         s = 'hello'
-        ds = piw.makestring(s,0L)
+        ds = piw.makestring(s,0)
         n = sdom.normalizer()(ds)
         xn = int(256.0*(n.as_norm()+1.0)/2.0)
         dn = sdom.denormalizer()(n)
 
-        self.assertEquals(xn,ord(s[0]))
-        self.assertEquals(str(n.as_norm()),dn.as_string())
+        self.assertEqual(xn,ord(s[0]))
+        self.assertEqual(str(n.as_norm()),dn.as_string())
 
     def check_updown(self,domain,val,up,down,min,max,bad=None):
         if isinstance(val,float):
             checker=self.float_checker
         else:
-            checker=self.assertEquals
+            checker=self.assertEqual
 
         checker(up,domain.up(val))
         checker(down,domain.down(val))
@@ -106,10 +106,10 @@ class DomainTest(test.SessionFixture):
         self.check_updown(domain.BoundedFloat(10,110),50.0,51.0,49.0,10.0,110.0)
         self.check_updown(domain.BoundedFloat(10,110,5),50.0,55.0,45.0,10.0,110.0)
 
-        self.assertEquals(True,domain.Bool().up(False))
-        self.assertEquals(False,domain.Bool().up(True))
-        self.assertEquals(True,domain.Bool().down(False))
-        self.assertEquals(False,domain.Bool().down(True))
+        self.assertEqual(True,domain.Bool().up(False))
+        self.assertEqual(False,domain.Bool().up(True))
+        self.assertEqual(True,domain.Bool().down(False))
+        self.assertEqual(False,domain.Bool().down(True))
 
 if __name__ == '__main__':
     unittest.main()

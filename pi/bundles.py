@@ -141,7 +141,7 @@ def BundleOutputPolicy(*args,**kwds):
 
 class BundleInput:
     def __init__(self,cookie,clock_domain,filter,signals,threshold,poly):
-        sigmap = ''.join([chr(c) for c in signals])
+        sigmap = bytes(signals)
         self.clock_domain = clock_domain
         self.correlator = piw.correlator(clock_domain,sigmap,filter,cookie,threshold,poly)
         self.signals = signals

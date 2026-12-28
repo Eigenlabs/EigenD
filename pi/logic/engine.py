@@ -18,9 +18,9 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-import terms
-import builtin
-import parse
+from . import terms
+from . import builtin
+from . import parse
 
 class Goal(object):
     __slots__ = ('rule','env','current','parent')
@@ -51,10 +51,12 @@ def indexat(i,k):
     return s
 
 class Ruleset(object):
-    __slots__ = ('master','index1','index2','variable1','variable2','constant1','constant2')
+    __slots__ = ('master','order','serial','index1','index2','variable1','variable2','constant1','constant2')
 
     def __init__(self):
         self.master = {}
+        self.order = {}
+        self.serial = 0
         self.index1 = {}
         self.index2 = {}
         self.variable1 = set()
@@ -68,6 +70,8 @@ class Ruleset(object):
             return
 
         self.master[rule]=1
+        self.serial += 1
+        self.order[rule]=self.serial
         (i1,i2) = indices(rule.head)
 
         if i1 is None:
@@ -90,6 +94,7 @@ class Ruleset(object):
             return
 
         del self.master[rule]
+        del self.order[rule]
         (i1,i2) = indices(rule.head)
 
         if i1 is None:
@@ -121,7 +126,9 @@ class Ruleset(object):
 
         r1.intersection_update(r2)
 
-        return iter(r1)
+        # the order of a set changes from run to run, and search_any depends
+        # on it, so always try the rules in the order they were asserted
+        return iter(sorted(r1,key=self.order.__getitem__))
 
     def iter(self):
         return iter(self.master)
@@ -143,7 +150,7 @@ class Engine:
                     yield r
             return
 
-        for (sig,rules) in self.ruledict.iteritems():
+        for (sig,rules) in self.ruledict.items():
             if filter in sig:
                 for r in rules.iter():
                     yield r

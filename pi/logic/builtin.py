@@ -18,10 +18,10 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-import terms
-import exceptions
+from . import terms
+from pi import compat
 
-class LogicError(exceptions.Exception):
+class LogicError(Exception):
     def __init__(self,term):
         self.term = term
     def __str__(self):
@@ -61,12 +61,12 @@ def pred_fail(engine,term,env):
 
 def pred_print(engine,term,env):
     term = terms.expand(term,env)
-    print ' '.join(terms.render_term(a) for a in term.args)
+    print(' '.join(terms.render_term(a) for a in term.args))
     return True
 
 def func_cat(rules,term,env):
     term = terms.expand(term,env)
-    result=' '.join(str(a) for a in term.args)
+    result=' '.join(compat.text(a) for a in term.args)
     return result
 
 def func_lt(rules,term,env):
@@ -75,7 +75,7 @@ def func_lt(rules,term,env):
     if terms.is_unbound(left): return term
     right = rules.evaluate(term.args[1],env)
     if terms.is_unbound(right): return term
-    return left<right
+    return compat.compare(left,right)<0
 
 def pred_isnot(rules,term,env):
     if term.arity!=2: return False
@@ -191,7 +191,7 @@ def func_alluniq(rules,term,env):
     goals = [ terms.expand(g,env) for g in term.args[1:] ]
     results = [ terms.expand(key,r) for r in rules.search(*goals) ]
 
-    results.sort()
+    results.sort(key=compat.sort_key)
     if len(results) >= 2:
         i=0
         while i< len(results)-1:
@@ -417,7 +417,7 @@ def func_sort(rules,term,env):
     term = rules.evaluate(term.args[0],env)
     if term is None: return term
     term = list(term)
-    term.sort()
+    term.sort(key=compat.sort_key)
     return tuple(term)
         
 def func_uniq(rules,term,env):

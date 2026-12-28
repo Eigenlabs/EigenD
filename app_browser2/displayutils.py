@@ -74,7 +74,7 @@ class BrowseList:
 
     def setTapped(self,tapped):
         self.__tapped=tapped
-        print 'BrowseList self.__tapped', self.__tapped
+        print('BrowseList self.__tapped', self.__tapped)
 
     def getLineSpacing(self,dc):
         return 1.5*dc.GetTextExtent('0')[1]
@@ -244,7 +244,7 @@ class BrowseList:
                if self.count>self.maxOffset:
                     break
                rectHeight=min((self.lineSpacing-1),(self.height-(ypos-1)))
-	       rectHeight=rectHeight+1
+               rectHeight=rectHeight+1
 
                if self.itemList:
                    if i <len(self.itemList):

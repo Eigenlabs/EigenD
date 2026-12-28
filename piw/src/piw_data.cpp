@@ -89,8 +89,8 @@ template <class T>
 static T __makelong_bounded_ex(unsigned nb,float ubound, float lbound, float rest, long f, unsigned long long t)
 {
     unsigned char *dp; T d; float *vv;
-    d=T::from_given(__allocate_host(nb,t,ubound,lbound,rest,BCTVTYPE_INT,sizeof(long),&dp,1,&vv));
-    *(long *)dp=f;
+    d=T::from_given(__allocate_host(nb,t,ubound,lbound,rest,BCTVTYPE_INT,sizeof(int32_t),&dp,1,&vv));
+    *(int32_t *)dp=f;
     *vv = piw::normalise(ubound,lbound,rest,f);
     return d;
 }
@@ -139,8 +139,8 @@ template <class T>
 static T __makelong_bounded_units_ex(unsigned nb,unsigned u,float ubound, float lbound, float rest, long f, unsigned long long t)
 {
     unsigned char *dp; T d; float *vv;
-    d=T::from_given(__allocate_host(nb,t,ubound,lbound,rest,u|BCTVTYPE_INT,sizeof(long),&dp,1,&vv));
-    *(long *)dp=f;
+    d=T::from_given(__allocate_host(nb,t,ubound,lbound,rest,u|BCTVTYPE_INT,sizeof(int32_t),&dp,1,&vv));
+    *(int32_t *)dp=f;
     *vv = piw::normalise(ubound,lbound,rest,f);
     return d;
 }
@@ -447,9 +447,9 @@ template <class T>
 static T __makelong(unsigned nb,unsigned long long ts,long v)
 {
     unsigned char *dp; T d; float *vv;
-    d=T::from_given(__allocate_host(nb,ts,1000000,-1000000,0,BCTVTYPE_INT,sizeof(long),&dp,1,&vv));
+    d=T::from_given(__allocate_host(nb,ts,1000000,-1000000,0,BCTVTYPE_INT,sizeof(int32_t),&dp,1,&vv));
 
-    *(long *)dp=v;
+    *(int32_t *)dp=v;
 
     if(v>0)
     {

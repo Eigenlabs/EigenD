@@ -18,13 +18,13 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,logic,node,utils,bundles,audio,domain,const,upgrade,errors,action,async,resource,inputparameter,paths
+from pi import compat,agent,atom,logic,node,utils,bundles,audio,domain,const,upgrade,errors,action,defer,resource,inputparameter,paths
 from pibelcanto import lexicon
 from pi.logic.shortcuts import T
 from . import audio_unit_version as version, host_native
 
 import piw
-import urllib
+import urllib.parse
 import sys
 import os
 import operator
@@ -53,7 +53,7 @@ def plugin_id(plg):
     return os.path.basename(plg.id())
 
 def plugin_id_escaped(plg):
-    return urllib.quote(plugin_id(plg))
+    return compat.quote(plugin_id(plg))
 
 class PluginList:
 
@@ -174,7 +174,7 @@ class PluginBrowser(atom.Atom):
     def rpc_cinfo(self,a):
         (path,idx) = logic.parse_clause(a)
         if len(path)!=0: return '[]'
-        l = self.__plugin_list.plugins_by_manufacturer.keys()
+        l = list(self.__plugin_list.plugins_by_manufacturer.keys())
         l.sort()
         return render_list(l,idx,lambda i,t: logic.render_term((t)))
 
@@ -223,8 +223,8 @@ class PluginStateBlob(node.server):
                 self[i].set_data(c)
 
     def get_blob(self):
-        z = ''.join([ n.get_data().as_blob2() for n in self.itervalues() ])
-        return piw.makeblob2(zlib.decompress(z) if z else '',0)
+        z = b''.join([ n.get_data().as_blob2() for n in self.values() ])
+        return piw.makeblob2(zlib.decompress(z) if z else b'',0)
 
 
 class PluginState(node.server):
@@ -239,7 +239,7 @@ class PluginState(node.server):
         self[6] = PluginStateBlob()
         self.__state_loaded = False
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def load_state(self,state,delegate,phase):
         yield node.server.load_state(self,state,delegate,phase)
         self.__state_loaded = True
@@ -248,7 +248,7 @@ class PluginState(node.server):
         if self.__state_loaded:
             show = self[1].get_data().as_bool() if self[1].get_data().is_bool() else False
             state = self[2].get_blob()
-            desc = urllib.unquote(self[3].get_data().as_string()) if self[3].get_data().is_string() else ''
+            desc = urllib.parse.unquote(self[3].get_data().as_string()) if self[3].get_data().is_string() else ''
             bypassed = self[4].get_data().as_bool() if self[4].get_data().is_bool() else False
             mapping = self[5].get_data().as_string() if self[5].get_data().is_string() else '[]'
             bounds = self[6].get_blob()
@@ -270,7 +270,7 @@ class PluginObserver(host_native.plugin_observer):
         self.__agent.set_light(2,show)
 
     def description_changed(self,desc):
-        self.__state[3].set_data(piw.makestring(urllib.quote(desc),0))
+        self.__state[3].set_data(piw.makestring(compat.quote(desc),0))
 
     def bypassed_changed(self,bypassed):
         self.__state[4].set_data(piw.makebool(bypassed,0))
@@ -318,7 +318,7 @@ class Agent(agent.Agent):
             self.__domain,self.__audio_output.cookie(),self.__midi_output.cookie(),
             utils.statusify(self.__window_state_changed))
         self.parameter_list = inputparameter.List(self.host,self.host.clock_domain(),self.verb_container())
-        self.__audio_input = audio.AudioInput(bundles.ScalarInput(self.host.audio_input_cookie(),self.__domain,signals=range(1,65)),1,2,names='channels')
+        self.__audio_input = audio.AudioInput(bundles.ScalarInput(self.host.audio_input_cookie(),self.__domain,signals=list(range(1,65))),1,2,names='channels')
         self.__audio_input_channels = audio.AudioChannels(self.__audio_input)
         self.__key_input = bundles.VectorInput(self.host.midi_from_belcanto_cookie(),self.__domain,signals=(1,2))
         self.__midi_input = bundles.ScalarInput(self.host.midi_aggregator_cookie(),self.__domain,signals=(1,))
@@ -511,7 +511,7 @@ class Agent(agent.Agent):
         id = action.abstract_string(id)
         if self.set_plugin(id):
             return action.nosync_return()
-        return async.success(errors.doesnt_exist('plugin "%s"'%id,'open'))
+        return defer.success(errors.doesnt_exist('plugin "%s"'%id,'open'))
 
     def __close(self,*arg):
         self.host.close()
@@ -559,7 +559,7 @@ class Agent(agent.Agent):
 
     def set_plugin(self,id):
         desc = self.__browser.get_description(id)
-        print 'set_plugin',id,desc
+        print('set_plugin',id,desc)
         if desc is not None:
             if self.host.open(desc):
                 self.__audio_input_channels.set_channels(self.host.input_channel_count())
@@ -698,26 +698,26 @@ class Upgrader(upgrade.Upgrader):
         pass
 
     def phase2_1_0_4(self,tools,address):
-        print 'upgrading host',address
+        print('upgrading host',address)
         root = tools.get_root(address)
         key_input = root.get_node(6,3)
-        print 'disconnecting key input',key_input.id()
+        print('disconnecting key input',key_input.id())
         conn = key_input.get_master()
         if not conn: return
         for c in conn:
-            print 'connection',c
+            print('connection',c)
             upstream_addr,upstream_path = paths.breakid_list(c)
             upstream_root = tools.get_root(upstream_addr)
             if not upstream_root: continue
             upstream = upstream_root.get_node(*upstream_path)
             upstream_slaves = logic.parse_clauselist(upstream.get_meta_string('slave'))
-            print 'old upstream slaves',upstream_slaves
+            print('old upstream slaves',upstream_slaves)
             upstream_slaves.remove(key_input.id())
-            print 'new upstream slaves',upstream_slaves
+            print('new upstream slaves',upstream_slaves)
             upstream.set_meta_string('slave', logic.render_termlist(upstream_slaves))
 
     def upgrade_1_0_4_to_1_0_5(self,tools,address):
-        print 'upgrading host',address
+        print('upgrading host',address)
         root = tools.get_root(address)
         state = root.get_node(255,5)
         if state.get_data().is_string():

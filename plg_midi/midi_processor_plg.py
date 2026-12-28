@@ -19,7 +19,7 @@
 #
 
 import piw
-from pi import action,agent,atom,bundles,domain,errors,logic
+from pi import compat,action,agent,atom,bundles,domain,errors,logic
 from . import midi_processor_version as version,midi_native
 
 class Agent(agent.Agent):
@@ -142,7 +142,7 @@ class Agent(agent.Agent):
 
     def __set_channel_mapping(self,v):
         mapping = list(v)
-        mapping.sort()
+        mapping.sort(key=compat.sort_key)
 
         pruned_mapping = list()
         prev_key = None
@@ -156,7 +156,7 @@ class Agent(agent.Agent):
             if key>=1 and key<=16 and value>=1 and value<=16:
                 pruned_mapping.append(entry)
             prev_key = key
-        pruned_mapping.sort()
+        pruned_mapping.sort(key=compat.sort_key)
 
         self.midiprocessor.clear_channel_mapping()
         for (fr,to) in pruned_mapping:

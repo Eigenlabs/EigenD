@@ -54,10 +54,20 @@ Python 3 port
 =============
 
 This branch is being moved to Python 3 and to 64 bit Macs, and is not finished.
-The build tools, the binding generator and the bindings use Python 3.  
-The rest of the Python code, the code which embeds Python in the
-applications, and JUCE have not been moved yet, so only 'make native' is
-expected to work.
+The build tools, the binding generator, the bindings and the Python code use
+Python 3.  The wx tools have only had their syntax converted.  The code which
+embeds Python in the applications, and JUCE, have not been moved yet, so only
+'make native' is expected to work.
+
+When changing the Python code:
+
+    - C++ strings are str, and hold UTF-8.  Binary data (blobs, paths,
+      firmware, samples) is bytes, and is stdbytes in the .pip files.
+    - An rpc argument or result is text.  Pass raw=True to rpc.invoke_rpc for
+      a binary result.
+    - pi/compat.py sorts mixed values and writes floats as Python 2 did, which
+      setups and the messages between agents depend on.  Use compat.ordered
+      wherever the order of a set can be seen.
 
 The Pico and Micro need a decoder library which only exists for 32 bit
 systems, so they are left out of 64 bit builds.

@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,action,bundles,domain,errors,paths,policy,async,logic,const,node,upgrade,utils,container,timeout,paths,guid
+from pi import compat,agent,atom,action,bundles,domain,errors,paths,policy,defer,logic,const,node,upgrade,utils,container,timeout,paths,guid
 from . import keygroup_version as version
 from pi.logic.shortcuts import *
 import piw
@@ -390,35 +390,35 @@ class OutputList(atom.Atom):
         outputs = self.listinstances()
 
         if name in outputs:
-            return async.failure('output in use')
+            return defer.failure('output in use')
 
         output = self.create(name)
         return output.id()
 
     def rpc_delinstance(self,arg):
-        for k,v in self.items():
+        for k,v in list(self.items()):
             if arg == v.id():
                 v.notify_destroy()
                 del self[k]
                 self.__outputs_changed()
                 return arg
 
-        return async.failure('output not in use')
+        return defer.failure('output not in use')
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def load_state(self,state,delegate,phase):
         self.__plumbing = False
 
-        for v in self.values():
+        for v in list(self.values()):
             v.enable(False)
             v.unplumb()
 
         yield atom.Atom.load_state(self,state,delegate,phase)
 
-        for v in self.values():
+        for v in list(self.values()):
             v.plumb()
 
-        for v in self.values():
+        for v in list(self.values()):
             enabled = v[23].get_value()
             v.enable(enabled)
 
@@ -446,13 +446,13 @@ class OutputList(atom.Atom):
             if hardness > 0:
                 column = int(v.as_tuple_value(0).as_tuple_value(0).as_float())
                 row = int(v.as_tuple_value(0).as_tuple_value(1).as_float())
-                for k,o in self.items():
+                for k,o in list(self.items()):
                     if o.key_coordinate().equals(column, row, self.agent.controller.gettuple('columnlen')):
                         self.agent.mode_selector.gate_input(k)(piw.makebool_nb(True,v.time()))
                         break
 
     def uncreate(self,oid):
-        for k,v in self.items():
+        for k,v in list(self.items()):
             if v.id()==oid:
                 v.notify_destroy()
                 del self[k]
@@ -462,27 +462,27 @@ class OutputList(atom.Atom):
         return False
 
     def activate(self,name):
-        for k,v in self.items():
-            print 'activate',name,k
+        for k,v in list(self.items()):
+            print('activate',name,k)
             if k==name:
                 self.agent.mode_selector.activate(k)
                 break
 
     def __outputs_changed(self):
         # check if there's just a single output
-        outputs = self.values()
+        outputs = list(self.values())
         if len(outputs)==1:
             outputs[0].enable(True)
 
         # update the size of the status output light buffer
-        k = self.keys();
+        k = list(self.keys());
         if not len(k):
             self.agent.status_lights.set_size(0)
         else:
             self.agent.status_lights.set_size(max(k))
 
     def update_status_indexes(self):
-        for v in self.values():
+        for v in list(self.values()):
             v.update_status_index()
 
 
@@ -889,8 +889,8 @@ class Agent(agent.Agent):
     def __uncreate(self,subj,grp):
         a = action.concrete_object(grp)
         if self[1].uncreate(a):
-            return async.success(action.removed_return(a))
-        return async.success(errors.doesnt_exist('output','un create'))
+            return defer.success(action.removed_return(a))
+        return defer.success(errors.doesnt_exist('output','un create'))
 
     def __musicalclear(self,subject,name):
         self.__set_musical_mapping(())
@@ -1103,7 +1103,7 @@ class Agent(agent.Agent):
             mapping = list()
 
         mapping = list(mapping)
-        mapping.sort()
+        mapping.sort(key=compat.sort_key)
 
         # reverse the mapping so that the target coordinates come first
         # allowing them to be sorted easy afterwards
@@ -1120,7 +1120,7 @@ class Agent(agent.Agent):
                 continue
             prev_entry = entry[0]
             reverse_mapping.append( (entry[1],entry[0]) )
-        reverse_mapping.sort()
+        reverse_mapping.sort(key=compat.sort_key)
 
         # prune the reverse mapping to only preserve valid entries
         prev_entry = None
@@ -1134,7 +1134,7 @@ class Agent(agent.Agent):
             pruned_mapping.append( (entry[1],entry[0]) )
             pruned_reverse.append(entry)
 
-        pruned_mapping.sort()
+        pruned_mapping.sort(key=compat.sort_key)
 
         #print 'forward',desc,pruned_mapping
         #print 'reverse',desc,pruned_reverse
@@ -1200,7 +1200,7 @@ class Agent(agent.Agent):
 
         # adapt the controller stream
         if len(mapping):
-            self.controller.setlist('columnlen', [piw.makelong(r,0) for r in columnlengths.values()])
+            self.controller.setlist('columnlen', [piw.makelong(r,0) for r in list(columnlengths.values())])
             self.controller.setlist('columnoffset', [piw.makelong(r,0) if r is not None else piw.makenull(0) for r in columnoffsets])
         else:
             # if the mapping was empty, use the upstream column lengths and no offsets
@@ -1267,7 +1267,7 @@ class Agent(agent.Agent):
 
         # adapt the controller stream
         if len(mapping):
-            self.controller.setlist('courselen', [piw.makelong(c,0) for c in courselengths.values()])
+            self.controller.setlist('courselen', [piw.makelong(c,0) for c in list(courselengths.values())])
             courseoffsets = logic.parse_clause(self[35].get_value())
             if not courseoffsets:
                 courseoffsets = list()

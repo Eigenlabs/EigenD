@@ -19,4 +19,4 @@
 #
 
 def bind(function, *static_args, **static_kwds):
-    return lambda *args, **kwds: function(*(static_args+args), **(dict(static_kwds.items()+kwds.items())))
+    return lambda *args, **kwds: function(*(static_args+args), **(dict(list(static_kwds.items())+list(kwds.items()))))

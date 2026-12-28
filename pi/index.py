@@ -19,7 +19,7 @@
 #
 
 import piw
-from pi import const,async,utils,paths
+from pi import const,defer,utils,paths
 
 class Monitor(piw.client):
     def __init__(self,index,name,real):
@@ -67,7 +67,7 @@ class Index(piw.index):
             self.force(n)
 
         if len(self.__members) == 0:
-            return async.success()
+            return defer.success()
 
         if len(self.__callbacks) == 0:
             members = set(self.__members.values())
@@ -75,12 +75,12 @@ class Index(piw.index):
             for c in members:
                 c.add_sync()
 
-        callback = async.Deferred()
+        callback = defer.Deferred()
         self.__callbacks.append(callback)
         return callback
 
     def members(self):
-        for m in self.__members.values():
+        for m in list(self.__members.values()):
             if m.real is not None:
                 yield m.real
 
@@ -99,7 +99,7 @@ class Index(piw.index):
 
     def close_index(self):
         piw.index.close_index(self)
-        for m in self.__members.values():
+        for m in list(self.__members.values()):
             m.close_client()
         self.__members = {}
 

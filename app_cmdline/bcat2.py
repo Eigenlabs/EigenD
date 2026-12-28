@@ -21,7 +21,7 @@
 import sys
 
 from pisession import session
-from pi import async,paths,const
+from pi import defer,paths,const
 
 import optparse
 import sys
@@ -84,24 +84,24 @@ def main():
 
     def coroutine():
         (a,p) = paths.breakid_list(id)
-        p = ''.join(chr(c) for c in p)
-        r = async.Deferred()
+        p = bytes(p)
+        r = defer.Deferred()
         c = Opener(a,p,flags,r if not opt.monitor else None,fast)
         yield r
 
     def handler(ei):
         traceback.print_exception(file=sys.stderr,*ei)
-        return async.Coroutine.failure('internal error')
+        return defer.Coroutine.failure('internal error')
 
     def failed(msg):
-        print msg
+        print(msg)
         picross.exit(-1)
 
     def succeeded():
         picross.exit(0)
 
     def startup(dummy):
-        result = async.Coroutine(coroutine(),handler)
+        result = defer.Coroutine(coroutine(),handler)
         result.setErrback(failed).setCallback(succeeded)
         return result
 

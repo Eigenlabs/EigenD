@@ -17,17 +17,17 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,async,atom,collection,const,domain,policy,bundles,logic,action,utils,resource
+from pi import agent,defer,atom,collection,const,domain,policy,bundles,logic,action,utils,resource
 from . import illuminator_version as version
 
 import piw
 import threading,sys,socket,fileinput,re
-from BaseHTTPServer import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-MATCH_PHYSICAL = re.compile('^/column/(\d+)/row/(\d+)$',re.IGNORECASE)
-MATCH_MUSICAL = re.compile('^/course/(\d+)/key/(\d+)$',re.IGNORECASE)
-MATCH_MAP = re.compile('^\[(?:\[\[\d+,\d+\],\w+\](?:,\[\[\d+,\d+\],\w+\])*)?\]$',re.IGNORECASE)
-MATCH_BITMAP = re.compile('^[RGO \\n\\,\\.]*$',re.IGNORECASE|re.MULTILINE)
+MATCH_PHYSICAL = re.compile(r'^/column/(\d+)/row/(\d+)$',re.IGNORECASE|re.ASCII)
+MATCH_MUSICAL = re.compile(r'^/course/(\d+)/key/(\d+)$',re.IGNORECASE|re.ASCII)
+MATCH_MAP = re.compile(r'^\[(?:\[\[\d+,\d+\],\w+\](?:,\[\[\d+,\d+\],\w+\])*)?\]$',re.IGNORECASE|re.ASCII)
+MATCH_BITMAP = re.compile(r'^[RGO \n\,\.]*$',re.IGNORECASE|re.MULTILINE)
 
 class InterruptableHTTPServer(HTTPServer):
     allow_reuse_address = True
@@ -77,7 +77,7 @@ class InterruptableHTTPServer(HTTPServer):
             try:
                 self.handle_request()
             except:
-                print 'server error: unexpected error', sys.exc_info()[0]
+                print('server error: unexpected error', sys.exc_info()[0])
         self.server_close()
 
 class IlluminatorRequestHandler(BaseHTTPRequestHandler):
@@ -85,13 +85,17 @@ class IlluminatorRequestHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/plain")                     
         self.end_headers()
-        self.wfile.write(content)
+        self.wfile.write(content.encode('utf-8'))
 
     def output_get_xhtml(self, content):
         self.send_response(200)
         self.send_header("Content-Type", "application/xhtml+xml")                     
         self.end_headers()
         self.wfile.write(content)
+
+    def read_content(self):
+        content = self.rfile.read(int(self.headers['Content-Length']))
+        return content.decode('utf-8','replace')
 
     def parse_bitmap(self, bitmap):
         result = []
@@ -121,7 +125,7 @@ class IlluminatorRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == '/':
-            xhtml = open(resource.find_release_resource('illuminator','illuminator_plg.xhtml'))
+            xhtml = open(resource.find_release_resource('illuminator','illuminator_plg.xhtml'),'rb')
             self.output_get_xhtml(xhtml.read())
             xhtml.close()
             return
@@ -139,7 +143,7 @@ class IlluminatorRequestHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         if self.path == '/physical':
-            content = self.rfile.read(int(self.headers['Content-Length']))
+            content = self.read_content()
             if MATCH_MAP.match(content):
                 self.send_success()
                 self.server.agent.set_physical_map(content)
@@ -152,7 +156,7 @@ class IlluminatorRequestHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == '/musical':
-            content = self.rfile.read(int(self.headers['Content-Length']))
+            content = self.read_content()
             if MATCH_MAP.match(content):
                 self.send_success()
                 self.server.agent.set_musical_map(content)
@@ -169,7 +173,7 @@ class IlluminatorRequestHandler(BaseHTTPRequestHandler):
             self.send_success()
             column = int(match.group(1))
             row = int(match.group(2))
-            colour = self.rfile.read(int(self.headers['Content-Length']))
+            colour = self.read_content()
             self.server.agent.set_physical(column,row,colour)
             return
 
@@ -178,7 +182,7 @@ class IlluminatorRequestHandler(BaseHTTPRequestHandler):
             self.send_success()
             course = int(match.group(1))
             key = int(match.group(2))
-            colour = self.rfile.read(int(self.headers['Content-Length']))
+            colour = self.read_content()
             self.server.agent.set_musical(course,key,colour)
             return
 
@@ -271,7 +275,7 @@ class StoredLightMaps(collection.Collection):
         return self.get(index)
 
     def load(self,oid):
-        for k,v in self.items():
+        for k,v in list(self.items()):
             if v.id()==oid:
                 self.agent.set_physical_map(v[1].get_value())
                 self.agent.set_musical_map(v[2].get_value())
@@ -280,7 +284,7 @@ class StoredLightMaps(collection.Collection):
         return False
 
     def uncreate(self,oid):
-        for k,v in self.items():
+        for k,v in list(self.items()):
             if v.id()==oid:
                 self.del_lightmap(k)
                 return True
@@ -293,15 +297,15 @@ class StoredLightMaps(collection.Collection):
         self.lightmaps_changed()
         self.agent.update()
     
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __create_inst(self,ordinal=None):
         e = self.create_lightmap(ordinal)
-        yield async.Coroutine.success(e)
+        yield defer.Coroutine.success(e)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __wreck_inst(self,key,inst,ordinal):
         self.lightmaps_changed()
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
 class Agent(agent.Agent):
     def __init__(self, address, ordinal):
@@ -364,7 +368,7 @@ class Agent(agent.Agent):
 
     def stop_http(self):
         if self.httpServer:
-            print "shutting down HTTP server"
+            print("shutting down HTTP server")
             self.httpServer.stop()
             self.httpServer = None
 
@@ -373,7 +377,7 @@ class Agent(agent.Agent):
 
         port = self[5].get_value()
         if port:
-            print "starting up HTTP server on port", port
+            print("starting up HTTP server on port", port)
             self.snapshot = piw.tsd_snapshot()
             server = InterruptableHTTPServer(self, self.snapshot, '0.0.0.0', port, IlluminatorRequestHandler)
             server.start()
@@ -384,7 +388,7 @@ class Agent(agent.Agent):
             self.start_http()
             self[6].set_value(True)
         except:
-            print 'error starting HTTP server on port '+str(self[5].get_value()), sys.exc_info()[0]
+            print('error starting HTTP server on port '+str(self[5].get_value()), sys.exc_info()[0])
         self.__update_server_status()
 
     def __stop_server(self,subj=None,v=None):
@@ -392,7 +396,7 @@ class Agent(agent.Agent):
             self.stop_http()
             self[6].set_value(False)
         except:
-            print 'error stopping HTTP server on port '+str(self[5].get_value()), sys.exc_info()[0]
+            print('error stopping HTTP server on port '+str(self[5].get_value()), sys.exc_info()[0])
         self.__update_server_status()
 
     def __toggle_server(self,subj,v):
@@ -407,14 +411,14 @@ class Agent(agent.Agent):
     def __load_lightmap(self,subj,v):
         a = action.concrete_object(v)
         if self[8].load(a):
-            return async.success(action.concrete_return(a))
-        return async.success(errors.doesnt_exist('light mapping','load'))
+            return defer.success(action.concrete_return(a))
+        return defer.success(errors.doesnt_exist('light mapping','load'))
 
     def __delete_lightmap(self,subj,v):
         a = action.concrete_object(v)
         if self[8].uncreate(a):
-            return async.success(action.removed_return(a))
-        return async.success(errors.doesnt_exist('light mapping','delete'))
+            return defer.success(action.removed_return(a))
+        return defer.success(errors.doesnt_exist('light mapping','delete'))
 
     def __save_lightmap(self,subj,v=None):
         lm = self[8].create_lightmap()
@@ -432,8 +436,8 @@ class Agent(agent.Agent):
                 lm.set_ordinal(ordinal)
             lm[1].set_value(self[2].get_value())
             lm[2].set_value(self[3].get_value())
-            return async.success(action.concrete_return(lm.id()))
-        return async.success(errors.cant_error('light mapping','save'))
+            return defer.success(action.concrete_return(lm.id()))
+        return defer.success(errors.cant_error('light mapping','save'))
     
     def __update_server_status(self):
         self.server_lights.set_status(1, const.status_active if self[6].get_value() else const.status_inactive)

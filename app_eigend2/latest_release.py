@@ -23,14 +23,14 @@ from app_eigend2 import version
 
 import piw
 import threading
-import xmlrpclib
+import xmlrpc.client
 
 class HttpError(RuntimeError):
     pass
 
 def get_latest_release(cookie,additional=""):
     try:
-        srv = xmlrpclib.Server('https://www.eigenlabs.com/xmlrpc/')
+        srv = xmlrpc.client.Server('https://www.eigenlabs.com/xmlrpc/')
         (myversion,mytag) = resource.split_version(version.version)
         if not mytag: mytag='stable'
         #latest = srv.get_latest_tag(mytag)
@@ -59,10 +59,10 @@ class LatestReleasePoller(threading.Thread):
     def run(self):
         self.__context.install()
         while True:
-            print 'latest release poller running',self.__cookie
+            print('latest release poller running',self.__cookie)
             self.__backend.set_latest_release(get_latest_release(self.__cookie,self.__info))
-            print 'latest release poller sleeping'
+            print('latest release poller sleeping')
             self.__event.wait(3600)
             self.__event.clear()
 
-        print 'latest release poller exiting'
+        print('latest release poller exiting')

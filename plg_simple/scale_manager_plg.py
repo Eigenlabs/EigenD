@@ -18,11 +18,10 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,action,logic,bundles,domain,policy,node,resource,async,talker,collection
+from pi import compat,agent,atom,action,logic,bundles,domain,policy,node,resource,defer,talker,collection
 from . import scale_manager_version as version
 import piw
 import os
-import ConfigParser
 import shutil
 
 from pi.logic.shortcuts import T
@@ -59,21 +58,21 @@ class EventList(collection.Collection):
     def __wreck(self,k,v):
         pass
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def instance_create(self,name):
         e = Event(self,self.__event,name)
         self[name] = e
         e.attached()
-        yield async.Coroutine.success(e)
+        yield defer.Coroutine.success(e)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def instance_wreck(self,k,e,name):
-        print 'killing event',k
+        print('killing event',k)
         del self[k]
         r = e.clear_phrase()
         yield r
-        print 'killed event',k
-        yield async.Coroutine.success()
+        print('killed event',k)
+        yield defer.Coroutine.success()
 
     def create_event(self,text):
         i = self.find_hole()
@@ -84,7 +83,7 @@ class EventList(collection.Collection):
         return r
 
     def cancel_event(self,index=None):
-        for i,e in self.items():
+        for i,e in list(self.items()):
             if not index or index==i:
                 del self[i]
                 e.clear_phrase()
@@ -109,25 +108,25 @@ class Agent(agent.Agent):
 
     def __choose_verb(self,subject,scale):
         type,thing = action.crack_ideal(action.arg_objects(scale)[0])
-        print 'choose',scale,thing
+        print('choose',scale,thing)
         self[2].reset_to(thing)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __cancel_verb(self,subject,i):
         i = int(action.abstract_string(i)) if i else None
         self[2].reset()
         self[3].cancel_event(i)
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
     def __query(self,k,u):
-        return [ v.id() for v in self[3].itervalues() ]
+        return [ v.id() for v in self[3].values() ]
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __do_verb(self,subject,t,k,c):
         t = action.abstract_string(t)
         r = self[3].create_event(t)
         yield r
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
     def rpc_resolve_ideal(self,arg):
         (type,name) = action.unmarshal(arg)
@@ -167,7 +166,7 @@ class VirtualNote(atom.Atom):
         return '[]'
 
     def __ideal(self,o):
-        return 'ideal([none,note],%s)' % o
+        return 'ideal([none,note],%s)' % compat.text(o)
 
 
 class VirtualScale(atom.Atom):
@@ -269,10 +268,10 @@ class VirtualScale(atom.Atom):
             intervals = [float(s) for s in x]
             self.values.append((name,intervals))
             self.__usercounter += 1
-            print 'added user scale',name,intervals
+            print('added user scale',name,intervals)
             if desc: self.descriptions[name]=desc
         except:
-            print 'bad scale definition',line
+            print('bad scale definition',line)
 
     def __init__(self, activate):
         atom.Atom.__init__(self,names='scale',protocols='virtual browse')
@@ -307,16 +306,15 @@ class VirtualScale(atom.Atom):
 
     def read_user(self):
         if not resource.os_path_exists(self.__user):
-            print 'no scale file',self.__user
+            print('no scale file',self.__user)
             fr = resource.find_release_resource('scale_manager','User Scales.txt');
             if not fr:
-                print 'no factory scale file',fr
+                print('no factory scale file',fr)
                 return
-            print 'copy',fr,self.__user
+            print('copy',fr,self.__user)
             resource.shutil_copyfile(fr,self.__user)
 
-        cp = ConfigParser.ConfigParser()
-        cp.read(resource.WC(self.__user))
+        cp = resource.read_config(self.__user)
 
         for s in sorted(cp.sections()):
             if not cp.has_option(s,'intervals'): 
@@ -338,10 +336,10 @@ class VirtualScale(atom.Atom):
                 self.__activated_name = k
                 self.__activated_scale = v
                 self.update_timestamp()
-                print 'updated choice to',k,v
+                print('updated choice to',k,v)
                 return
 
-        print 'no match',scale
+        print('no match',scale)
         self.__selected = None
         self.__selected_name = None
         self.__activated_scale = None
@@ -360,10 +358,10 @@ class VirtualScale(atom.Atom):
                 self.__usercounter = 1
                 self.values = list(self.init_values)
                 self.read_user()
-                print 'updated scales',self.__mtime,mtime
+                print('updated scales',self.__mtime,mtime)
                 self.__mtime = mtime
             else:
-                print 'not updating scale',self.__mtime,mtime
+                print('not updating scale',self.__mtime,mtime)
         except:
             pass
 
@@ -382,7 +380,7 @@ class VirtualScale(atom.Atom):
     
     def rpc_activated(self,arg):
         (path,name)=logic.parse_clause(arg) 
-        print 'Scale:activated',arg,name
+        print('Scale:activated',arg,name)
         old_idx = self.__activated_idx
         # convert name to scale 
         for i,(n,s) in enumerate(self.values): 
@@ -428,7 +426,7 @@ class VirtualScale(atom.Atom):
 
     def rpc_resolve(self,a):
         (a,o) = logic.parse_clause(a)
-        print a,o,self.__activated_scale
+        print(a,o,self.__activated_scale)
 
         if a or not o:
             if a==('selection',) and self.__selected: return '[%s]' % self.__ideal(self.__selected)
@@ -463,17 +461,17 @@ class VirtualScale(atom.Atom):
         return self.__ideal(o)
 
     def __ideal(self,scale):
-        return 'ideal([None,scale],%s)' % scale
+        return 'ideal([None,scale],%s)' % compat.text(scale)
 
     def rpc_dinfo(self,a):
-        print 'scale __dinfo:'
+        print('scale __dinfo:')
         activated=self.__activated_name
         l=[]
         if activated is not None:
-            print 'scale dinfo',activated
+            print('scale dinfo',activated)
             l.append(('dinfo_id',activated))
             l.append(('Selected scale',self.__describe(activated)))
-            l.append(('Definition',' '.join([str(f) for f in self.__activated_scale])))
+            l.append(('Definition',' '.join([compat.text(f) for f in self.__activated_scale])))
             return logic.render_term(T('keyval',tuple(l) ))
         else:
             l.append(('dinfo_id','scale'))

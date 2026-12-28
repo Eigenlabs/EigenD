@@ -15,7 +15,7 @@ class passive[pico::passive_t]
     bool is_kbd_died()
     void sync()
     void set_ledcolour(unsigned,unsigned)
-    stdstr debug()
+    stdbytes debug()
     void start_calibration_row(unsigned,unsigned)
     void set_calibration_range(unsigned short,unsigned short)
     void set_calibration_point(unsigned,unsigned short)

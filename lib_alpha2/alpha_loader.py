@@ -23,7 +23,7 @@ import sys
 import time
 import optparse
 import picross
-import ezload
+from . import ezload
 
 FRM_UPDATE_MSG = '0x13'
 FRM_COMMIT_MSG = '0x14'
@@ -49,7 +49,7 @@ inst_types = {
 
 def find_LS_MS( dw ):
     LS = dw % 256
-    MS = dw / 256
+    MS = dw // 256
     
     return LS , MS 
 
@@ -62,16 +62,14 @@ class usb_interface():
         self.bulk_pipe = picross.bulk_out_pipe(self.end_point,512)
         self.interface.add_bulk_out(self.bulk_pipe)
         self.interface.start_pipes()
-        self.interface.control_out(0x40,0xb1,0,0,'')
+        self.interface.control_out(0x40,0xb1,0,0,b'')
         time.sleep( 4 )
 
     def reset( self ):
-        print "Reseting USB"
+        print("Reseting USB")
 
     def bulk_transfer( self,packet ):
-        bytes = packet.get_buffer()        
-        strpacket =  "".join( map(chr,bytes))
-        self.bulk_pipe.bulk_write(strpacket )
+        self.bulk_pipe.bulk_write( bytes( packet.get_buffer() ) )
 
     def control(self,*args):
         return self.interface.control(*args)
@@ -128,7 +126,7 @@ class usb_packet():
             self.add_cal_data()
             self.keynum = -1
         else:
-            print "Invalid msg"
+            print("Invalid msg")
             
     def add_frm_update_pdu( self,data ): # return left over string
         cap = FRM_UPDATE_LEN - len( self.packet_buff ) 
@@ -159,7 +157,7 @@ class usb_packet():
         data_list = data.split( " " )
         key = int( data_list.pop( 0 ) )
         if key != self.keynum:
-            print "Data for KEY!" , key
+            print("Data for KEY!" , key)
             self.keynum = key
             LS,MS = find_LS_MS( key )
             self.packet_buff.append( LS )
@@ -180,7 +178,7 @@ class usb_packet():
         elif msg == CAL_DATA_MSG:
             self.add_cal_data_pdu( data )       
         else:
-            print "Data belongs to invalid msg"
+            print("Data belongs to invalid msg")
 
     def add_padding( self ):
         cap = self.max_packet_size - len( self.packet_buff ) 
@@ -214,7 +212,7 @@ def alpha_download(usb,filename,progress=None):
             continue
 
         if rectype == FRM_REC_EOF:
-            print "EOF is reached"
+            print("EOF is reached")
             packet.add_msg( FRM_COMMIT_MSG )
             packet.add_payload( FRM_COMMIT_MSG, check_sum )
             packet.add_padding()
@@ -274,9 +272,9 @@ def calibration_download(usb,filename):
 
 def progress(a,b):
     if a<b:
-        print a,b,'\r',
+        print(a,b,'\r', end=' ')
     else:
-        print 'done'
+        print('done')
 
     sys.stdout.flush()
 
@@ -294,13 +292,13 @@ def main():
 
     base_name = picross.find2(ezload.vendor,ezload.bs_product,False)
     if base_name:
-        print 'booting base station'
+        print('booting base station')
         ezload.download(base_name,ezload.bs_firmware())
         time.sleep(5)
 
     base_name = picross.find2(ezload.vendor,ezload.psu_product,False)
     if base_name:
-        print 'booting base station'
+        print('booting base station')
         ezload.download(base_name,ezload.psu_firmware())
         time.sleep(5)
 
@@ -308,22 +306,22 @@ def main():
     if not dev_name:
         dev_name = picross.find2(VENDOR_ID,PRODUCT_ID_PSU,False)
         if not dev_name:
-            print 'no base station or psu connected'
+            print('no base station or psu connected')
             return
 
     dev_usb = usb_interface(dev_name,4)
     inst_cfg = dev_usb.control_in(0x40|0x80,0xc6,0,0,64)
-    inst_type = ord(inst_cfg[0])
-    inst_ver = build_version(ord(inst_cfg[3]),ord(inst_cfg[2]))
-    inst_ver_hw = ord(inst_cfg[1])
+    inst_type = inst_cfg[0]
+    inst_ver = build_version(inst_cfg[3],inst_cfg[2])
+    inst_ver_hw = inst_cfg[1]
 
     inst = inst_types.get(inst_type)
 
     if not inst:
-        print 'no recognised instrument connected'
+        print('no recognised instrument connected')
         return
 
-    print 'instrument: %s version %d firmware version: %s.%s latest firmware: %s.%s' % (inst[0],inst_ver_hw,inst_ver[0],inst_ver[1],inst[1][0],inst[1][1])
+    print('instrument: %s version %d firmware version: %s.%s latest firmware: %s.%s' % (inst[0],inst_ver_hw,inst_ver[0],inst_ver[1],inst[1][0],inst[1][1]))
 
     if opts.calibration:
         calibration_download(dev_usb,opts.calibration);
@@ -337,5 +335,5 @@ def main():
 
     if inst_ver < inst[1]:
         file = ezload.find_release_resource('firmware',inst[2])
-        print 'downloading',file
+        print('downloading',file)
         alpha_download(dev_usb,file,progress);

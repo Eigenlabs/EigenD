@@ -21,6 +21,13 @@
 import os
 import sys
 
+def load_resource(loader,module,name):
+    """
+    Read a file which sits next to a module, on disk or in a zip file,
+    returning bytes
+    """
+    return loader.get_data(os.path.join(os.path.dirname(module),name))
+
 def get_resource(name,level=1):
     try:
         raise RuntimeError
@@ -32,25 +39,10 @@ def get_resource(name,level=1):
             level = level-1
         caller_globals = f.f_globals
 
-    if '__loader__' not in caller_globals:
-        f = caller_globals['__file__']
-        f2 = os.path.join(os.path.dirname(f),name)
-        return open(f2).read()
-
-    n = caller_globals['__name__'].replace('.','/')
-    n2 = os.path.join(os.path.dirname(n),name)
-
-    return caller_globals['__loader__'].get_data(n2)
+    return load_resource(caller_globals['__loader__'],caller_globals['__file__'],name)
 
 
 def get_pkg_resource(pkg,name):
     p = __import__(pkg)
 
-    if not hasattr(p,'__loader__'):
-        f = getattr(p,'__file__')
-        f2 = os.path.join(os.path.dirname(f),name)
-        return open(f2,'rb').read()
-
-    n = getattr(p,'__file__')
-    n2 = os.path.join(os.path.dirname(n),name)
-    return getattr(p,'__loader__').get_data(n2)
+    return load_resource(p.__loader__,p.__file__,name)
