@@ -526,6 +526,7 @@ class Workspace(atom.Atom):
             else:
                 print('watchdog fired; load failed')
                 print(pending)
+                self.__load_errors.append('These did not finish loading: %s' % ', '.join(sorted(pending)))
                 r.failed(self.__load_errors)
 
             self.__load_errors = None
