@@ -40,6 +40,10 @@ class Logger:
             piw.tsd_log(' '.join(self.__buffer))
             self.__buffer=[]
 
+    def flush(self):
+        # Python flushes sys.stdout when it exits
+        pass
+
     def close(self):
         pass
 

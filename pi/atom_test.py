@@ -42,6 +42,20 @@ class TestAgent(agent.Agent):
 
 class AtomTest(test.SessionFixture):
 
+    def test_children(self):
+        node = atom.Atom()
+        self.assertEqual(0,len(node))
+
+        for k in (3,1,2):
+            node[k] = atom.Atom()
+
+        self.assertEqual(3,len(node))
+        self.assertEqual([1,2,3],node.keys())
+        self.assertEqual([1,2,3],list(node))
+
+        node.clear()
+        self.assertEqual([],list(node))
+
     def start_agent(self):
         self.agent = TestAgent()
         self.run_server('<test1>',self.agent)

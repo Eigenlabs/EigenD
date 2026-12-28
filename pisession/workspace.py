@@ -755,7 +755,12 @@ class Workspace(atom.Atom):
 
     def on_quit(self):
         # call on_quit for all plugins
-        self.__meta.visit(lambda v,s: s.on_quit())
+        # there is no plugin for an agent which didn't load
+        def visitor(v,s):
+            if s is not None:
+                s.on_quit()
+
+        self.__meta.visit(visitor)
 
     def find_cordinal(self,name,preferred_ordinal):
         ordinal = [0,False]

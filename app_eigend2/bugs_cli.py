@@ -170,6 +170,10 @@ class BugsLogger(object):
         else:
             print(self.name,msg, end=' ', file=sys.__stdout__)
 
+    def flush(self):
+        # Python flushes sys.stdout when it exits
+        pass
+
 def cli():
     parser = optparse.OptionParser()
     parser.add_option('--stdout',action='store_true',dest='stdout',default=False,help='log to stdout')
