@@ -22,6 +22,7 @@ from pi.logic.shortcuts import *
 from pi import action,logic,defer,domain,utils,resource,rpc,timeout
 from . import interpreter,noun,imperative,referent
 import traceback
+from functools import reduce
 
 class SubDelegate(interpreter.Delegate):
     def __init__(self,agent):
@@ -62,29 +63,29 @@ class Builtins:
         if not obj:
             return defer.failure('no objects')
 
-        print obj
+        print(obj)
 
         for o in obj:
             d= self.database.find_full_desc(o)
-            print o,d
+            print(o,d)
 
         return defer.success()
 
     def primitive_context(self,interp,word):
         if interp.get_context().stack_empty():
-            print '== context empty =='
+            print('== context empty ==')
             return defer.success()
 
-        print "== context =="
+        print("== context ==")
         for t in enumerate(interp.get_context().iter_stack()):
-            print "%i: %s" % t
+            print("%i: %s" % t)
         return defer.success()
 
     def verb2_1_synchronise(self,subject):
         """
         synchronise([],None)
         """
-        print "== syncing (verb) =="
+        print("== syncing (verb) ==")
         return self.database.sync()
 
     def verb2_3_name(self,subject,thing,value):
@@ -102,7 +103,7 @@ class Builtins:
         except:
             pass
 
-        print 'set type name of ',thing,' to ',words,ordinal
+        print('set type name of ',thing,' to ',words,ordinal)
 
         proxy = self.database.find_item(thing)
         if not proxy:
@@ -130,7 +131,7 @@ class Builtins:
         except:
             return defer.failure('internal error: non numeric ordinal')
 
-        print 'set ordinal of ',thing,' to ',value
+        print('set ordinal of ',thing,' to ',value)
 
         proxy = self.database.find_item(thing)
         if not proxy:
@@ -163,7 +164,7 @@ class Builtins:
         def co(x):
             for  thing in things:
                 x+=1
-                print 'renumbering',thing,'with',names,'ordinal',x
+                print('renumbering',thing,'with',names,'ordinal',x)
                 yield interpreter.RpcAdapter(rpc.invoke_rpc(thing,'set_names',' '.join(names)))
                 yield interpreter.RpcAdapter(rpc.invoke_rpc(thing,'set_ordinal',str(x)))
 
@@ -208,7 +209,7 @@ class Builtins:
         find([],None,role(None,[]))
         """
 
-        print 'find:',objects
+        print('find:',objects)
 
     def verb2_21_statemgr(self,subject,sm):
         """
@@ -216,7 +217,7 @@ class Builtins:
         """
         sm = self.database.to_database_id(action.concrete_object(sm))
         self.agent.set_statemgr(sm)
-        print 'using',sm,'for checkpointing'
+        print('using',sm,'for checkpointing')
 
 
     def verb2_22_undo(self,subject):
@@ -240,7 +241,7 @@ class Builtins:
         """
 
         words = action.abstract_wordlist(arg)
-        print 'injecting',words
+        print('injecting',words)
 
         for w in words:
             self.agent.inject(w)
@@ -255,19 +256,19 @@ class Builtins:
         interp = interpreter.Interpreter(self.agent,self.database, SubDelegate(self.agent))
 
         if not len(words):
-            print 'nothing to do',arg
+            print('nothing to do',arg)
             return
 
-        print 'doing',words
+        print('doing',words)
         self.agent.register_interpreter(interp)
 
         try:
             r = interp.process_block(words)
             yield r
             if r.status():
-                print 'SUCCEEDED',words
+                print('SUCCEEDED',words)
             else:
-                print 'FAILED',words
+                print('FAILED',words)
         finally:
             self.agent.unregister_interpreter(interp)
 
@@ -287,5 +288,5 @@ class Builtins:
         except:
             return defer.failure('not number')
 
-        print 'waiting',n
+        print('waiting',n)
         return timeout.Timeout(defer.Deferred(),int(n*1000),True)

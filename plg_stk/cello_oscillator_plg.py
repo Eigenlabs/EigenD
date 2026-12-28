@@ -108,12 +108,12 @@ class Agent(agent.Agent):
         self.inst.set_cutoff_frequency(f)
 
     def __set_param_num(self,n):
-        print 'set param num',n
+        print('set param num',n)
         self.inst.set_param_num(n)
         return False
 
     def __set_param_val(self,v):
-        print 'set param val',v
+        print('set param val',v)
         self.inst.set_param_val(v)
         return False
 

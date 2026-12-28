@@ -352,15 +352,15 @@ class Agent(agent.Agent):
         self[4].del_connector(id)
         
     def clock_changed(self,clock):
-        for i in self[4].itervalues():
+        for i in self[4].values():
             i.set_controller_clock(clock)
 
     def latency_changed(self,latency):
-        for i in self[4].itervalues():
+        for i in self[4].values():
             i.set_controller_latency(latency)
 
     def close_server(self):
-        for i in self[4].itervalues():
+        for i in self[4].values():
             i.disconnect()
         agent.Agent.close_server(self)
 

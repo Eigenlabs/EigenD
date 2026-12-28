@@ -19,11 +19,11 @@
 #
 
 from pi import resource
-import terms
-import tpg
+from . import terms
+from . import tpg
 import urllib
 import threading
-import parse_new
+from . import parse_new
 
 class PrologParser(tpg.Parser):
     r"""

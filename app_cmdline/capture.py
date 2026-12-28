@@ -36,7 +36,7 @@ class Plumber:
         self.__plumber = policy.Plumber(self.__correlator,1,1,-1,policy.Plumber.input_input,policy.AnisoStreamPolicy(),address,self.__filter,False,self.__connected)
 
     def __connected(self,plumber):
-        print 'connected to',plumber.id(),plumber.domain()
+        print('connected to',plumber.id(),plumber.domain())
 
 def main():
     parser = optparse.OptionParser(usage=sys.argv[0]+' [options] tag=id ..')
@@ -64,7 +64,7 @@ def main():
         r = defer.Deferred()
         d = {}
 
-        for (id,tag) in map.items():
+        for (id,tag) in list(map.items()):
             d[id] = Plumber(tag,id,opt.abs,opt.wav)
 
         yield r
@@ -74,7 +74,7 @@ def main():
         return defer.Coroutine.failure('internal error')
 
     def failed(msg):
-        print msg
+        print(msg)
         picross.exit(-1)
 
     def succeeded():

@@ -71,7 +71,7 @@ class Agent(agent.Agent):
         # Outputs, 1 output per signal.  The bundle, which carries events containing signals,
         # is represented on the output as signals containing events.
                 #
-        self.output = bundles.Splitter(self.domain,*self[2].values())
+        self.output = bundles.Splitter(self.domain,*list(self[2].values()))
         
         #
         # Create an instance of the native Latch implementation and pass it the clock domain

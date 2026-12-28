@@ -18,9 +18,9 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-import terms
-import builtin
-import parse
+from . import terms
+from . import builtin
+from . import parse
 
 class Goal(object):
     __slots__ = ('rule','env','current','parent')
@@ -143,7 +143,7 @@ class Engine:
                     yield r
             return
 
-        for (sig,rules) in self.ruledict.iteritems():
+        for (sig,rules) in self.ruledict.items():
             if filter in sig:
                 for r in rules.iter():
                     yield r

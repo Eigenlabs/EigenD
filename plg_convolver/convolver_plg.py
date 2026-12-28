@@ -66,7 +66,7 @@ def fgetsamples(filename):
     return convolver_native.canonicalise_samples(r['data'],rate,chans,bps)
 
 def rgetsamples(res):
-    from cStringIO import StringIO
+    from io import StringIO
     r = files.PkgResourceFile(res)
     r2 = wav_reader.read(StringIO(r.data(0,r.size())))
     chans = r2['fmt '][1]
@@ -131,7 +131,7 @@ class ImpulseBrowser(atom.Atom):
     def __setcurrent(self,cookie):
         if cookie!=self.get_value():
             # cookie is the stripped filename
-            if not self.__f2p.has_key(cookie):
+            if cookie not in self.__f2p:
                 return False
             filepath = self.__f2p[cookie]
             self.agent.load_impulse_response(filepath)
@@ -181,23 +181,23 @@ class ImpulseBrowser(atom.Atom):
         b = lambda path: os.path.splitext(os.path.basename(path))[0]
         # return filenames without extensions, 
         # and function applied to paths
-        return map(b,paths), map(f,paths)
+        return list(map(b,paths)), list(map(f,paths))
 
     # scan: scan for wav files and create a list of filenames
     def __scan(self):
         # look for files ended in .wav
         files,paths = self.__scan1('*.[wW][aA][vV]')
         # dict of filenames to their full paths
-        self.__f2p = dict(zip(files,paths))
+        self.__f2p = dict(list(zip(files,paths)))
         # list of filenames
-        self.__files = self.__f2p.keys()
+        self.__files = list(self.__f2p.keys())
         # read .name files whose filenames are belcanto names (phrases) and contents are the 
         # impulse cookies that the belcanto maps to
         names,cookies = self.__scan1('*.name', lambda p: resource.file_open(p).read().strip())
         # remove name from filenames
         names = [name.replace('_',' ') for name in names]
-        self.__n2c = dict(zip(names,cookies))
-        self.__c2n = dict(zip(cookies,names))
+        self.__n2c = dict(list(zip(names,cookies)))
+        self.__c2n = dict(list(zip(cookies,names)))
 
 
     # ---------------------------------------------------------------------------------------------
@@ -343,13 +343,13 @@ class Agent(agent.Agent):
 
 class Upgrader(upgrade.Upgrader):
     def upgrade_1_0_0_to_1_0_1(self,tools,address):
-        print 'upgrading convolver',address
+        print('upgrading convolver',address)
         root = tools.get_root(address)
         dry_vol = root.get_node(7,254).get_data().as_float()
         wet_vol = 1-dry_vol
         dry_db = 20*math.log10(dry_vol)
         wet_db = 20*math.log10(wet_vol)+24 # we're now automatically reducing by 24 db in the impulse importer
-        print 'dry vol',dry_vol,'dry db',dry_db,'wet vol',wet_vol,'wet db',wet_db
+        print('dry vol',dry_vol,'dry db',dry_db,'wet vol',wet_vol,'wet db',wet_db)
         root.get_node(7,254).set_data(piw.makefloat_bounded(24,-24,0,dry_db,0))
         root.ensure_node(11,254).set_data(piw.makefloat_bounded(24,-24,0,wet_db,0))
 

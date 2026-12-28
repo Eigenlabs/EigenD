@@ -81,11 +81,11 @@ class RowTarget(collection.Collection):
 
     @defer.coroutine('internal error')
     def instance_wreck(self,k,e,name):
-        print 'killing event',k
+        print('killing event',k)
         del self[k]
         r = e.clear_phrase()
         yield r
-        print 'killed event',k
+        print('killed event',k)
         yield defer.Coroutine.success()
 
     @defer.coroutine('internal error')
@@ -97,7 +97,7 @@ class RowTarget(collection.Collection):
         else:
             index = self.find_hole()
 
-        print 'create event on row',self.id()
+        print('create event on row',self.id())
 
         e = RowTargetEvent(self,self.__fastdata,index)
         self[index] = e
@@ -107,7 +107,7 @@ class RowTarget(collection.Collection):
 
     @defer.coroutine('internal error')
     def cancel_event(self,called=None):
-        for c,e in self.items():
+        for c,e in list(self.items()):
             if not called or called==c:
                 del self[c]
                 r = e.clear_phrase()
@@ -139,19 +139,19 @@ class EventList(node.Server):
             self.__setter(e)
 
     def model_cleared(self,d):
-        for k,v in self.items():
+        for k,v in list(self.items()):
             del self[k]
 
     def model_changed(self,d):
         r,c,e = self.__decode(d)
-        print 'model changed',d,r,c,e
+        print('model changed',d,r,c,e)
         if e is not None:
             self.__setup(r,c,e)
         else:
             self.__remove(r,c)
 
     def __setup(self,r,c,e):
-        print 'setup',r,c,e
+        print('setup',r,c,e)
         x = self.__find(r,c,True)
         if x is None:
             k = self.find_hole()
@@ -170,8 +170,8 @@ class EventList(node.Server):
             del self[k]
 
     def __find(self,r,c,find_null):
-        print 'find',r,c
-        for k,v in self.iteritems():
+        print('find',r,c)
+        for k,v in self.items():
             if find_null and not v.get_data().is_string():
                 return k,v
             r2,c2,_ = self.__split(v.get_data().as_string())
@@ -236,7 +236,7 @@ class Parameters(atom.Atom):
     def __start_create(self,ctx,subj,dummy,arg):
         v = int(action.abstract_string(arg))
         if v<1 or v>10000:
-            print 'loopstart out of range' 
+            print('loopstart out of range') 
             return defer.success(errors.out_of_range('1 to 10000','set'))
         return piw.trigger(self.__agent.model.set_loopstart(),piw.makelong_nb(v-1,0)),None
 
@@ -251,7 +251,7 @@ class Parameters(atom.Atom):
     def __end_create(self,ctx,subj,dummy,arg):
         v = int(action.abstract_string(arg))
         if v<1 or v>10000:
-            print 'loopend out of range'
+            print('loopend out of range')
             return defer.success(errors.out_of_range('1 to 10000','set'))
         return piw.trigger(self.__agent.model.set_loopend(),piw.makelong_nb(v-1,0)),None
 
@@ -266,7 +266,7 @@ class Parameters(atom.Atom):
     def __step_create(self,ctx,subj,dummy,arg):
         v = float(action.abstract_string(arg))
         if v<1 or v>100:
-            print 'step out of range'
+            print('step out of range')
             return defer.success(errors.out_of_range('1 to 100','set'))
         return piw.trigger(self.__agent.model.set_stepnumerator(),piw.makefloat_nb(v,0)),None
 
@@ -281,7 +281,7 @@ class Parameters(atom.Atom):
     def __fraction_create(self,ctx,subj,dummy,arg):
         v = float(action.abstract_string(arg))
         if v<1 or v>100:
-            print 'fraction out of range'
+            print('fraction out of range')
             return defer.success(errors.out_of_range('1 to 100', 'set'))
         return piw.trigger(self.__agent.model.set_stepdenominator(),piw.makefloat_nb(v,0)),None
 
@@ -291,7 +291,7 @@ class Parameters(atom.Atom):
     def __position_create(self,ctx,subj,dummy,arg):
         v = int(action.abstract_string(arg))
         if v<1 or v>10000:
-            print 'position out of range'
+            print('position out of range')
             return defer.success(errors.out_of_range('1 to 10000', 'set'))
         return piw.trigger(self.__agent.model.set_position(),piw.makelong_nb(v-1,0)),None
 
@@ -397,7 +397,7 @@ class Agent(agent.Agent):
        
         target = None
 
-        if self[5].has_key(row):
+        if row in self[5]:
             target = self[5][row]
 
         if target is None:

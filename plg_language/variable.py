@@ -130,7 +130,7 @@ class VariableManager(atom.Atom):
 
     def update_cache(self):
         self.variables = {}
-        for v in self.values():
+        for v in list(self.values()):
             if v.name:
                 self.variables[v.name] = v
 
@@ -149,7 +149,7 @@ class VariableManager(atom.Atom):
         return v.find_alternative(value)
 
     def set_var(self,name,value):
-        print '*** SET VARIABLE',name,value
+        print('*** SET VARIABLE',name,value)
         v = self.variables.get(name)
         if v is None:
             i = self.find_hole()

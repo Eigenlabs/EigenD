@@ -19,7 +19,7 @@
 #
 
 from pi import agent
-from keyboard_X import *
+from .keyboard_X import *
 import os
 
 """

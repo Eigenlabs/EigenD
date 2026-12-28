@@ -30,21 +30,21 @@ class MathTest(test.SessionFixture):
         t.set_entry(0,0.0)
         t.set_entry(1,1.0)
 
-        self.failUnlessAlmostEqual(0.0,t.interp(0.0))
-        self.failUnlessAlmostEqual(0.5,t.interp(5.0))
-        self.failUnlessAlmostEqual(1.0,t.interp(10.0))
+        self.assertAlmostEqual(0.0,t.interp(0.0))
+        self.assertAlmostEqual(0.5,t.interp(5.0))
+        self.assertAlmostEqual(1.0,t.interp(10.0))
 
     def test_ftable_2(self):
         t = picross.ftable(101)
 
         t.set_bounds(0.0,10.0)
 
-        for i in xrange(0,100):
+        for i in range(0,100):
             v=math.sin(float(i)*2*math.pi/100.0)
             t.set_entry(i,v)
 
-        self.failUnlessAlmostEqual(0.0,t.interp(0.0), places=3)
-        self.failUnlessAlmostEqual(1.0,t.interp(2.5), places=3)
-        self.failUnlessAlmostEqual(0.0,t.interp(5.0), places=3)
-        self.failUnlessAlmostEqual(-1.0,t.interp(7.5), places=3)
-        self.failUnlessAlmostEqual(0.0,t.interp(10.0), places=3)
+        self.assertAlmostEqual(0.0,t.interp(0.0), places=3)
+        self.assertAlmostEqual(1.0,t.interp(2.5), places=3)
+        self.assertAlmostEqual(0.0,t.interp(5.0), places=3)
+        self.assertAlmostEqual(-1.0,t.interp(7.5), places=3)
+        self.assertAlmostEqual(0.0,t.interp(10.0), places=3)

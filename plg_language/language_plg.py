@@ -31,7 +31,7 @@ def read_script(filename):
     filename = os.path.abspath(filename)
     dirname = os.path.dirname(filename)
 
-    print 'started',filename
+    print('started',filename)
     script = resource.file_open(filename,'r')
 
     for line in script:
@@ -54,7 +54,7 @@ def read_script(filename):
         for line in read_script(include):
             yield line
 
-    print 'finished',filename
+    print('finished',filename)
 
 
 class Agent(agent.Agent):
@@ -115,7 +115,7 @@ class Agent(agent.Agent):
         self[5][3] = bundles.Output(3,False, names='yaw output')
         self[5][4] = bundles.Output(4,False, names='pressure output')
 
-        self.output1 = bundles.Splitter(self.domain,*self[5].values())
+        self.output1 = bundles.Splitter(self.domain,*list(self[5].values()))
 
         self.cloner.set_output(2,self.output1.cookie())
 
@@ -158,9 +158,9 @@ class Agent(agent.Agent):
         t = l.get_timestamp()
         self.set_property_string('timestamp',t)
 
-        print 'lexicon changed',t
+        print('lexicon changed',t)
         for (e,(m,c)) in l.lexicon_iter(False):
-            print "%s -> %s (%s)" % (e,m,c)
+            print("%s -> %s (%s)" % (e,m,c))
 
     def __loadhelp(self,subject,dummy):
         self.help_manager.update()
@@ -179,7 +179,7 @@ class Agent(agent.Agent):
     @defer.coroutine('internal error')
     def __runscript(self,subject,arg):
         name = action.abstract_string(arg)
-        print 'script',name
+        print('script',name)
         r = self[12].run_script(name)
 
         if not r:
@@ -270,7 +270,7 @@ class Agent(agent.Agent):
     def __identify(self,subject,target):
         ids = action.concrete_objects(target)
         ids = [self.database.to_database_id(i) for i in ids]
-        print 'identifying',ids
+        print('identifying',ids)
         rv = []
         for i in ids:
             d = self.database.find_full_rig_display_desc(i)
@@ -287,7 +287,7 @@ class Agent(agent.Agent):
 
         (objs,) = r.args()
         ids = objs.concrete_ids()
-        print 'identifying',ids
+        print('identifying',ids)
         rv = []
         for id in ids:
             d = "'%s' %s" % (id,self.database.find_full_desc(id))
@@ -357,7 +357,7 @@ class Agent(agent.Agent):
         words = script.split()
         interp = interpreter.Interpreter(self,self.database,SubDelegate())
 
-        print 'doing',words
+        print('doing',words)
         self.register_interpreter(interp)
         r = interp.process_block(words)
         r2 = defer.Deferred()
@@ -381,33 +381,33 @@ class Agent(agent.Agent):
 
     def register_interpreter(self,interp):
         interpid = str(id(interp))
-        print 'register interpreter',interpid
+        print('register interpreter',interpid)
         self.__interpreters[interpid] = interp
 
     def unregister_interpreter(self,interp):
         interpid = str(id(interp))
-        print 'unregister interpreter',interpid
+        print('unregister interpreter',interpid)
         try: del self.__interpreters[interpid]
         except: pass
 
     def __messages(self,v):
-        print 'messages:',self.__messages_on,'->',v
+        print('messages:',self.__messages_on,'->',v)
         self.__messages_on=v
 
     def __message(self,subject,arg):
         if self.__messages_on:
             words = action.abstract_wordlist(arg)
-            print 'message',words
+            print('message',words)
             self.message(words)
 
     def create_echo(self,trigger,text):
-        print 'create echo for',text,'trigger',trigger
+        print('create echo for',text,'trigger',trigger)
         self.verb_defer(30,trigger,trigger,None,(logic.make_term('abstract',tuple(text.split(' '))),))
 
     def cancel_echo(self,triggers):
         for (id,ctx,cookie) in self.verb_events(lambda l,i: i==30):
             if ctx in triggers:
-                print 'cancelling echo',id
+                print('cancelling echo',id)
                 self.verb_cancel(id)
 
     def __setstatemgr(self,arg):
@@ -422,7 +422,7 @@ class Agent(agent.Agent):
         return self.interpreter.checkpoint_undo()
 
     def clear_history(self):
-        print 'clear_history'
+        print('clear_history')
         self.__history.clear_history()
 
     def __timestamp(self):
@@ -448,7 +448,7 @@ class Agent(agent.Agent):
         self.__find_builtins(provider,'verb2',verb)
 
     def message(self,words,desc='message',speaker=''):
-        print 'language_plg:message words=',words,'desc=',desc,'speaker=',speaker
+        print('language_plg:message words=',words,'desc=',desc,'speaker=',speaker)
         if speaker:
             speaker=self.database.find_desc(speaker)
         m=[]
@@ -465,19 +465,19 @@ class Agent(agent.Agent):
         self.__history.message(m,desc,speaker)
 
     def user_message(self,err):
-        print 'language_plg:user_message',err
+        print('language_plg:user_message',err)
         self.message(['*',err])
 
     def error_message(self,err):
         speaker='' 
-        print 'language_plg:error_message',err
+        print('language_plg:error_message',err)
         msg=errors.render_message(self.database,err[0])
         if len(err)>1:
             speaker=err[1]
         self.message(msg,'err_msg',speaker)    
 
     def rpc_inject(self,msg):
-        print 'rpc_inject',msg
+        print('rpc_inject',msg)
         for word in msg.split():
             m = self.database.expand_to_music(word)
 
@@ -496,7 +496,7 @@ class Agent(agent.Agent):
     def word_in(self,word):
         english = self.database.translate_to_english(word) or ''
         music = self.database.translate_to_music(word) or ''
-        print 'word input:',word,english,music
+        print('word input:',word,english,music)
         self.__log(english,music)
         self.queue.interpret(word)
 
@@ -510,13 +510,13 @@ class Agent(agent.Agent):
         return self.interpreter.line_clear()
 
     def __log(self,*words):
-        print >> self.__transcript,' '.join(words)
+        print(' '.join(words), file=self.__transcript)
         self.__transcript.flush()
 
     @defer.coroutine('internal error')
     def rpc_execfile(self,filename):
         if not resource.os_path_exists(filename):
-            print 'script:',filename,'doesnt exist'
+            print('script:',filename,'doesnt exist')
             yield defer.Coroutine.success()
 
         interp = interpreter.Interpreter(self,self.database,interpreter.Delegate())
@@ -528,7 +528,7 @@ class Agent(agent.Agent):
         try:
             for line in read_script(filename):
                 words = line.split()
-                print 'running',line
+                print('running',line)
                 r = interp.process_block(words)
                 yield r
 
@@ -540,7 +540,7 @@ class Agent(agent.Agent):
         finally:
             self.unregister_interpreter(interp)
 
-        print 'finished',filename,'good lines',count_good,'bad lines',count_bad
+        print('finished',filename,'good lines',count_good,'bad lines',count_bad)
         yield defer.Coroutine.success()
 
     def rpc_upgrade(self,arg):
@@ -559,7 +559,7 @@ class Agent(agent.Agent):
         self.register_interpreter(interp)
 
         try:
-            print 'running',words
+            print('running',words)
             r = interp.process_block(words)
             yield r
             yield defer.Coroutine.completion(r.status(),*r.args(),**r.kwds())
@@ -575,13 +575,13 @@ class Agent(agent.Agent):
     def start_database(self):
         if not self.__db_started:
             self.__db_started = True
-            print 'starting database'
+            print('starting database')
             self.database.start(piw.tsd_scope())
 
     def stop_database(self):
         if self.__db_started:
             self.__db_started = False
-            print 'stopping database'
+            print('stopping database')
             self.database.stop(piw.tsd_scope())
 
     def agent_preload(self,filename):
@@ -595,7 +595,7 @@ class Agent(agent.Agent):
         self.advertise('<language>')
 
         # startup stage server
-        print "starting up stage server"
+        print("starting up stage server")
 
         self.snapshot = piw.tsd_snapshot()
 
@@ -608,7 +608,7 @@ class Agent(agent.Agent):
         agent.Agent.close_server(self)
 
         # shutdown stage server
-        print "shutting down stage server"
+        print("shutting down stage server")
         self.stageServer.stop()
 
     def buffer_done(self,status,msg,repeat):
@@ -639,10 +639,10 @@ class Agent(agent.Agent):
         """
         ruleset([],None)
         """
-        print "== ruleset =="
+        print("== ruleset ==")
         r=resource.open_logfile('ruleset')
         for t in enumerate(self.database.iterrules()):
-            print >>r,"%i: %s" % t
+            print("%i: %s" % t, file=r)
         r.flush()
         return defer.success()
 

@@ -170,4 +170,4 @@ def run(interp,verb,mods,roles,args):
     if not checked:
         yield defer.Coroutine.failure('inappropriate arguments',user_errors=((errors.inappropriate_arguments(verb),''),))
 
-    yield defer.Coroutine.success(checked.values())
+    yield defer.Coroutine.success(list(checked.values()))

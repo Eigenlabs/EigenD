@@ -72,7 +72,7 @@ class Collection(atom.Atom):
 
     @defer.coroutine('internal error')
     def rpc_delinstance(self,arg):
-        for k,v in self.items():
+        for k,v in list(self.items()):
             if v.id() == arg:
                 v.notify_destroy()
                 o = v.get_property_long('ordinal',0)

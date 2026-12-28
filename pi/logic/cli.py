@@ -19,10 +19,10 @@
 #
 
 
-import parse
-import engine
-import terms
-import builtin
+from . import parse
+from . import engine
+from . import terms
+from . import builtin
 import sys
 
 def process(ruleset,line):
@@ -39,33 +39,33 @@ def process(ruleset,line):
         success = True
         if len(answer)>0:
             results=True
-            print terms.render_result(answer)
+            print(terms.render_result(answer))
 
     if not success:
-        print "No"
+        print("No")
     else:
         if not results:
-            print "Yes"
+            print("Yes")
 
 def commandline(ruleset):
     while True:
         try:
-            line = raw_input('? ').strip()
+            line = input('? ').strip()
 
             if line == '': continue
             if line.startswith('#'): continue
 
             if line == 'dump':
                 for r in ruleset.iterrules(line[4:].strip()):
-                    print r
+                    print(r)
                 continue
 
             process(ruleset,line)
 
-        except builtin.LogicError,e:
-            print "raised: %s" % e.term
+        except builtin.LogicError as e:
+            print("raised: %s" % e.term)
         except KeyboardInterrupt:
-            print "interrupt."
+            print("interrupt.")
         except EOFError:
             return
 

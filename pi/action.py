@@ -59,7 +59,7 @@ def concrete_object(arg):
     return concrete_objects(arg)[0]
 
 def arg_objects(arg,filter=None):
-    return map(filter,arg) if filter else arg
+    return list(map(filter,arg)) if filter else arg
 
 def is_ideal(obj):
     return logic.is_pred_arity(obj,'ideal',2)
@@ -90,7 +90,7 @@ def crack_concrete(obj):
 
 def crack_composite(obj,filter=lambda x:x):
     assert is_composite(obj)
-    return map(filter, obj.args[0])
+    return list(map(filter, obj.args[0]))
 
 def crack_ideal(obj):
     assert is_ideal(obj)
@@ -99,7 +99,7 @@ def crack_ideal(obj):
 def timespec_map(arg):
     import sys
     l=arg[0].args[0]
-    print l
+    print(l)
     m={}
     while l:
         clk=l[1]

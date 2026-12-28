@@ -92,7 +92,7 @@ class ObjectRefiner(interpreter.VerbAction):
         text = self.noun.words()+(self.role,'which')+text+(verb,)
         r = tuple( T('role',r,a.to_prolog()) for (r,a) in zip(roles[1:],args[1:]) )
         q = T('orefiner',self.noun.generic_objects(),V('XX'),verb,args[0].to_prolog(),r,self.role)
-        print 'refining via',q
+        print('refining via',q)
         o = interp.get_database().search_any_key('XX',q) or ()
         interp.push(referent.Referent(objects=o,words=text))
         return defer.success()
@@ -134,7 +134,7 @@ def primitive_ify(interp,word):
 
     interp.close()
 
-    print w,'-ify'
+    print(w,'-ify')
     return primitive_verb(interp,w)
 
 def primitive_which(interp,word):
@@ -160,7 +160,7 @@ def primitive_verb(interp,verb):
     action=interp.get_action() or run_imperative
     text=(verb,)
 
-    print 'verb:',verb,map(str,interp.stack())
+    print('verb:',verb,list(map(str,interp.stack())))
 
     while not interp.empty():
         m = interp.pop(referent.ModMarker)
@@ -183,7 +183,7 @@ def primitive_verb(interp,verb):
 
         t = interp.pop(referent.Referent)
         if t is None:
-            print 'top stack is',interp.topany()
+            print('top stack is',interp.topany())
             return defer.failure('garbled form of '+verb)
 
         text = t.words()+text
@@ -236,10 +236,10 @@ def run_imperative_co(interp,verb,mods,roles,args,flags,fg,text):
     db = interp.get_database()
 
     for d in vs:
-        print "%s: ok" % db.find_desc(d)
+        print("%s: ok" % db.find_desc(d))
 
-    for (d,m) in vf.iteritems():
-        print "%s: %s" % (db.find_desc(d), m[0])
+    for (d,m) in vf.items():
+        print("%s: %s" % (db.find_desc(d), m[0]))
 
     context = set()
     sync = []
@@ -252,17 +252,17 @@ def run_imperative_co(interp,verb,mods,roles,args,flags,fg,text):
     msgs=[]
 
     def result_iter(vs,vf):
-        for (id,r) in vs.iteritems():
+        for (id,r) in vs.items():
             yield (id,r)
 
-        for (id,m) in vf.iteritems():
+        for (id,m) in vf.items():
             yield ( id,(errors.message(m[0]),) )
 
     for (vid,vr) in result_iter(vs,vf):
         err=False
         for r in vr:
             if not logic.is_term(r):
-                print 'duff return:',r
+                print('duff return:',r)
                 continue
             c = r.pred
 
@@ -287,23 +287,23 @@ def run_imperative_co(interp,verb,mods,roles,args,flags,fg,text):
             elif c=='msg':
                 msg = r.args[0]
                 msgs.append(msg)
-                print 'message',vid,msg
+                print('message',vid,msg)
         if err:
             nerr +=1
         else:
             nsucceeded += 1
 
-    print 'after verb, succeeded=',nsucceeded,'errors=',nerr,'sync=',sync,'obj=',context
+    print('after verb, succeeded=',nsucceeded,'errors=',nerr,'sync=',sync,'obj=',context)
 
     if fg and context:
-        print 'pushing',context,'to context stack'
+        print('pushing',context,'to context stack')
         interp.get_context().push_stack(context)
         interp.get_context().extend_scope(context)
 
     if dosync:
-        print 'starting sync after',verb,':',sync,[piw.address2server(o) for o in sync]
+        print('starting sync after',verb,':',sync,[piw.address2server(o) for o in sync])
         yield interp.sync(*[piw.address2server(o) for o in sync])
-        print 'sync done'
+        print('sync done')
 
     if nsucceeded:
         yield defer.Coroutine.success('%d verbs failed: %d verbs succeeded' % (nerr,nsucceeded),user_errors=tuple(errs),user_messages=tuple(msgs))

@@ -51,7 +51,7 @@ def disambiguate(db,ids,words,all):
     awsi = aws.union(('input',))
     awsa = aws.union(('agent',))
 
-    print 'disambiguate',words
+    print('disambiguate',words)
 
     for o in ids:
         iws = name_cache.get_valueset(o)
@@ -73,7 +73,7 @@ def disambiguate_no_ordinal(db,ids,words,all):
     awsi = aws.union(('input',))
     awsa = aws.union(('agent',))
 
-    print 'disambiguate (no ordinal)',words
+    print('disambiguate (no ordinal)',words)
 
     for o in ids:
         iws = name_cache.get_valueset(o)
@@ -127,7 +127,7 @@ def get_rig_parts(rigs,oid):
         todo.update(c)
         parts.update(c)
 
-    print 'parts',oid,'=',parts
+    print('parts',oid,'=',parts)
     return parts
 
 def get_parts(db,ids):
@@ -156,7 +156,7 @@ def refine_state(db,word,istate):
     n = get_number(word)
 
     while istate:
-        print 'refine:',word,istate
+        print('refine:',word,istate)
         cstate = []
 
         if word=='all':
@@ -198,7 +198,7 @@ def finalise_state(db,istate,all):
     max_pri = -1
     all_objects = set()
 
-    print 'finalise_state',all,istate
+    print('finalise_state',all,istate)
 
     for s in istate:
         r = s.flush(db)
@@ -211,7 +211,7 @@ def finalise_state(db,istate,all):
                 all_objects.update(oset)
                 if pri > max_pri: max_pri = pri
                 
-    print 'finalise_state',all,all_objects
+    print('finalise_state',all,all_objects)
 
     if all:
         yield defer.Coroutine.success(list(all_objects))
@@ -259,7 +259,7 @@ class State_Initial:
             h = popset(db.get_propcache('host').get_valueset(o))
             if h:
                 p.setdefault(h,set()).add(o)
-        return p.items()
+        return list(p.items())
 
     def refine(self,db,w):
         vids = db.get_propcache('protocol').get_idset('virtual')
@@ -368,9 +368,9 @@ class State_Atom:
         return defer.success([],[State_FinalAtom_NoAll(self.__pri,ids)])
 
     def flush(self,db):
-        print 'pre-dis',self.__ids
+        print('pre-dis',self.__ids)
         ids = disambiguate_no_ordinal(db,self.__ids,self.__words,self.__all)
-        print 'post-dis',ids
+        print('post-dis',ids)
 
         if not self.__all and len(ids)!=1:
             return defer.success([])
@@ -540,15 +540,15 @@ class State_Virtual:
         for id in ids:
             id_words = db.get_propcache('name').get_valueset(id)
             id_working = tuple(set(words).difference(id_words))
-            print 'resolving',id_working,ordinal,'on',id
+            print('resolving',id_working,ordinal,'on',id)
             result = rpc.invoke_rpc(id,'resolve',action.marshal((id_working,ordinal)))
             yield result
             if not result.status():
-                print 'resolution error',result.args()
+                print('resolution error',result.args())
                 continue
 
             result = logic.parse_clause(result.args()[0],paths.make_subst(id))
-            print 'resolved to',result
+            print('resolved to',result)
 
             for r in result:
                 s = make_state(self.__pri,r)
@@ -562,15 +562,15 @@ class State_Virtual:
 
     @defer.coroutine('internal error')
     def refine_number(self,db,w):
-        print 'refining',self.__ids,self.__words,w
+        print('refining',self.__ids,self.__words,w)
         ids = disambiguate_virtual(db,self.__ids,self.__words)
-        print 'refining',ids,self.__words,w
+        print('refining',ids,self.__words,w)
         r = self.resolve(db,ids,self.__words,w)
 
         yield r
 
         if not r.status():
-            print 'resolution error',r.args()
+            print('resolution error',r.args())
             yield defer.Coroutine.success([])
 
         yield defer.Coroutine.success(r.args()[0],[])
@@ -585,7 +585,7 @@ class State_Virtual:
         wids = db.get_propcache('name').get_idset(w)
         refined_ids = self.__ids.intersection(wids)
 
-        print 'refined virtual',w,wids,self.__ids,refined_ids
+        print('refined virtual',w,wids,self.__ids,refined_ids)
 
         if refined_ids:
             yield defer.Coroutine.success([State_Virtual(self.__pri,self.__words+[w],refined_ids,self.__all)],[])
@@ -598,7 +598,7 @@ class State_Virtual:
         yield r
 
         if not r.status():
-            print 'resolution error',r.args()
+            print('resolution error',r.args())
             yield defer.Coroutine.success([])
 
         yield defer.Coroutine.success([],r.args()[0])
@@ -613,17 +613,17 @@ class State_Virtual:
         yield r
 
         if not r.status():
-            print 'resolution error',r.args()
+            print('resolution error',r.args())
             yield defer.Coroutine.success([])
 
         s = finalise_state(db,r.args()[0],self.__all)
         yield s
 
         if not s.status():
-            print 'resolution error',s.args()
+            print('resolution error',s.args())
             yield defer.Coroutine.success([])
 
-        print 'finalisation returns',s.args(),'priority',self.__pri
+        print('finalisation returns',s.args(),'priority',self.__pri)
 
         yield defer.Coroutine.success([(self.__pri,s.args()[0])])
 
@@ -753,7 +753,7 @@ class ConcreteReferent(referent.Referent):
             in_scope = inner
 
         self.__state = self.init_state(interp,out_scope,in_scope)
-        print 'initial state:',self.__state,in_scope,out_scope
+        print('initial state:',self.__state,in_scope,out_scope)
 
     def stack_copy(self):
         return ConcreteReferent(state=self.__state,words=self.__words,open=self.__open)
@@ -768,11 +768,11 @@ class ConcreteReferent(referent.Referent):
             yield defer.Coroutine.success(False)
 
         if klass == 'noun':
-            print 'before',word,'state=',self.__state
+            print('before',word,'state=',self.__state)
             s = (yield ResolvHandler(refine_state(interp.get_database(),word,self.__state)))
             self.__words.append(word)
             self.__state = s
-            print 'after',word,'state=',s
+            print('after',word,'state=',s)
             yield defer.Coroutine.success(True)
 
         if self.__state is None:
@@ -783,7 +783,7 @@ class ConcreteReferent(referent.Referent):
 
     def finalised(self,interp,objects):
         if len(objects)==0:
-            print "%s: doesn't exist" % ' '.join(self.__words)
+            print("%s: doesn't exist" % ' '.join(self.__words))
 
     @defer.coroutine('internal error')
     def reinterpret(self,interp,scope):
@@ -791,7 +791,7 @@ class ConcreteReferent(referent.Referent):
 
         ref = ConcreteReferent(interp=interp,outer=scope,inner=[])
 
-        print 'reinterpreting',words,'in',scope
+        print('reinterpreting',words,'in',scope)
 
         if not words:
             yield defer.Coroutine.success()
@@ -827,10 +827,10 @@ class ConcreteReferent(referent.Referent):
             if self.__words and self.__words[0]=='all':
                 all = True
 
-            print 'before flush, state=',s
+            print('before flush, state=',s)
             s = (yield ResolvHandler(finalise_state(interp.get_database(),s,all)))
             s = s+[logic.make_term('abstract',tuple(self.__words))]
-            print 'after flush, state=',s
+            print('after flush, state=',s)
             self.set_referent(words=self.__words,objects=s)
             self.finalised(interp,s)
 
@@ -955,14 +955,14 @@ class VarReferent(referent.Referent):
         if var is not None:
             obj = logic.parse_clause(var)
 
-        print 'resolved variable', self.__words,obj
+        print('resolved variable', self.__words,obj)
 
         self.set_referent(words=self.__words,objects=obj)
         return defer.success(False)
 
 @defer.coroutine('internal error')
 def primitive_noun(interp,word):
-    print 'noun input',word
+    print('noun input',word)
 
     try: n=float(word)
     except: n=None
@@ -1007,7 +1007,7 @@ def primitive_possessive(interp,word):
     if not scope:
         return defer.failure('no noun for it')
 
-    print 'possesive:',scope
+    print('possesive:',scope)
 
     r = ConcreteReferent(interp=interp,inner=set(scope))
     interp.push(r)
@@ -1052,7 +1052,7 @@ class ResolvHandler(defer.Arg1):
 
 @defer.coroutine('internal error')
 def interpret(interp,scope,words):
-    print 'reinterpreting',words,'in',scope
+    print('reinterpreting',words,'in',scope)
 
     ref = ConcreteReferent(interp=interp,outer=scope,inner=[])
 

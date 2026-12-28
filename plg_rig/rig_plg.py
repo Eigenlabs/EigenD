@@ -152,11 +152,11 @@ class RigOutput(atom.Atom):
         return key in ['name','ordinal']
 
     def plumb_clocks(self):
-        for v in self.__inputs.values():
+        for v in list(self.__inputs.values()):
             v.set_downstream_clock(self.__clock)
 
     def unplumb_clocks(self):
-        for v in self.__inputs.values():
+        for v in list(self.__inputs.values()):
             v.clear_downstream_clock()
 
     def set_domain(self,dom):
@@ -174,7 +174,7 @@ class RigOutput(atom.Atom):
         first_iso = None
         first_aniso = None
 
-        for (k,v) in self.__inputs.items():
+        for (k,v) in list(self.__inputs.items()):
             if v.domain().iso():
                 if first_iso is None:
                     first_iso = k
@@ -378,7 +378,7 @@ class RigInput(atom.Atom):
     def __setup(self):
         first_aniso = None
 
-        for (k,v) in self.__monitors.items():
+        for (k,v) in list(self.__monitors.items()):
             if not v.domain().iso():
                 if first_aniso is None:
                     first_aniso = k
@@ -504,7 +504,7 @@ class OutputList(atom.Atom):
     def rpc_delinstance(self,arg):
         iid = paths.to_relative(paths.to_absolute(arg,scope=self.scope()))
         pid = None
-        for v in self.values():
+        for v in list(self.values()):
             if iid == v.id():
                 pid = v.input().id()
                 break
@@ -599,7 +599,7 @@ class InnerAgent(agent.Agent):
         agent.Agent.__init__(self,signature=version,names='gateway',ordinal=1)
 
         self.__description = outer_agent.get_description(full=True)
-        print 'inner agent',self.__description
+        print('inner agent',self.__description)
         self.__registry = workspace.get_registry()
         self.__outer_agent = outer_agent
         self.__name = outer_agent.inner_name
@@ -651,7 +651,7 @@ class InnerAgent(agent.Agent):
 
     def update_description(self):
         self.__description = self.__outer_agent.get_description(full=True)
-        print 'inner agent description now',self.__description
+        print('inner agent description now',self.__description)
         self.__workspace.set_enclosure(self.__description)
 
     def __create_input(self,subject,dummy,name):
@@ -663,7 +663,7 @@ class InnerAgent(agent.Agent):
         self.__outer_agent[3].create_input(name)
 
     def save(self,filename):
-        print 'saving rig',self.__name,'to',filename
+        print('saving rig',self.__name,'to',filename)
         return self.__workspace.save_file(filename)
 
     def load(self,filename):
@@ -755,7 +755,7 @@ class OuterGroupList(atom.Atom):
     def rpc_delinstance(self,arg):
         iid = paths.to_relative(paths.to_absolute(arg,scope=self.scope()))
         pid = None
-        for v in self.values():
+        for v in list(self.values()):
             if iid == v.id():
                 pid = v.input().id()
                 break
@@ -823,15 +823,15 @@ class OuterAgent(agent.Agent):
     def load_state(self,state,delegate,phase):
         yield agent.Agent.load_state(self,state,delegate,phase)
         rig_file = self.rig_file(delegate.path)
-        print 'rig load state',phase,rig_file
+        print('rig load state',phase,rig_file)
         if resource.os_path_exists(rig_file):
-            print 'loading rig',self.inner_name,'from',rig_file
+            print('loading rig',self.inner_name,'from',rig_file)
             r = self.__inner_agent.load(rig_file)
             yield r
-            print 'rig load errors',r.args()[0]
+            print('rig load errors',r.args()[0])
 
     def agent_presave(self,filename):
-        print 'starting presave',filename
+        print('starting presave',filename)
         return self.__inner_agent.save(self.rig_file(filename))
 
     def agent_postload(self,filename):

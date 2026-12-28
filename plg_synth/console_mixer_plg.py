@@ -199,10 +199,10 @@ class FxChannel(atom.Atom):
 
     def property_change(self,k,v,delegate):
         if k in [ 'name','ordinal' ]:
-            for k,v in self.main_agent.channels.iteritems():
+            for k,v in self.main_agent.channels.items():
                 v.update_fx_send_controls(self.fx_chan_num)
 
-            for k,v in self.main_agent.fxchannels.iteritems():
+            for k,v in self.main_agent.fxchannels.items():
                 if k!=self.fx_chan_num:
                     v.update_fx_send_controls(self.fx_chan_num)
             
@@ -214,7 +214,7 @@ class FxChannel(atom.Atom):
         l.append(('channel id','%d' % self.fx_chan_num))
         l.append(('channel volume','%d' % self[4][1].get_value()))
         l.append(('channel pan','%d' % self[4][2].get_value()))
-        for fx in self[5].values():
+        for fx in list(self[5].values()):
             label = self.main_agent.fxchannels[fx.fx_chan_num].get_cinfo()
             l.append((label+' enable','yes' if fx[1].get_value() else 'no'))
             l.append((label+' send','%d' % fx[2].get_value()))
@@ -222,10 +222,10 @@ class FxChannel(atom.Atom):
         return logic.render_term(T('keyval',tuple(l)))
 
     def disconnect(self):
-        for k,v in self.main_agent.channels.iteritems():
+        for k,v in self.main_agent.channels.items():
             v.remove_fx_send_ctrls(self.fx_chan_num)
 
-        for k,v in self.main_agent.fxchannels.iteritems():
+        for k,v in self.main_agent.fxchannels.items():
             if k!=self.fx_chan_num:
                 v.remove_fx_send_ctrls(self.fx_chan_num)
 
@@ -250,10 +250,10 @@ class FxChannel(atom.Atom):
         del self[5][index]
 
     def plumb_fx_send_ctrls(self):
-        for k,v in self.main_agent.channels.iteritems():
+        for k,v in self.main_agent.channels.items():
             v.add_fx_send_ctrls(self.fx_chan_num)
 
-        for k,v in self.main_agent.fxchannels.iteritems():
+        for k,v in self.main_agent.fxchannels.items():
             if k!=self.fx_chan_num:
                 v.add_fx_send_ctrls(self.fx_chan_num)
                 self.add_fx_send_ctrls(k)
@@ -368,7 +368,7 @@ class Channel(atom.Atom):
         l.append(('channel id','%d' % self.chan_num))
         l.append(('channel volume','%d' % self[3][1].get_value()))
         l.append(('channel pan','%.1f' % self[3][2].get_value()))
-        for fx in self[4].values():
+        for fx in list(self[4].values()):
             label = self.main_agent.fxchannels[fx.fx_chan_num].get_cinfo()
             l.append((label+' enable','yes' if fx[1].get_value() else 'no'))
             l.append((label+' send','%.f' % fx[2].get_value()))
@@ -498,7 +498,7 @@ class Agent(agent.Agent):
 
         pan_function = pan_laws[v]
         self.pan = piw.make_f2f_table(-1,1,1000,picross.make_f2f_functor(pan_function))
-        print 'set pan law',v,self.pan(-1),self.pan(0),self.pan(1)
+        print('set pan law',v,self.pan(-1),self.pan(0),self.pan(1))
         self.mixer.set_curves(self.vol,self.pan)
 
     def changes_pending(self):
@@ -513,8 +513,8 @@ class Agent(agent.Agent):
             self.fxchannels.update()
 
     def __channels(self):
-        channels = [c for c in self.channels.itervalues() if c.inuse()]
-        channels.extend([c for c in self.fxchannels.itervalues() if c.inuse()])
+        channels = [c for c in self.channels.values() if c.inuse()]
+        channels.extend([c for c in self.fxchannels.values() if c.inuse()])
         return channels
 
     def rpc_enumerate(self,arg):
@@ -564,13 +564,13 @@ class Agent(agent.Agent):
 
         l2=[]
 
-        for c in self.channels.values():
+        for c in list(self.channels.values()):
             if c.inuse():
                 l2.extend(c.get_dinfo_pan())
 
         l3=[]
 
-        for c in self.fxchannels.values():
+        for c in list(self.fxchannels.values()):
             if c.inuse():
                 l3.extend(c.get_dinfo_pan())
 
@@ -589,13 +589,13 @@ class Agent(agent.Agent):
 
         l2=[]
 
-        for c in self.channels.values():
+        for c in list(self.channels.values()):
             if c.inuse():
                 l2.extend(c.get_dinfo())
 
         l3=[]
 
-        for c in self.fxchannels.values():
+        for c in list(self.fxchannels.values()):
             if c.inuse():
                 l3.extend(c.get_dinfo())
 
@@ -642,7 +642,7 @@ class Agent(agent.Agent):
     def __uncreate_fx_chan(self,subject,chan):
         a = action.concrete_object(chan)
 
-        for k,v in self.fxchannels.iteritems():
+        for k,v in self.fxchannels.items():
             if v.id() == a:
                 self.fxchannels.del_fxchannel(k)
                 return
@@ -655,14 +655,14 @@ class Upgrader(upgrade.Upgrader):
         return -70.0*(1.0-(vol/100.0))
 
     def upgrade_1_0_1_to_1_0_2(self,tools,address):
-        print 'upgrading console mixer',address
+        print('upgrading console mixer',address)
 
         # master volume
         root = tools.get_root(address)
         master_vol = root.get_node(2,1,254).get_data().as_float()
         master_db = self.vol2db(master_vol)
         root.get_node(2,1,254).set_data(piw.makefloat_bounded(14,-70,0,master_db,0))
-        print 'master vol',master_vol,'db',master_db
+        print('master vol',master_vol,'db',master_db)
 
         # channel volumes
         for c in root.get_node(3).iter():
@@ -671,14 +671,14 @@ class Upgrader(upgrade.Upgrader):
                 chan_vol = chan_node.get_data().as_float()
                 chan_db = self.vol2db(chan_vol)
                 chan_node.set_data(piw.makefloat_bounded(14,-70,0,chan_db,0))
-                print 'channel vol',chan_vol,'db',chan_db
+                print('channel vol',chan_vol,'db',chan_db)
                 for s in c.get_node(4).iter():
                     send_node = s.get_node(2,254)
                     if send_node:
                         send_vol = send_node.get_data().as_float()
                         send_db = self.vol2db(send_vol)
                         send_node.set_data(piw.makefloat_bounded(14,-70,0,send_db,0))
-                        print 'send vol',send_vol,'db',send_db
+                        print('send vol',send_vol,'db',send_db)
 
         # fx channel volumes
         for c in root.get_node(4).iter():
@@ -687,14 +687,14 @@ class Upgrader(upgrade.Upgrader):
                 chan_vol = chan_node.get_data().as_float()
                 chan_db = self.vol2db(chan_vol)
                 chan_node.set_data(piw.makefloat_bounded(14,-70,0,chan_db,0))
-                print 'fx channel vol',chan_vol,'db',chan_db
+                print('fx channel vol',chan_vol,'db',chan_db)
                 for s in c.get_node(5).iter():
                     send_node = s.get_node(2,254)
                     if send_node:
                         send_vol = send_node.get_data().as_float()
                         send_db = self.vol2db(send_vol)
                         send_node.set_data(piw.makefloat_bounded(14,-70,0,send_db,0))
-                        print 'fx send vol',send_vol,'db',send_db
+                        print('fx send vol',send_vol,'db',send_db)
 
 agent.main(Agent,Upgrader)
 

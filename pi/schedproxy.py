@@ -24,7 +24,7 @@ Module for talking to a standard scheduler
 
 import piw
 from pi import const,proxy,node,action,logic
-from logic.shortcuts import *
+from .logic.shortcuts import *
 
 class SchedProxy(proxy.AtomProxy):
 
@@ -68,23 +68,23 @@ def get_constraints():
 def make_schema(at,until,every,delta=0,prefix=None,desc=None):
     s=[]
 
-    for (k,(q,v)) in at.items():
+    for (k,(q,v)) in list(at.items()):
         if k==2: 
             at[k]=(q,v+delta)
 
-    for (k,(q,v)) in every.items():
+    for (k,(q,v)) in list(every.items()):
         if k==2 and not q: 
             every[k]=(q,v+delta)
 
-    for (k,(q,v)) in at.items():
+    for (k,(q,v)) in list(at.items()):
         s.append(T('l',k,v))
         if not k in until and not k in every:
             s.append(T('u',k,v+1))
 
-    for (k,(q,v)) in until.items():
+    for (k,(q,v)) in list(until.items()):
         s.append(T('u',k,v))
 
-    for (k,(q,v)) in every.items():
+    for (k,(q,v)) in list(every.items()):
         if q:
             if k in at:
                 akv = at[k][1] % v

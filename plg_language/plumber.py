@@ -40,13 +40,13 @@ class Plumber:
         """
         connect([un],global_unconnect,role(None,[concrete]))
         """
-        print 'un connect',t
+        print('un connect',t)
         for o in action.concrete_objects(t):
             t2 = self.database.to_database_id(o)
             tproxy = self.database.find_item(t2)
-            print '__unconnect',t2
+            print('__unconnect',t2)
             objs = self.database.search_any_key('W',T('input_list',t2,V('W')))
-            print '__unconnect',t2,objs
+            print('__unconnect',t2,objs)
 
             for (s,m) in objs:
                 sproxy = self.database.find_item(s)
@@ -62,7 +62,7 @@ class Plumber:
         f = self.database.to_database_id(action.concrete_object(f))
         for o in action.concrete_objects(t):
             t2 = self.database.to_database_id(o)
-            print 'un connect',t2,'from',f
+            print('un connect',t2,'from',f)
             tproxy = self.database.find_item(t2)
             objs = self.database.search_any_key('W',T('unconnect_from_list',t2,f,V('W')))
 
@@ -71,7 +71,7 @@ class Plumber:
                 cnxs = logic.parse_clauselist(sproxy.get_master())
                 for cnx in cnxs:
                     if logic.is_pred_arity(cnx,'conn',5) and self.database.to_database_id(cnx.args[2])==m:
-                        print 'disconnect',cnx,'from',s
+                        print('disconnect',cnx,'from',s)
                         yield interpreter.RpcAdapter(sproxy.invoke_rpc('disconnect',logic.render_term(cnx)))
 
         yield defer.Coroutine.success()

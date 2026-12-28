@@ -68,7 +68,7 @@ class BrowseAgent(atom.Null):
         self.__t=id
         self.__setup_target()
 
-        print 'BrowseAgent.__target_changed:', d.as_string()
+        print('BrowseAgent.__target_changed:', d.as_string())
         self.model.change_target(id)
 
     def __setup_target(self):
@@ -85,7 +85,7 @@ class BrowseAgent(atom.Null):
         except ValueError:
             return None
         else:
-            print 'numCollections=',self.model.numCollections,dirNum
+            print('numCollections=',self.model.numCollections,dirNum)
             if (abs(dirNum)>=self.model.numCollections) or dirNum<0:
                 return defer.success(errors.out_of_range('1 to %s' % str(self.model.numCollections),'show'))
             self.model.changeDir(abs(dirNum))
@@ -105,7 +105,7 @@ class BrowseAgent(atom.Null):
 
     def setTargetId(self,id):
         self.__t=id
-        print 'BrowseAgent: setTargetId to ',self.__t
+        print('BrowseAgent: setTargetId to ',self.__t)
         self.__setup_target()
 
 class BrowseModel:
@@ -173,7 +173,7 @@ class BrowseModel:
 
     @defer.coroutine()
     def changed(self,id):
-        print 'BrowseModel:changed'
+        print('BrowseModel:changed')
         if id==self.getTargetId():
             yield self.__get_name(id)
             yield self.__get_icon()
@@ -184,15 +184,15 @@ class BrowseModel:
     
     @defer.coroutine()
     def ready(self,id):
-        print 'BrowseModel:ready id=',id
+        print('BrowseModel:ready id=',id)
         r = gui.defer_bg(self.new_proxy.enumerate,id,[])
         yield r
 
         if not r.status():
-            print 'Enumerate check failed on',id,'- browse target unchanged'
+            print('Enumerate check failed on',id,'- browse target unchanged')
             self.__updating=False
         else:
-            print 'Enumerate check suceeded on', id
+            print('Enumerate check suceeded on', id)
 
             db = self.proxy
             if db:
@@ -218,7 +218,7 @@ class BrowseModel:
     def resolve(self,arg):
         (a,o) = logic.parse_clause(arg)
 
-        print 'resolving virtual',arg,(a,o)
+        print('resolving virtual',arg,(a,o))
 
         if not self.getTargetId():
             return '[]'
@@ -234,7 +234,7 @@ class BrowseModel:
         if o<1:
             return '[]'
 
-        print 'resolving',o
+        print('resolving',o)
         return gui.defer_bg(self.__resolve1,self.getTargetId(),self.path,o,True)
     
     @defer.coroutine('internal error')
@@ -243,7 +243,7 @@ class BrowseModel:
         r=(yield rpc.invoke_rpc(id,'finfo',a))
 
         if not r.status():
-            print 'rpc error, finfo'
+            print('rpc error, finfo')
             yield defer.Coroutine.failure(*r.args(),**r.kwds())
 
         flist = logic.parse_clause(r.args()[0])
@@ -251,7 +251,7 @@ class BrowseModel:
         if not flist:
             yield defer.Coroutine.failure('no selection %d' % ordinal)
 
-        print 'flist=',flist
+        print('flist=',flist)
 
         (cookie,desc,name)=flist[0][:3]
         if len(flist[0])>3:
@@ -261,16 +261,16 @@ class BrowseModel:
         r=(yield rpc.invoke_rpc(id,'fideal',a))
 
         if not r.status():
-            print 'rpc error, fideal'
+            print('rpc error, fideal')
             yield defer.Coroutine.failure(*r.args(),**r.kwds())
 
         try:
             ideal = logic.parse_clause(r.args()[0],paths.make_subst(id))
         except:
-            print 'cant parse:',r.args()[0]
+            print('cant parse:',r.args()[0])
             raise
 
-        print 'converted',ordinal,'to ideal',ideal
+        print('converted',ordinal,'to ideal',ideal)
         yield defer.Coroutine.success(self.__render(ideal,asTerm))
 
     def __render(self,ideal,asTerm):
@@ -327,7 +327,7 @@ class BrowseModel:
 
     @defer.coroutine('internal error')
     def __change_target(self,targetId):
-        print 'browseModel.change_target',targetId
+        print('browseModel.change_target',targetId)
 
         self.__updating = True
 
@@ -348,7 +348,7 @@ class BrowseModel:
 
             targetId = self.agent.getTargetId()
 
-        print 'BrowseModel: Attempt target change to',targetId,'from',self.getTargetId()
+        print('BrowseModel: Attempt target change to',targetId,'from',self.getTargetId())
 
         if self.proxy is None or (targetId !=self.getTargetId()):
             self.new_proxy=gui.call_bg_sync(self.__create_browse_proxy,targetId)
@@ -365,7 +365,7 @@ class BrowseModel:
     @defer.coroutine('internal error')
     def __get_name(self,targetId):    
         if self.proxy is None:
-            print '__get_name: proxy is None - returning'
+            print('__get_name: proxy is None - returning')
             return
             
         db=self.proxy
@@ -375,11 +375,11 @@ class BrowseModel:
         if r.status():
             (self.targetName,) = r.args()
         self.add_update(upd_title)
-        print 'get_name',self.targetName
+        print('get_name',self.targetName)
 
     @defer.coroutine('internal error')
     def __get_directory_details(self,flush):
-        print 'getDirectoryDetails'
+        print('getDirectoryDetails')
         self.fileOffset=0
         self.listListener.set_refresh()
         self.listListener.set_selected(0)
@@ -388,10 +388,10 @@ class BrowseModel:
         yield self.__enumerate(self.getTargetId(),self.path)
         yield self.__get_cinfo(self.getTargetId(),self.path,0,10000)
         yield self.__get_dinfo(self.getTargetId(),self.path)
-        print 'getDirectoryDetails updating'
+        print('getDirectoryDetails updating')
         if flush:
             self.flush_updates()
-        print 'getDirectoryDetails done'
+        print('getDirectoryDetails done')
 
     @defer.coroutine('internal error')
     def __get_cinfo(self,id,path,start,ncolls):
@@ -403,7 +403,7 @@ class BrowseModel:
         yield r
 
         if not r.status():
-            print 'browse get_cinfo:notok',r.args()
+            print('browse get_cinfo:notok',r.args())
             self.cinfo=[]
             count=0
             self.add_update(upd_list)
@@ -426,7 +426,7 @@ class BrowseModel:
             count=count+1
         
         self.category_changed=True
-        print 'get_cinfo ok'
+        print('get_cinfo ok')
         yield self.__get_finfo(self.getTargetId(),self.path)
 
     @defer.coroutine('internal error')
@@ -439,7 +439,7 @@ class BrowseModel:
         yield r
 
         if not r.status():
-            print 'dinfo failed',r.args()
+            print('dinfo failed',r.args())
             #picross.to_front()
             self.keyval=[]
             self.add_update(upd_info)
@@ -447,7 +447,7 @@ class BrowseModel:
 
         (dlist,) = r.args()
 
-        print 'got_dinfo',dlist,logic.is_term(dlist)
+        print('got_dinfo',dlist,logic.is_term(dlist))
         #picross.to_front()
         self.keyval=[]
         if logic.is_term(dlist):
@@ -460,7 +460,7 @@ class BrowseModel:
                 
                 if len(dinfo)>1:
                     for k,v in dinfo[1:]:
-                        print k,v
+                        print(k,v)
                         self.keyval.append((k,v))
 
             self.add_update(upd_info)
@@ -476,7 +476,7 @@ class BrowseModel:
         yield r
 
         if not r.status():
-            print 'browse get_finfo:notok',r.args()
+            print('browse get_finfo:notok',r.args())
             self.finfo=[]
             self.numFiles=len(self.finfo)
             self.finfo_for_new_category=False
@@ -496,7 +496,7 @@ class BrowseModel:
             self.finfo_for_new_category=True
             self.add_update(upd_list)
 
-        print 'browse get_finfo:ok'
+        print('browse get_finfo:ok')
 
 
     @defer.coroutine('internal error')
@@ -509,7 +509,7 @@ class BrowseModel:
         yield r
 
         if not r.status():
-            print 'browse enumerate:notok',r.args()
+            print('browse enumerate:notok',r.args())
             yield defer.Coroutine.success()
 
         (numFiles,numColl) = r.args()
@@ -536,14 +536,14 @@ class BrowseModel:
         yield r
 
         if not r.status():
-            print 'browse current:notok',r.args()
+            print('browse current:notok',r.args())
             yield defer.Coroutine.success()
 
         (current,) = r.args()
 
         if current:
             (cookie,categories)=current[0]
-            print 'current ok',cookie,categories
+            print('current ok',cookie,categories)
             if self.current !=cookie:
                 self.current=cookie
                 self.add_update(upd_list)
@@ -566,17 +566,17 @@ class BrowseModel:
         yield r
 
         if not r.status():
-            print 'browse check_enumerate:notok',arg
+            print('browse check_enumerate:notok',arg)
             yield defer.Coroutine.success()
 
         (numFiles,numColl) = r.args()
 
         if numFiles==self.numFiles:
-            print 'check_enumerate ok:'
+            print('check_enumerate ok:')
             yield self.__get_finfo(self.getTargetId(),path)
             yield self.__get_dinfo(self.getTargetId(),path)
         else:
-            print 'check_enumerate ok: number of files',numFiles,'changed'
+            print('check_enumerate ok: number of files',numFiles,'changed')
             self.path=[]
             yield self.__get_directory_details(False)
 
@@ -593,17 +593,17 @@ class BrowseModel:
         self.add_update(upd_list)
 
     def activate(self,selection):
-        print 'activate',selection
+        print('activate',selection)
         if selection>0 and selection<=len(self.finfo):
             uid=self.finfo[selection-1][0] 
-            print 'Activate: No. in browser list=',selection,'uid=',uid
+            print('Activate: No. in browser list=',selection,'uid=',uid)
             
             args=logic.render_term((tuple(self.path),uid))
             self.__do_activate(self.getTargetId(),args)
 
     @defer.coroutine('internal error')
     def __do_activate(self,id,args):
-        print '__do_activate',id,args
+        print('__do_activate',id,args)
         r=rpc.invoke_rpc(id,'activated',args)
         yield r
         if r.status():
@@ -611,7 +611,7 @@ class BrowseModel:
 
     def setSelectedFile(self,selected):
         if selected>0 and selected<=len(self.finfo):
-            print 'browseModel:setSelectedFile: No. in browser list=',selected,'uid=',self.finfo[selected-1]
+            print('browseModel:setSelectedFile: No. in browser list=',selected,'uid=',self.finfo[selected-1])
             self.selected_file=self.finfo[selected-1][0] 
             args=logic.render_term((tuple(self.path),self.selected_file))
             rpc.invoke_rpc(self.getTargetId(),'setselected',args)

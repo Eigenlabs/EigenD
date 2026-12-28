@@ -58,7 +58,7 @@ def try_int(s):
     except: return s
 
 def natsort_key(s):
-    return map(try_int, re.findall(r'(\d+|\D+)', s))
+    return list(map(try_int, re.findall(r'(\d+|\D+)', s)))
 
 def natcmp(a, b):
     return cmp(natsort_key(a[0]), natsort_key(b[0]))
@@ -108,7 +108,7 @@ def get_detected_setup():
     rd = resource.get_release_dir('state')
     if rd is not None:
         rs = [os.path.basename(x) for x in resource.glob_glob(os.path.join(rd,'*'))]
-        fs = filter(filter_valid_setup,rs)
+        fs = list(filter(filter_valid_setup,rs))
         fs.sort(natcmp,reverse=False)
 
         for s in fs:
@@ -255,7 +255,7 @@ class Menu:
         return self.children2[n0].get_submenu(n)
 
     def term(self):
-        names = self.setups.keys()
+        names = list(self.setups.keys())
         names.sort(slotcmp)
 
         for n in names:
@@ -267,7 +267,7 @@ class Menu:
         for c in self.children:
             children.add_arg(-1,c.term())
 
-        k = self.children2.keys()
+        k = list(self.children2.keys())
         k.sort(slotcmp)
 
         for c in k:
@@ -346,7 +346,7 @@ def find_old_setups():
         rd = resource.user_resource_dir(resource.setup_dir,version=v)
         for (sp,sd,sn) in resource.safe_walk(rd):
             sd=()
-            sv = filter(filter_valid_setup,sn)
+            sv = list(filter(filter_valid_setup,sn))
             if sv:
                 m2 = Menu(v)
                 for s in sv:
@@ -429,7 +429,7 @@ def upgradeable_old_setups():
                         slots.append(slot)
 
     mapping = []
-    for (n,(vs,vf,v)) in releases.items():
+    for (n,(vs,vf,v)) in list(releases.items()):
         mapping.append((os.path.join(md,n),vf,v))
 
     return mapping
@@ -558,11 +558,11 @@ class Agent(agent.Agent):
         results = []
 
         for a in action.arg_objects(agents):
-            print 'a',a
+            print('a',a)
             o = action.crack_composite(a,action.crack_concrete)
             plugin = o[0]
             rig = o[1]
-            print 'un creating',plugin,'in',rig
+            print('un creating',plugin,'in',rig)
             result = rpc.invoke_rpc(rig,'uncreateagent',logic.render_term((plugin,)))
             yield result
             if result.status():
@@ -603,14 +603,14 @@ class Agent(agent.Agent):
     @defer.coroutine('internal error')
     def save_file(self,path,desc=''):
         r = self.__workspace.save_file(path,desc)
-        print 'calling workspace save'
+        print('calling workspace save')
         yield r
-        print 'called workspace save',r.status()
+        print('called workspace save',r.status())
         if not r.status():
             yield defer.Coroutine.failure(*r.args(),**r.kwds())
 
         self.__backend.setups_changed(path)
-        print 'finished agentd save_file'
+        print('finished agentd save_file')
 
     @defer.coroutine('internal error')
     def __saveverb(self,subject,tag):
@@ -630,7 +630,7 @@ class Agent(agent.Agent):
         path = find_setup(tag)
 
         if not path:
-            print 'no such state',tag
+            print('no such state',tag)
             thing= 'setup %s' %str(tag)
             return defer.success(errors.doesnt_exist(thing,'load'))
 
@@ -661,7 +661,7 @@ class Agent(agent.Agent):
 
     def __set_startup(self,subject,dummy,tag):
         tag = self.__process_tag(action.abstract_string(tag))
-        print '__set_startup',tag
+        print('__set_startup',tag)
         self.__backend.set_default_setup(tag)
 
     def __process_tag(self,tag):
@@ -675,7 +675,7 @@ class Agent(agent.Agent):
 def set_default_setup(path):
     try:
         def_state_file = resource.user_resource_file(resource.global_dir,resource.default_setup)
-        print 'default file:',def_state_file,path
+        print('default file:',def_state_file,path)
         fd = resource.file_open(def_state_file,'w').write(path)
         fd.close()
     except:

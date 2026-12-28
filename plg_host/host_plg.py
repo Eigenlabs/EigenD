@@ -174,7 +174,7 @@ class PluginBrowser(atom.Atom):
     def rpc_cinfo(self,a):
         (path,idx) = logic.parse_clause(a)
         if len(path)!=0: return '[]'
-        l = self.__plugin_list.plugins_by_manufacturer.keys()
+        l = list(self.__plugin_list.plugins_by_manufacturer.keys())
         l.sort()
         return render_list(l,idx,lambda i,t: logic.render_term((t)))
 
@@ -223,7 +223,7 @@ class PluginStateBlob(node.server):
                 self[i].set_data(c)
 
     def get_blob(self):
-        z = ''.join([ n.get_data().as_blob2() for n in self.itervalues() ])
+        z = ''.join([ n.get_data().as_blob2() for n in self.values() ])
         return piw.makeblob2(zlib.decompress(z) if z else '',0)
 
 
@@ -318,7 +318,7 @@ class Agent(agent.Agent):
             self.__domain,self.__audio_output.cookie(),self.__midi_output.cookie(),
             utils.statusify(self.__window_state_changed))
         self.parameter_list = inputparameter.List(self.host,self.host.clock_domain(),self.verb_container())
-        self.__audio_input = audio.AudioInput(bundles.ScalarInput(self.host.audio_input_cookie(),self.__domain,signals=range(1,65)),1,2,names='channels')
+        self.__audio_input = audio.AudioInput(bundles.ScalarInput(self.host.audio_input_cookie(),self.__domain,signals=list(range(1,65))),1,2,names='channels')
         self.__audio_input_channels = audio.AudioChannels(self.__audio_input)
         self.__key_input = bundles.VectorInput(self.host.midi_from_belcanto_cookie(),self.__domain,signals=(1,2))
         self.__midi_input = bundles.ScalarInput(self.host.midi_aggregator_cookie(),self.__domain,signals=(1,))
@@ -559,7 +559,7 @@ class Agent(agent.Agent):
 
     def set_plugin(self,id):
         desc = self.__browser.get_description(id)
-        print 'set_plugin',id,desc
+        print('set_plugin',id,desc)
         if desc is not None:
             if self.host.open(desc):
                 self.__audio_input_channels.set_channels(self.host.input_channel_count())
@@ -698,26 +698,26 @@ class Upgrader(upgrade.Upgrader):
         pass
 
     def phase2_1_0_4(self,tools,address):
-        print 'upgrading host',address
+        print('upgrading host',address)
         root = tools.get_root(address)
         key_input = root.get_node(6,3)
-        print 'disconnecting key input',key_input.id()
+        print('disconnecting key input',key_input.id())
         conn = key_input.get_master()
         if not conn: return
         for c in conn:
-            print 'connection',c
+            print('connection',c)
             upstream_addr,upstream_path = paths.breakid_list(c)
             upstream_root = tools.get_root(upstream_addr)
             if not upstream_root: continue
             upstream = upstream_root.get_node(*upstream_path)
             upstream_slaves = logic.parse_clauselist(upstream.get_meta_string('slave'))
-            print 'old upstream slaves',upstream_slaves
+            print('old upstream slaves',upstream_slaves)
             upstream_slaves.remove(key_input.id())
-            print 'new upstream slaves',upstream_slaves
+            print('new upstream slaves',upstream_slaves)
             upstream.set_meta_string('slave', logic.render_termlist(upstream_slaves))
 
     def upgrade_1_0_4_to_1_0_5(self,tools,address):
-        print 'upgrading host',address
+        print('upgrading host',address)
         root = tools.get_root(address)
         state = root.get_node(255,5)
         if state.get_data().is_string():

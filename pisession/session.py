@@ -51,7 +51,7 @@ def run_session(session,user=None,mt=1,name='ctx',logger=None,clock=True,rt=True
         if logger:
             logger(msg)
         else:
-            print 
+            print() 
 
     context = None
 

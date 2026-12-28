@@ -149,13 +149,13 @@ class ContextManager(node.Server):
         return self.__mainctx
 
     def __changed(self,k,v):
-        print 'conv change',k,v
+        print('conv change',k,v)
         n = v.as_string().split(':',1)
-        print 'conversation',n[0],'changed'
+        print('conversation',n[0],'changed')
 
         if n[0] == self.__mainctx.name:
             (auto,li,lu) = logic.parse_clause(n[1])
-            print 'update current conversation',li,lu
+            print('update current conversation',li,lu)
             self.__mainctx.setup(auto,set(li),set(lu))
 
         self.__storage[k].set_data(v)
@@ -163,7 +163,7 @@ class ContextManager(node.Server):
     def __find_value(self,name):
         name = name
 
-        for (k,n) in self.__storage.iteritems():
+        for (k,n) in self.__storage.items():
             v = n.get_data()
             if not v.is_string(): continue
             v = v.as_string()
@@ -179,7 +179,7 @@ class ContextManager(node.Server):
     def __find(self,name):
         name = name
 
-        for (k,n) in self.__storage.iteritems():
+        for (k,n) in self.__storage.items():
             v = n.get_data()
             if not v.is_string(): continue
             v = v.as_string()
@@ -198,7 +198,7 @@ class ContextManager(node.Server):
         self[1].set_data(piw.makestring(v,0))
 
     def __save(self,ctx,name):
-        print 'remember',name
+        print('remember',name)
 
         t = self.__find(name)
 
@@ -248,7 +248,7 @@ class ContextManager(node.Server):
         if w == 'empty' or w == 'all':
             ctx.name = w
             ctx.setup_empty()
-            print 'joining all'
+            print('joining all')
             return defer.success()
 
         t = self.__find_value(w)
@@ -307,7 +307,7 @@ class ContextManager(node.Server):
 
             ctx.set_inner_scope(set())
 
-        print 'scope:',ctx.get_listener_scope(),ctx.get_lurker_scope()
+        print('scope:',ctx.get_listener_scope(),ctx.get_lurker_scope())
         return defer.success()
         
     @defer.coroutine('internal error')
@@ -365,7 +365,7 @@ class ContextManager(node.Server):
 
             ctx.set_inner_scope(set())
 
-        print 'scope:',ctx.get_listener_scope(),ctx.get_lurker_scope()
+        print('scope:',ctx.get_listener_scope(),ctx.get_lurker_scope())
         yield defer.Coroutine.success()
         
         
@@ -388,7 +388,7 @@ class ContextManager(node.Server):
             scope.update(set(o))
 
         interp.get_context().set_inner_scope(scope)
-        print 'inner scope:',interp.get_context().get_inner_scope()
+        print('inner scope:',interp.get_context().get_inner_scope())
 
     @defer.coroutine('internal error')
     def primitive_ahem(self,interp,word):
@@ -407,25 +407,25 @@ class ContextManager(node.Server):
             scope.update(set(o))
 
         interp.get_context().set_inner_scope(scope)
-        print 'inner scope:',interp.get_context().get_inner_scope()
+        print('inner scope:',interp.get_context().get_inner_scope())
 
     def primitive_scope(self,interp,word):
         ctx = interp.get_context()
 
-        print "== noun scope =="
+        print("== noun scope ==")
         for t in enumerate(ctx.get_noun_scope()):
-            print "%i: %s" % t
+            print("%i: %s" % t)
 
-        print "== verb scope =="
+        print("== verb scope ==")
         for t in enumerate(ctx.get_verb_scope()):
-            print "%i: %s" % t
+            print("%i: %s" % t)
 
-        print "== inner scope =="
+        print("== inner scope ==")
         for t in enumerate(ctx.get_inner_scope()):
-            print "%i: %s" % t
+            print("%i: %s" % t)
 
-        print "== argument stack =="
+        print("== argument stack ==")
         for t in enumerate(interp.iterstack()):
-            print "%i: %s" % t
+            print("%i: %s" % t)
 
         return defer.success()

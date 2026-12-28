@@ -27,7 +27,7 @@ cal_len=cal_points+4
 
 def cli():
     if len(sys.argv) != 2:
-        print >>sys.stderr, 'usage: writecal filename'
+        print('usage: writecal filename', file=sys.stderr)
         sys.exit(1)
     
     filename=sys.argv[1]
@@ -46,8 +46,8 @@ def ksim_download( file,k ):
         assert len(words)<=cal_len
         words.extend(['0'] * (cal_len-len(words)))
 
-        key,corner,min,max = map(int,words[:4])
-        points = map(int,words[4:])
+        key,corner,min,max = list(map(int,words[:4]))
+        points = list(map(int,words[4:]))
 
         k.start_calibration_row(key,corner)
         k.set_calibration_range(min,max);
@@ -57,7 +57,7 @@ def ksim_download( file,k ):
         sys.stdout.write('writing key %d corner %d (min=%d max=%d).... \r' % (key,corner,min,max))
         k.write_calibration_row()
 
-    print '\ncommitting calibration to non volatile memory.....'
+    print('\ncommitting calibration to non volatile memory.....')
     k.commit_calibration()
     return True
 
@@ -67,17 +67,17 @@ def download( file,k ):
         assert len(words)<=cal_len
         words.extend(['0'] * (cal_len-len(words)))
 
-        key,corner,min,max = map(int,words[:4])
-        points = map(int,words[4:])
+        key,corner,min,max = list(map(int,words[:4]))
+        points = list(map(int,words[4:]))
 
         k.start_calibration_row(key,corner)
         k.set_calibration_range(min,max);
         for i,p in enumerate(points):
             k.set_calibration_point(i,p)
 
-        print 'writing key %d corner %d (min=%d max=%d)' % (key,corner,min,max)
+        print('writing key %d corner %d (min=%d max=%d)' % (key,corner,min,max))
         k.write_calibration_row()
 
-    print 'committing calibration to non volatile memory'
+    print('committing calibration to non volatile memory')
     k.commit_calibration()
     return True

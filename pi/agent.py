@@ -214,7 +214,7 @@ class Agent(atom.Atom):
         return defer.success()
 
     def set_enclosure(self,enclosure):
-        print 'enclosure set to',enclosure
+        print('enclosure set to',enclosure)
         self.__enclosure = enclosure
 
     def rpc_set_enclosure(self,enclosure):
@@ -286,7 +286,7 @@ class Agent(atom.Atom):
             oldkeys = newkeys
 
         if delegate.residual:
-            print 'didnt load after phase 1:',[(k,v.render()) for (k,v) in delegate.residual.items()]
+            print('didnt load after phase 1:',[(k,v.render()) for (k,v) in list(delegate.residual.items())])
 
         delegate.residual = delegate.deferred
 
@@ -307,7 +307,7 @@ class Agent(atom.Atom):
             oldkeys = newkeys
 
         if delegate.residual:
-            print 'didnt load after phase 2:',[(k,v.render()) for (k,v) in delegate.residual.items()]
+            print('didnt load after phase 2:',[(k,v.render()) for (k,v) in list(delegate.residual.items())])
 
         yield defer.Coroutine.success(delegate.retval())
 
@@ -359,8 +359,8 @@ class Agent(atom.Atom):
         if agg.get_outstanding():
             agg.enable()
             yield agg
-            for r in agg.successes().values(): rv.extend(r)
-            for r in agg.failures().values(): rv.extend(r)
+            for r in list(agg.successes().values()): rv.extend(r)
+            for r in list(agg.failures().values()): rv.extend(r)
 
         yield defer.Coroutine.success(rv)
 
@@ -451,10 +451,10 @@ class Agent(atom.Atom):
         subsys.close_server()
 
     def subsystem_keys(self):
-        return self.__subsystems.keys()
+        return list(self.__subsystems.keys())
 
     def subsystem_ids(self):
-        return tuple([self.__ssname(id) for id in self.__subsystems.keys()])
+        return tuple([self.__ssname(id) for id in list(self.__subsystems.keys())])
 
     def add_subsystem(self,id,subsys):
         v = self.__subsystems.get(id)
@@ -481,7 +481,7 @@ class Agent(atom.Atom):
         return None    
 
     def iter_subsys_items(self):
-        return self.__subsystems.iteritems()
+        return iter(self.__subsystems.items())
 
     def iter_subsystem(self):
         return iter(self.__subsystems)
@@ -490,23 +490,23 @@ class Agent(atom.Atom):
         atom.Atom.server_opened(self)
         self.__rpc.rpc_open(self.servername())
 
-        for (k,v) in self.__subsystems.items():
+        for (k,v) in list(self.__subsystems.items()):
             self.__ssopen(k,v)
 
     def close_server(self):
-        for (k,v) in self.__subsystems.items():
+        for (k,v) in list(self.__subsystems.items()):
             self.__ssclose(k,v)
         self.__rpc.rpc_close()
         atom.Atom.close_server(self)
 
     def unload(self,destroy=False):
-        print 'agent unload, destroy=',destroy
+        print('agent unload, destroy=',destroy)
         if destroy:
             self.notify_destroy()
         self.close_server()
 
     def quit(self):
-        for v in self.__subsystems.itervalues():
+        for v in self.__subsystems.values():
             if hasattr(v,'on_quit'): v.on_quit()
         if hasattr(self,'on_quit'): self.on_quit()
 

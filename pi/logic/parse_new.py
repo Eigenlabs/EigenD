@@ -20,8 +20,8 @@
 
 import piw
 import urllib
-import terms
-import tpg
+from . import terms
+from . import tpg
 
 class Delegate(piw.python_delegate):
     def __init__(self, subst={}, nosubst=False):
@@ -33,7 +33,7 @@ class Delegate(piw.python_delegate):
         if self.__nosubst:
             return terms.make_subst(key)
         if key not in self.__subst:
-            print 'invalid substitution keyword %s' % key
+            print('invalid substitution keyword %s' % key)
             return None
         return self.__subst[key]
 

@@ -32,7 +32,7 @@ def get_format(snap):
         return False
 
     r = a.get_root()
-    c = map(ord,r.list_children())
+    c = list(map(ord,r.list_children()))
     u = r.get_child(6).get_data().as_long() if 6 in c else 0
     return u
 
@@ -43,7 +43,7 @@ def get_upgrade(snap):
         return False
 
     r = a.get_root()
-    c = map(ord,r.list_children())
+    c = list(map(ord,r.list_children()))
     u = r.get_child(4).get_data().as_bool() if 4 in c else False
     return u
 
@@ -54,7 +54,7 @@ def get_description(snap):
         return ''
 
     r = a.get_root()
-    c = map(ord,r.list_children())
+    c = list(map(ord,r.list_children()))
     u = r.get_child(5).get_data().as_string() if 5 in c else ''
     return u
 
@@ -65,7 +65,7 @@ def get_version(snap):
         return None
 
     r = a.get_root()
-    c = map(ord,r.list_children())
+    c = list(map(ord,r.list_children()))
     v = r.get_child(3).get_data().as_string() if 3 in c else None
 
     return v
@@ -154,7 +154,7 @@ def randomise_data(d,mapping):
     t = d.time()
     v = d.as_string()
 
-    for (fn,tn) in mapping.iteritems():
+    for (fn,tn) in mapping.items():
         v=v.replace(fn,tn)
 
     if v == d.as_string():
@@ -214,7 +214,7 @@ def backup(file):
     else:
         num=1
 
-    for x in xrange(num,100000):
+    for x in range(num,100000):
         nn = os.path.join(dir,'%s %d'%(name,x))
         if not resource.os_path_exists(nn):
             shutil.move(file,nn)
@@ -259,7 +259,7 @@ def clr_tmp_setup():
     for g in resource.glob_glob(os.path.join(dbdir,'tmpsetup*')):
         try:
             resource.os_unlink(g)
-            print 'delete',g
+            print('delete',g)
         except:
             pass
 
@@ -272,11 +272,11 @@ def prepare_file(srcfile,version):
     db = state.open_database(dbfile,True)
     snap = db.get_trunk()
 
-    print srcfile,'version',snap.version()
+    print(srcfile,'version',snap.version())
 
     srcversion = get_version(snap)
 
-    print 'prepare:',srcversion,'for',version,'to',dbfile
+    print('prepare:',srcversion,'for',version,'to',dbfile)
 
     if srcversion != version:
         if not do_upgrade(snap):

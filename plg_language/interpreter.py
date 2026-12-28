@@ -30,9 +30,9 @@ class Delegate:
     def buffer_done(self,status,msg,repeat):
         pass
     def error_message(self,err):
-        print 'error_message',err
+        print('error_message',err)
     def user_message(self,err):
-        print 'user_message',err
+        print('user_message',err)
 
 def rpcerrorhandler(ei):
     traceback.print_exception(*ei)
@@ -91,7 +91,7 @@ class Interpreter:
         return self.__action
 
     def set_statemgr(self,sm):
-        print 'using',sm,'for undo'
+        print('using',sm,'for undo')
         self.__statemgr = sm
         self.__laststate = None
         self.__undostate = None
@@ -131,7 +131,7 @@ class Interpreter:
         self.__jobs.add(result)
 
         def completed(status,*args,**kwds):
-            print 'background job',status
+            print('background job',status)
             self.__jobs.discard(result)
 
             if not status:
@@ -180,7 +180,7 @@ class Interpreter:
 
     def interpret(self,word):
         klass,word = self.__database.classify(word)
-        print 'interpreting',word,klass
+        print('interpreting',word,klass)
         return self.__interpret0(klass,word)
 
     def undo(self):
@@ -294,13 +294,13 @@ class Interpreter:
         yield r
 
         if not r.status():
-            print 'checkpoint failure',r.args()
+            print('checkpoint failure',r.args())
             self.__laststate = None
             self.__undostate = None
         else:
             self.__undostate = self.__laststate
             self.__laststate = r.args()[0]
-            print 'checkpointed at',self.__laststate
+            print('checkpointed at',self.__laststate)
 
     def checkpoint_undo(self):
         if not self.__statemgr:
@@ -320,16 +320,16 @@ class Interpreter:
             yield r
 
             if not r.status():
-                print 'checkpoint load failure',r.args()
+                print('checkpoint load failure',r.args())
             else:
-                print 'reverted to',l
+                print('reverted to',l)
 
         return __undo()
         
 
     def again(self):
         if not self.empty():
-            print 'garbled again'
+            print('garbled again')
             return defer.failure('garbled again command')
 
         if self.__lastcmd is None:
@@ -340,15 +340,15 @@ class Interpreter:
         self.__stack = []
         self.__context.set_snapshot(c)
 
-        print 'again:',a
-        print 'stack:',' '.join([str(ss) for ss in s])
+        print('again:',a)
+        print('stack:',' '.join([str(ss) for ss in s]))
 
         for ss in s:
             if isinstance(s,referent.Referent):
                 ss = ss.reinterpret(self,self.__context.get_noun_scope())
             self.__stack.append(ss)
 
-        print 'stack:',' '.join([str(ss) for ss in self.__stack])
+        print('stack:',' '.join([str(ss) for ss in self.__stack]))
         return a()
 
     def topany(self):

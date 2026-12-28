@@ -22,6 +22,7 @@ from pi import agent,atom,action,domain,bundles,utils,logic,node,defer,schedprox
 from . import talker_version as version
 import piw
 import operator
+from functools import reduce
 
 class PhraseBrowser(atom.Atom):
     def __init__(self,eventlist,keylist):
@@ -187,12 +188,12 @@ class Key(collection.Collection):
 
     @defer.coroutine('internal error')
     def instance_wreck(self,k,e,name):
-        print 'killing event',k
+        print('killing event',k)
         del self[k]
         e.detach_event()
         r = e.clear_phrase()
         yield r
-        print 'killed event',k
+        print('killed event',k)
         yield defer.Coroutine.success()
 
     def event_triggered(self,v):
@@ -232,7 +233,7 @@ class Key(collection.Collection):
         else:
             index = self.find_hole()
 
-        print 'create event on key',self.id()
+        print('create event on key',self.id())
 
         e = Event(self,self.__event.fastdata(),index)
         self[index] = e
@@ -242,12 +243,12 @@ class Key(collection.Collection):
 
     @defer.coroutine('internal error')
     def redo(self):
-        for c,e in self.items():
+        for c,e in list(self.items()):
             yield e.redo()
 
     @defer.coroutine('internal error')
     def cancel_event(self,called=None):
-        for c,e in self.items():
+        for c,e in list(self.items()):
             if not called or called==c:
                 del self[c]
                 e.detach_event()
@@ -288,13 +289,13 @@ class Agent(agent.Agent):
     def __eventlist(self,k):
         el=[]
         if k in self[3]:
-            for e in self[3][k].itervalues():
+            for e in self[3][k].values():
                 el.append(e)
         return el
 
     def __keylist(self):
         kl=[]
-        for k in self[3].iterkeys():
+        for k in self[3].keys():
             kl.append(k)
         return kl
 
@@ -331,7 +332,7 @@ class Agent(agent.Agent):
         c = int(action.abstract_string(c))
         f = int(action.abstract_string(f))
 
-        for (i,t) in self[3].items():
+        for (i,t) in list(self[3].items()):
             t.set_color(c if (k==i) else f)
 
     def __color_verb(self,subject,k,c):
@@ -342,7 +343,7 @@ class Agent(agent.Agent):
 
     @defer.coroutine('internal error')
     def __redo_all_verb(self,subject):
-        for k,e in self[3].items():
+        for k,e in list(self[3].items()):
             yield e.redo()
 
         yield defer.Coroutine.success()

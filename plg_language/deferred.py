@@ -64,7 +64,7 @@ def create_deferred_action(actions,trigger,interp,verb,mods,roles,args,flags,tex
         vresult = verb.defer(interp,trigger,None,*verb_args)
         yield vresult
         if not vresult.status():
-            print 'deferred action failed',vresult.args(),vresult.kwds()
+            print('deferred action failed',vresult.args(),vresult.kwds())
             failed = True
             break
 

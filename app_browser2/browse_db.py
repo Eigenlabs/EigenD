@@ -27,7 +27,7 @@ class BrowseProxy(proxy.AtomProxy):
     monitor = set(['timestamp'])
 
     def __init__(self,address,name,listener):
-        print 'creating BrowseProxy for',address
+        print('creating BrowseProxy for',address)
         proxy.AtomProxy.__init__(self)
         self.__address=address
         self.__anchor=piw.canchor()
@@ -43,8 +43,8 @@ class BrowseProxy(proxy.AtomProxy):
     def node_ready(self):
         proxy.AtomProxy.node_ready(self)
         if 'browse' not in self.protocols():
-            print "%s not browseable" % self.__address
-        print 'node_ready',self.__address
+            print("%s not browseable" % self.__address)
+        print('node_ready',self.__address)
         if self.listeners:
             for listener in self.listeners:
                 gui.call_fg_async(listener.ready,self.__address)
@@ -52,10 +52,10 @@ class BrowseProxy(proxy.AtomProxy):
     def node_changed(self,parts):
         proxy.AtomProxy.node_changed(self,parts)
         if 'timestamp' in parts:
-            print 'node_changed',parts
+            print('node_changed',parts)
             if self.listeners:
                 for listener in self.listeners:
-                    print 'BrowseProxy data changed',self.__address
+                    print('BrowseProxy data changed',self.__address)
                     gui.call_fg_async(listener.changed,self.__address)
 
     @defer.coroutine('internal error')
@@ -64,7 +64,7 @@ class BrowseProxy(proxy.AtomProxy):
         yield r
 
         if not r.status():
-            print 'browse_db getName:not r.status'
+            print('browse_db getName:not r.status')
             n=''
             if self.names():
                 n=self.names()[0]
@@ -160,7 +160,7 @@ class BrowseProxy(proxy.AtomProxy):
             r=(yield rpc.invoke_rpc(id,'finfo',a))
 
             if not r.status():
-                print 'rpc error, finfo',r.args()
+                print('rpc error, finfo',r.args())
                 yield defer.Coroutine.failure('rpc error')
 
             flist = logic.parse_clause(r.args()[0])
@@ -181,11 +181,11 @@ class BrowseProxy(proxy.AtomProxy):
         yield r
 
         if not r.status():
-            print 'database: dinfo_failed',r.args()
+            print('database: dinfo_failed',r.args())
             yield defer.Coroutine.failure('rpc error')
 
         result = r.args()[0]
-        print 'dinfo_ok',result,logic.is_term(result)
+        print('dinfo_ok',result,logic.is_term(result))
 
         if result!='None':
             dlist=logic.parse_term(result)
@@ -201,7 +201,7 @@ class BrowseProxy(proxy.AtomProxy):
         if not icon_string or not icon_string.startswith('ideal(['):
             yield defer.Coroutine.success(None)
 
-        print 'browse_db:get_icon:icon_string=',icon_string
+        print('browse_db:get_icon:icon_string=',icon_string)
 
         icon=logic.render_term(PC(icon_string, paths.make_subst(self.id()) ))
         result=self.fileCache.get_file(icon)

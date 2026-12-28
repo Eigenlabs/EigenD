@@ -81,7 +81,7 @@ class ScriptManager(atom.Atom):
         self.__cache = {}
         os.path.walk(resource.WC(self.__factorydir),walker,resource.WC(self.__factorydir))
         os.path.walk(resource.WC(self.__userdir),walker,resource.WC(self.__userdir))
-        print 'rebuilt cache:',len(self.__cache),'named scripts'
+        print('rebuilt cache:',len(self.__cache),'named scripts')
 
 
     def read_script(self,filename):
@@ -212,7 +212,7 @@ class ScriptManager(atom.Atom):
         self.__selected = selected
         self.__armed = selected
         self.__status='armed'
-        print 'arming',self.__armed
+        print('arming',self.__armed)
         self.update()
         return logic.render_term(('',''))
 
@@ -302,7 +302,7 @@ class ScriptManager(atom.Atom):
 
     def __cinfo0(self,path):
         if self.__armed:
-            print 'disarming'
+            print('disarming')
             self.__armed=None
             self.__status=None
             self.update()

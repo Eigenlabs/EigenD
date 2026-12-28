@@ -19,7 +19,7 @@
 #
 
 
-import atom,domain,const,policy
+from . import atom,domain,const,policy
 from pisession import test
 from pi import paths
 import unittest
@@ -40,8 +40,8 @@ class AtomTest(test.SessionFixture):
         proxy1 = yield self.atom_check('slow1')
         proxy2 = yield self.atom_check('slow2')
 
-        self.assertEquals('slow1',slow1.id())
-        self.assertEquals('slow2',slow2.id())
+        self.assertEqual('slow1',slow1.id())
+        self.assertEqual('slow2',slow2.id())
         yield self.bool_check('slow1#255.13',False)
 
         slow2.set_value(66)

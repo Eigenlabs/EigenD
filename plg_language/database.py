@@ -105,11 +105,11 @@ class Database(database.Database):
     def sync(self, *args):
         for dbid in args:
             (s,id,p) = paths.splitid(dbid)
-            print 'sync force',s,id
+            print('sync force',s,id)
             if s in self.__index:
                 self.__index[s].force('<%s>' % id)
 
-        for i in self.__index.values():
+        for i in list(self.__index.values()):
             yield i.sync()
 
         yield defer.Coroutine.success()
@@ -139,7 +139,7 @@ class Database(database.Database):
 
     def get_all_agents(self):
         aa = []
-        for i in self.__index.values():
+        for i in list(self.__index.values()):
             aa.extend([ap for ap in i.members()])
         return aa
 

@@ -54,7 +54,7 @@ class Agent(agent.Agent):
         self.ctl = piw.scaler_controller(self.lights.cookie())
         self.ctl_input = bundles.VectorInput(self.ctl.cookie(),self.domain,signals=(1,))
 
-        self.output = bundles.Splitter(self.domain,*self[1].values())
+        self.output = bundles.Splitter(self.domain,*list(self[1].values()))
         self.filter = piw.scaler(self.ctl,self.output.cookie(),cubic())
         self.input = bundles.VectorInput(self.filter.cookie(), self.domain,signals=(2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18))
         self.input.correlator.clocksink().add_upstream(self.ctl_input.correlator.clocksink())
@@ -92,14 +92,14 @@ class Agent(agent.Agent):
 
 
     def __tune_tonic(self,subj,dummy,arg):
-        print 'set tonic',arg
+        print('set tonic',arg)
         type,thing = action.crack_ideal(action.arg_objects(arg)[0])
         tonic = int(thing)
         if not self.__fixed: self[4][5].get_policy().set_value(tonic)
         return action.nosync_return()
 
     def __tune_scale(self,subj,dummy,arg):
-        print 'set scale',arg
+        print('set scale',arg)
         type,thing = action.crack_ideal(action.arg_objects(arg)[0])
         if not self.__fixed: self[4][7].get_policy().set_value(action.marshal(thing))
         return action.nosync_return()

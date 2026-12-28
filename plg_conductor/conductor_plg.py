@@ -28,21 +28,21 @@ class ClipPoolWidget(atom.Atom):
         atom.Atom.__init__(self,domain=domain.Blob(),names='Clip Pool',transient=True,policy=atom.default_policy(self.__changed),protocols="widget-clippool")
 
     def __changed(self,value):
-        print 'received',value
+        print('received',value)
 
 class ArrangeViewWidget(atom.Atom):
     def __init__(self):
         atom.Atom.__init__(self,domain=domain.Blob(),names='Arrangement View',transient=True,policy=atom.default_policy(self.__changed),protocols="widget-arrangeview")
 
     def __changed(self,value):
-        print 'received',value
+        print('received',value)
 
 class SceneViewWidget(atom.Atom):
     def __init__(self):
         atom.Atom.__init__(self,domain=domain.Blob(),names='Scene View',transient=True,policy=atom.default_policy(self.__changed),protocols="widget-sceneview")
 
     def __changed(self,value):
-        print 'received',value
+        print('received',value)
 
 class ChannelList(collection.Collection):
     def __init__(self, agent, names):

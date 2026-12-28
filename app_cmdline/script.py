@@ -66,18 +66,18 @@ def coroutine(lang,script,ctimeout=3000,rtimeout=3000,verbose=True):
         return
 
     if verbose:
-        print 'connected to',lang,connector.status()
+        print('connected to',lang,connector.status())
 
     for line in script_reader(script):
         rpc = connector.invoke_rpc('exec',line,time=rtimeout)
         yield rpc
 
         if not rpc.status():
-            print line,'failed:',rpc.args()[0]
+            print(line,'failed:',rpc.args()[0])
             return
 
         if verbose:
-            print line,'ok'
+            print(line,'ok')
 
 def script_reader(fp):
     for line in fp:
@@ -120,12 +120,12 @@ def main():
 
     def failed(msg):
         if opts.verbose:
-            print 'script failed:',msg
+            print('script failed:',msg)
         picross.exit(-1)
 
     def succeeded():
         if opts.verbose:
-            print 'script finished'
+            print('script finished')
         picross.exit(0)
 
     def startup(dummy):

@@ -107,7 +107,7 @@ class Voice(atom.Atom):
         return 'dsc(~(a)"#6","%s")' % self.voice
 
     def __loop_status(self,v):
-        print 'loop',self.voice,'status changed to',v
+        print('loop',self.voice,'status changed to',v)
 
         self[3].set_value(v)
 
@@ -179,7 +179,7 @@ class Voice(atom.Atom):
         if filename:
             filename,fileid = self.agent.loopdb.idforfile(filename)
 
-        print 'set loop',filename,fileid
+        print('set loop',filename,fileid)
 
         if fileid is None:
             self.looper.unload()
@@ -312,7 +312,7 @@ class VoiceList(collection.Collection):
 
     def rpc_finfo(self,a):
         (dlist,idx) = logic.parse_clause(a)
-        map = tuple([v.finfo() for v in self.itervalues()])
+        map = tuple([v.finfo() for v in self.values()])
         map = map[idx:]
         return logic.render_term(map)
 
@@ -363,7 +363,7 @@ class Agent(agent.Agent):
         self[1][1] = bundles.Output(1,True,names='left audio output')
         self[1][2] = bundles.Output(2,True,names='right audio output')
 
-        self.output = bundles.Splitter(self.domain,*self[1].values())
+        self.output = bundles.Splitter(self.domain,*list(self[1].values()))
         self.summer = piw.stereosummer(self.domain,self.output.cookie(),2)
         self.aggregator = piw.aggregator(self.summer.cookie(),self.domain)
 
@@ -564,7 +564,7 @@ class Agent(agent.Agent):
     def rpc_dinfo(self,arg):
         l = self.get_dinfo()
 
-        for c in self[5].values():
+        for c in list(self[5].values()):
             l.extend(c.get_dinfo())
 
         v = logic.render_term(T('keyval',tuple(l)))

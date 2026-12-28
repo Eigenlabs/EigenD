@@ -62,7 +62,7 @@ def message(msg):
 
 
 def _hex(bytes):
-    return ' '.join(map(lambda x:hex(ord(x))[2:].zfill(2),bytes))
+    return ' '.join([hex(ord(x))[2:].zfill(2) for x in bytes])
 
 
 def load(device,code):

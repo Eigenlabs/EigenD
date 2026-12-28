@@ -42,7 +42,7 @@ def render_term(t):
     if isinstance(t,str): return quotesimplename(t)
     if isinstance(t,int): return str(t)
     if isinstance(t,bool): return str(t)
-    if isinstance(t,long): return str(t)
+    if isinstance(t,int): return str(t)
     if isinstance(t,float): return str(t)
     if isinstance(t,Expansion): return t.pred
     return '<%s>' % repr(t)
@@ -222,7 +222,7 @@ def quotesimplename(name):
     if name is True: return 'True'
     if name is False: return 'False'
     if isinstance(name,int): return str(name)
-    if isinstance(name,long): return str(name)
+    if isinstance(name,int): return str(name)
     if isinstance(name,float): return str(name)
     if not isinstance(name,str): return '<%s>' % str(name)
     if not name: return "''"

@@ -22,7 +22,7 @@ from . import illuminator_version as version
 
 import piw
 import threading,sys,socket,fileinput,re
-from BaseHTTPServer import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 MATCH_PHYSICAL = re.compile('^/column/(\d+)/row/(\d+)$',re.IGNORECASE)
 MATCH_MUSICAL = re.compile('^/course/(\d+)/key/(\d+)$',re.IGNORECASE)
@@ -77,7 +77,7 @@ class InterruptableHTTPServer(HTTPServer):
             try:
                 self.handle_request()
             except:
-                print 'server error: unexpected error', sys.exc_info()[0]
+                print('server error: unexpected error', sys.exc_info()[0])
         self.server_close()
 
 class IlluminatorRequestHandler(BaseHTTPRequestHandler):
@@ -271,7 +271,7 @@ class StoredLightMaps(collection.Collection):
         return self.get(index)
 
     def load(self,oid):
-        for k,v in self.items():
+        for k,v in list(self.items()):
             if v.id()==oid:
                 self.agent.set_physical_map(v[1].get_value())
                 self.agent.set_musical_map(v[2].get_value())
@@ -280,7 +280,7 @@ class StoredLightMaps(collection.Collection):
         return False
 
     def uncreate(self,oid):
-        for k,v in self.items():
+        for k,v in list(self.items()):
             if v.id()==oid:
                 self.del_lightmap(k)
                 return True
@@ -364,7 +364,7 @@ class Agent(agent.Agent):
 
     def stop_http(self):
         if self.httpServer:
-            print "shutting down HTTP server"
+            print("shutting down HTTP server")
             self.httpServer.stop()
             self.httpServer = None
 
@@ -373,7 +373,7 @@ class Agent(agent.Agent):
 
         port = self[5].get_value()
         if port:
-            print "starting up HTTP server on port", port
+            print("starting up HTTP server on port", port)
             self.snapshot = piw.tsd_snapshot()
             server = InterruptableHTTPServer(self, self.snapshot, '0.0.0.0', port, IlluminatorRequestHandler)
             server.start()
@@ -384,7 +384,7 @@ class Agent(agent.Agent):
             self.start_http()
             self[6].set_value(True)
         except:
-            print 'error starting HTTP server on port '+str(self[5].get_value()), sys.exc_info()[0]
+            print('error starting HTTP server on port '+str(self[5].get_value()), sys.exc_info()[0])
         self.__update_server_status()
 
     def __stop_server(self,subj=None,v=None):
@@ -392,7 +392,7 @@ class Agent(agent.Agent):
             self.stop_http()
             self[6].set_value(False)
         except:
-            print 'error stopping HTTP server on port '+str(self[5].get_value()), sys.exc_info()[0]
+            print('error stopping HTTP server on port '+str(self[5].get_value()), sys.exc_info()[0])
         self.__update_server_status()
 
     def __toggle_server(self,subj,v):
