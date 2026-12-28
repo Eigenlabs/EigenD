@@ -36,7 +36,7 @@ class Agent(agent.Agent):
         self[1][3] = bundles.Output(3,False,names='roll output')
         self[1][4] = bundles.Output(4,False,names='yaw output')
 
-        self.output = bundles.Splitter(self.domain,*list(self[1].values()))
+        self.output = bundles.Splitter(self.domain,*self[1].values())
         self.strummer = strummer_native.cstrummer(self.output.cookie(),self.domain)
         self.aggregator = piw.aggregator(self.strummer.cookie(),self.domain)
         self.strum_input = bundles.VectorInput(self.aggregator.get_filtered_output(1,piw.null_filter()),self.domain,signals=(1,2,3,4,5,))

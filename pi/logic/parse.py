@@ -21,7 +21,7 @@
 from pi import resource
 from . import terms
 from . import tpg
-import urllib
+import urllib.parse
 import threading
 from . import parse_new
 
@@ -30,8 +30,8 @@ class PrologParser(tpg.Parser):
         separator space '\s+' ;
         separator comment '#.*\n' ;
 
-        token SQSTRING    '"[^"]*"'                                 {{ lambda x: urllib.unquote(x[1:-1]) }}
-        token DQSTRING    "'[^']*'"                                 {{ lambda x: urllib.unquote(x[1:-1]) }}
+        token SQSTRING    '"[^"]*"'                                 {{ lambda x: urllib.parse.unquote(x[1:-1]) }}
+        token DQSTRING    "'[^']*'"                                 {{ lambda x: urllib.parse.unquote(x[1:-1]) }}
         token WORD        '[\!\$@a-z#<>][A-Za-z0-9#<>_\.]*';
         token VARIABLE    '[A-Z_][A-Za-z0-9_]*';
         token NUMBER      '[+\-0-9\.][+\-eE0-9\.]*';

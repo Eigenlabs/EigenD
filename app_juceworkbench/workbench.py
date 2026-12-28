@@ -22,7 +22,7 @@ import workbench_native
 import piw
 import zlib
 import sys
-from pi import database,agent,logic,node, defer,rpc,index,plumber,resource,paths, help_manager,utils
+from pi import compat,database,agent,logic,node, defer,rpc,index,plumber,resource,paths, help_manager,utils
 from pisession import session
 #from pibelcanto import lexicon
 from app_juceworkbench import upgrade
@@ -205,8 +205,8 @@ class WorkbenchState(node.server):
             self[i].set_data(c)
 
     def get_state(self):
-        z = ''.join([ n.get_data().as_blob2() for n in self.values() ])
-        return zlib.decompress(z) if z else ''
+        z = b''.join([ n.get_data().as_blob2() for n in self.values() ])
+        return zlib.decompress(z) if z else b''
 
 class Index(piw.index):
     def __init__(self):
@@ -402,7 +402,7 @@ class Backend(workbench_native.c2p):
     def get_inputs(self,sid,mid):
         #print "get_inputs", sid,mid,self.__database.get_inputs(sid,mid)
         inputs=self.__database.get_inputs(sid,mid);
-        for i in inputs:
+        for i in compat.ordered(inputs):
             if i:
                 return str(i)
         return ""
@@ -840,7 +840,7 @@ class Backend(workbench_native.c2p):
         proxy=self.__database.find_item(id)
         if(not proxy==None):
             val=proxy.get_value()
-        return str(val)
+        return compat.text(val)
 
     def set_boolvalue(self,id,val):
         print('backend set_boolvalue',id,val)
@@ -1011,7 +1011,7 @@ class Backend(workbench_native.c2p):
             if prop is None:
                 return ''
             else:
-                return str(prop);
+                return compat.text(prop);
         return ''
 
     def invoke(self,id,name,val):

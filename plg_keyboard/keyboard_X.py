@@ -22,7 +22,6 @@ import os
 import itertools
 import picross
 import piw
-import keyboard_native
 
 from lib_alpha2 import ezload
 
@@ -465,10 +464,10 @@ class BaseStation:
             self.__device = picross.usbdevice(self.__usbname,0)
         basecfg = self.bs_config_read()
         instcfg = self.inst_config_read()
-        if self.__counter.next():
-            print('basecfg: %s' % ''.join([hex(ord(x))[2:].zfill(2) for x in basecfg]))
-            print('instcfg: %s' % ''.join([hex(ord(x))[2:].zfill(2) for x in instcfg]))
-        inst = ord(instcfg[0])
+        if next(self.__counter):
+            print('basecfg: %s' % basecfg.hex())
+            print('instcfg: %s' % instcfg.hex())
+        inst = instcfg[0]
         if inst==self.__instrument:
             return
         self.__instrument = inst
@@ -482,10 +481,10 @@ class BaseStation:
         return self.__device.control_in(0x40|0x80,0xc6,0,0,64)
 
     def bs_config_write(self,id,data):
-        self.__device.control_out(0x40,0xc1,id,data,'')
+        self.__device.control_out(0x40,0xc1,id,data,b'')
 
     def inst_config_write(self,id,data):
-        self.__device.control_out(0x40,0xc5,id,data,'')
+        self.__device.control_out(0x40,0xc5,id,data,b'')
 
     def close(self):
         if self.__kbd:

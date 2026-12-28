@@ -21,7 +21,7 @@ from pi import agent,bundles,atom,action,domain,paths,upgrade,const,policy,node,
 from . import clip_manager_version as version
 
 import piw
-import conductor_native
+from . import conductor_native
 
 class ClipManagerWidget(atom.Atom):
     def __init__(self, manager):

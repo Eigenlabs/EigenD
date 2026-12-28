@@ -18,11 +18,10 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,action,logic,bundles,domain,policy,node,resource,defer,talker,collection
+from pi import compat,agent,atom,action,logic,bundles,domain,policy,node,resource,defer,talker,collection
 from . import scale_manager_version as version
 import piw
 import os
-import configparser
 import shutil
 
 from pi.logic.shortcuts import T
@@ -167,7 +166,7 @@ class VirtualNote(atom.Atom):
         return '[]'
 
     def __ideal(self,o):
-        return 'ideal([none,note],%s)' % o
+        return 'ideal([none,note],%s)' % compat.text(o)
 
 
 class VirtualScale(atom.Atom):
@@ -315,8 +314,7 @@ class VirtualScale(atom.Atom):
             print('copy',fr,self.__user)
             resource.shutil_copyfile(fr,self.__user)
 
-        cp = configparser.ConfigParser()
-        cp.read(resource.WC(self.__user))
+        cp = resource.read_config(self.__user)
 
         for s in sorted(cp.sections()):
             if not cp.has_option(s,'intervals'): 
@@ -463,7 +461,7 @@ class VirtualScale(atom.Atom):
         return self.__ideal(o)
 
     def __ideal(self,scale):
-        return 'ideal([None,scale],%s)' % scale
+        return 'ideal([None,scale],%s)' % compat.text(scale)
 
     def rpc_dinfo(self,a):
         print('scale __dinfo:')
@@ -473,7 +471,7 @@ class VirtualScale(atom.Atom):
             print('scale dinfo',activated)
             l.append(('dinfo_id',activated))
             l.append(('Selected scale',self.__describe(activated)))
-            l.append(('Definition',' '.join([str(f) for f in self.__activated_scale])))
+            l.append(('Definition',' '.join([compat.text(f) for f in self.__activated_scale])))
             return logic.render_term(T('keyval',tuple(l) ))
         else:
             l.append(('dinfo_id','scale'))

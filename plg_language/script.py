@@ -60,27 +60,25 @@ class ScriptManager(atom.Atom):
 
     def __build_cache(self):
 
-        def walker(top_dir,dir_name,fnames):
-            dir_name = resource.MB(dir_name)
-            for fname in fnames:
-                fname = resource.MB(fname)
-                full_name = os.path.join(dir_name,fname)
-                x = self.read_script(full_name)
+        def walker(top_dir):
+            for (dir_name,dnames,fnames) in resource.safe_walk(top_dir):
+                for fname in fnames:
+                    full_name = os.path.join(dir_name,fname)
+                    x = self.read_script(full_name)
 
-                if not x:
-                    continue
+                    if not x:
+                        continue
 
-                (sn,sd,ss,rn) = x
+                    (sn,sd,ss,rn) = x
 
-                if not rn:
-                    continue
+                    if not rn:
+                        continue
 
-                self.__cache[rn] = (full_name,resource.os_path_getmtime(full_name))
-
+                    self.__cache[rn] = (full_name,resource.os_path_getmtime(full_name))
 
         self.__cache = {}
-        os.path.walk(resource.WC(self.__factorydir),walker,resource.WC(self.__factorydir))
-        os.path.walk(resource.WC(self.__userdir),walker,resource.WC(self.__userdir))
+        walker(self.__factorydir)
+        walker(self.__userdir)
         print('rebuilt cache:',len(self.__cache),'named scripts')
 
 

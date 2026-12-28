@@ -33,7 +33,7 @@ class Agent(agent.Agent):
         self[2][100] = bundles.Output(1,True,names='volume output')
 
         self.domain = piw.clockdomain_ctl()
-        self.output = bundles.Splitter(self.domain,*list(self[2].values()))
+        self.output = bundles.Splitter(self.domain,*self[2].values())
         self.adsr = synth_native.adsr(self.output.cookie(),self.domain)
         self.vel = piw.velocitydetect(self.adsr.cookie(), 2, 1)
         self.input = bundles.VectorInput(self.vel.cookie(), self.domain,signals=(2,8,9,10,11),threshold=5)

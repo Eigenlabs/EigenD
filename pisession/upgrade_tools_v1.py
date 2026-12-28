@@ -99,7 +99,7 @@ def get_setup_signature(snap,text=False):
     if text:
         return signature_text
     else:
-        return hashlib.md5(signature_text).hexdigest()
+        return hashlib.md5(signature_text.encode('utf-8')).hexdigest()
 
 
 class Node:
@@ -232,7 +232,7 @@ class Node:
     def get_tree(self,index=0):
         node = self.dbnode
         value = node.get_data()
-        child_names = list(map(ord,node.list_children()))
+        child_names = node.list_children()
         children = [self.get_node(c).get_tree(c) for c in child_names]
         return (index,value,children)
 

@@ -105,8 +105,8 @@ class passive[alpha2::passive_t]
     void set_active_colour(unsigned)
 
     void control(unsigned char, unsigned char, unsigned short, unsigned short)
-    void control_out(unsigned char, unsigned char, unsigned short, unsigned short, const stdstr &)
-    stdstr control_in(unsigned char, unsigned char, unsigned short, unsigned short, unsigned)
+    void control_out(unsigned char, unsigned char, unsigned short, unsigned short, const stdbytes &)
+    stdbytes control_in(unsigned char, unsigned char, unsigned short, unsigned short, unsigned)
 }
 
 class active[alpha2::active_t]

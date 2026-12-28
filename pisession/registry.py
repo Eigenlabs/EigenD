@@ -21,7 +21,6 @@
 import glob,zipfile,os
 import sys
 import picross
-import imp
 from pi import resource
 
 def iscompatible(mod_version, state_version):
@@ -200,7 +199,7 @@ class Registry:
         except:
             pass
 
-        return list(p)
+        return sorted(p)
 
     def scan_path(self,directory,klass):
         for p in self.__find_paths(directory):

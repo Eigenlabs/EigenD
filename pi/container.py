@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import node,utils,logic
+from pi import compat,node,utils,logic
 import piw
 import traceback
 
@@ -84,7 +84,7 @@ class PersistentMetaData:
             v = None
             s = None
 
-        for v in new_terms:
+        for v in compat.ordered(new_terms):
             s = self.__asserted(v,delegate)
             nodes[v] = s
 

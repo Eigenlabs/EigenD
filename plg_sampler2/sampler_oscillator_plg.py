@@ -202,15 +202,15 @@ class Sample(atom.Atom):
         g = lambda path: resource.glob_glob(os.path.join(path,pat))
         paths = g(self.reldir) + g(self.userdir)
         b = lambda path: os.path.splitext(os.path.basename(path))[0]
-        return list(map(b,paths)), list(map(f,paths))
+        return [b(p) for p in paths], [f(p) for p in paths]
 
     def __scan(self):
         files,paths = self.__scan1('*.[sS][fF]2')
-        self.__f2p = dict(list(zip(files,paths)))
+        self.__f2p = dict(zip(files,paths))
         self.__files = list(self.__f2p.keys())
         names,cookies = self.__scan1('*.name', lambda p: resource.file_open(p).read().strip())
-        self.__n2c = dict(list(zip(names,cookies)))
-        self.__c2n = dict(list(zip(cookies,names)))
+        self.__n2c = dict(zip(names,cookies))
+        self.__c2n = dict(zip(cookies,names))
 
     def __qualify(self,name):
         self.__scan()

@@ -363,7 +363,7 @@ class Agent(agent.Agent):
         self[1][1] = bundles.Output(1,True,names='left audio output')
         self[1][2] = bundles.Output(2,True,names='right audio output')
 
-        self.output = bundles.Splitter(self.domain,*list(self[1].values()))
+        self.output = bundles.Splitter(self.domain,*self[1].values())
         self.summer = piw.stereosummer(self.domain,self.output.cookie(),2)
         self.aggregator = piw.aggregator(self.summer.cookie(),self.domain)
 

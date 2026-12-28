@@ -302,10 +302,10 @@ class PlumberSlot:
     def set_clocked(self,clock):
         self.plumber.set_clocked(clock)
 
-    def __cmp__(self,other):
-        if isinstance(other,PlumberSlot):
-            return cmp(self.src,other.src)
-        return -1
+    def __eq__(self,other):
+        if not isinstance(other,PlumberSlot):
+            return NotImplemented
+        return self.src == other.src
 
     def __hash__(self):
         return hash(self.src)
@@ -455,7 +455,7 @@ class FunctorController:
         f = functor or piw.slowchange(utils.changify(self.__dump))
         self.__backend = piw.functor_backend(1,False)
         self.__backend.set_gfunctor(utils.make_change_nb(f))
-        self.__correlator = piw.correlator(cdomain,chr(1),piw.null_filter(),self.__backend.cookie(),0,0)
+        self.__correlator = piw.correlator(cdomain,b'\x01',piw.null_filter(),self.__backend.cookie(),0,0)
 
     def __dump(self,d):
         print('default control',d)
@@ -506,7 +506,7 @@ class FastPolicyImpl(ConnectablePolicyImpl):
         if self.__backend is None:
             self.__backend = piw.functor_backend(1,True)
             self.__backend.set_gfunctor(utils.make_change_nb(self.__handler))
-            self.__correlator = piw.correlator(self.__clock_domain,chr(1),piw.null_filter(),self.__backend.cookie(),0,0)
+            self.__correlator = piw.correlator(self.__clock_domain,b'\x01',piw.null_filter(),self.__backend.cookie(),0,0)
 
         if config.clocked:
             self.__set_clock(self.__backend.get_clock())
@@ -539,7 +539,7 @@ class TriggerFunctorController:
         self.__backend = piw.functor_backend(1,True)
         self.__backend.send_duplicates(True)
         self.__backend.set_gfunctor(f)
-        self.__correlator = piw.correlator(cdomain,chr(1),piw.null_filter(),self.__backend.cookie(),0,0)
+        self.__correlator = piw.correlator(cdomain,b'\x01',piw.null_filter(),self.__backend.cookie(),0,0)
 
     def __dump(self,d):
         print('default control',d)
@@ -592,7 +592,7 @@ class TriggerPolicyImpl(ConnectablePolicyImpl):
             self.__backend = piw.functor_backend(1,True)
             self.__backend.set_functor(piw.pathnull(0),self.__handler)
             self.__backend.send_duplicates(True)
-            self.__correlator = piw.correlator(self.__clock_domain,chr(1),piw.root_filter(),self.__backend.cookie(),0,0)
+            self.__correlator = piw.correlator(self.__clock_domain,b'\x01',piw.root_filter(),self.__backend.cookie(),0,0)
         if config.clocked:
             self.__set_clock(self.__backend.get_clock())
 
@@ -663,7 +663,7 @@ class LoadPolicyImpl(ConnectablePolicyImpl):
         if self.__correlator is None:
             self.__backend = piw.functor_backend(1,True)
             self.__backend.set_functor(piw.pathnull(0),utils.make_change_nb(piw.slowchange(utils.changify(self.__slow_handler))))
-            self.__correlator = piw.correlator(self.__clock_domain,chr(1),piw.root_filter(),self.__backend.cookie(),0,0)
+            self.__correlator = piw.correlator(self.__clock_domain,b'\x01',piw.root_filter(),self.__backend.cookie(),0,0)
 
         return PlumberBackend(self.__correlator,self.__stream_policy,1,Plumber.input_input,-1,config.iid)
 
@@ -712,7 +712,7 @@ class SlowPolicyImpl(ConnectablePolicyImpl):
         if self.__correlator is None:
             self.__backend = piw.functor_backend(1,True)
             self.__backend.set_functor(piw.pathnull(0),utils.make_change_nb(piw.slowchange(utils.changify(self.__slow_handler))))
-            self.__correlator = piw.correlator(self.__clock_domain,chr(1),piw.root_filter(),self.__backend.cookie(),0,0)
+            self.__correlator = piw.correlator(self.__clock_domain,b'\x01',piw.root_filter(),self.__backend.cookie(),0,0)
 
         return PlumberBackend(self.__correlator,self.__stream_policy,1,Plumber.input_input,-1,config.iid)
 

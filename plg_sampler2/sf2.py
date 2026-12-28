@@ -202,7 +202,7 @@ class ZoneBuilder:
 
 def load_soundfont(file,bk,pre,transpose):
     print('loading bank',bk,'preset',pre,'from',file)
-    f = resource.file_open(file,'rb',0)
+    f = resource.file_open(file,'rb')
     sf = SF2.read(f,name=file)
     f.close()
 
@@ -246,12 +246,10 @@ def load_soundfont(file,bk,pre,transpose):
 SF2info = Root('sfbk', List(pdta=List(phdr=StructList('<20sHH14x'))))
 
 def __trim(s):
-    if s.count('\0'):
-        return s[:s.index('\0')]
-    return s
+    return s.split(b'\0')[0].decode('latin-1')
 
 def sf_info(file):
-    file = resource.file_open(file,'rb',0)
+    file = resource.file_open(file,'rb')
     data = SF2info.read(file)
     file.close()
     for n,p,b in data['pdta']['phdr'][:-1]:

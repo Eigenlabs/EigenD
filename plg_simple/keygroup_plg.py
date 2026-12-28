@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,action,bundles,domain,errors,paths,policy,defer,logic,const,node,upgrade,utils,container,timeout,paths,guid
+from pi import compat,agent,atom,action,bundles,domain,errors,paths,policy,defer,logic,const,node,upgrade,utils,container,timeout,paths,guid
 from . import keygroup_version as version
 from pi.logic.shortcuts import *
 import piw
@@ -188,7 +188,7 @@ class VirtualKey(atom.Atom):
 
     def rpc_resolve(self,arg):
         (a,o) = logic.parse_clause(arg)
-        if not a and o is None: return self.__key(*list(range(1,1+self.__size())))
+        if not a and o is None: return self.__key(*range(1,1+self.__size()))
         if a==('chosen',) and o is None: return self.__key(*self.__chosen())
         if a or o is None: return '[]'
         o=int(o)
@@ -1103,7 +1103,7 @@ class Agent(agent.Agent):
             mapping = list()
 
         mapping = list(mapping)
-        mapping.sort()
+        mapping.sort(key=compat.sort_key)
 
         # reverse the mapping so that the target coordinates come first
         # allowing them to be sorted easy afterwards
@@ -1120,7 +1120,7 @@ class Agent(agent.Agent):
                 continue
             prev_entry = entry[0]
             reverse_mapping.append( (entry[1],entry[0]) )
-        reverse_mapping.sort()
+        reverse_mapping.sort(key=compat.sort_key)
 
         # prune the reverse mapping to only preserve valid entries
         prev_entry = None
@@ -1134,7 +1134,7 @@ class Agent(agent.Agent):
             pruned_mapping.append( (entry[1],entry[0]) )
             pruned_reverse.append(entry)
 
-        pruned_mapping.sort()
+        pruned_mapping.sort(key=compat.sort_key)
 
         #print 'forward',desc,pruned_mapping
         #print 'reverse',desc,pruned_reverse

@@ -31,8 +31,6 @@ import time
 import os
 import re
 import glob
-import urllib
-import binascii
 import traceback
 import gc
 
@@ -518,7 +516,7 @@ class Workspace(atom.Atom):
             if not p:
                 r2.succeeded()
             else:
-                self.call_load_status(n,100*(total-p)/total)
+                self.call_load_status(n,100*(total-p)//total)
 
         def watchdog(status,*args,**kwds):
             self.__load_result = None

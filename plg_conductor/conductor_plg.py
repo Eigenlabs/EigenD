@@ -21,7 +21,7 @@ from pi import agent,atom,domain,policy,bundles,resource,collection,defer,errors
 from . import conductor_version as version
 
 import piw
-import conductor_native
+from . import conductor_native
 
 class ClipPoolWidget(atom.Atom):
     def __init__(self):

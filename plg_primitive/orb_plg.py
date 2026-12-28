@@ -38,7 +38,7 @@ class Agent(agent.Agent):
         self[2][1] = bundles.Output(1, False, names='angle output')
         self[2][2] = bundles.Output(2, False, names='radius output')
 
-        self.output = bundles.Splitter(self.domain,*list(self[2].values()))
+        self.output = bundles.Splitter(self.domain,*self[2].values())
         self.native = orb(self.domain, self.output.cookie())
 
         self.key_input = bundles.VectorInput(self.native.cookie(), self.domain, signals=(1,2))

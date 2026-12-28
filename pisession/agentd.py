@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import atom,agent,action,errors,node,utils,defer,index,guid,logic,files,resource,state,rpc,defer,timeout,version,container,database
+from pi import compat,atom,agent,action,errors,node,utils,defer,index,guid,logic,files,resource,state,rpc,defer,timeout,version,container,database
 from pi.logic.shortcuts import *
 from pi.logic.terms import *
 from pisession import registry,upgrade,upgrade_agentd,session,workspace
@@ -33,8 +33,7 @@ import os
 import pisession_native
 import re
 import glob
-import urllib
-import binascii
+import urllib.parse
 import traceback
 import gc
 
@@ -60,11 +59,11 @@ def try_int(s):
 def natsort_key(s):
     return list(map(try_int, re.findall(r'(\d+|\D+)', s)))
 
-def natcmp(a, b):
-    return cmp(natsort_key(a[0]), natsort_key(b[0]))
+def nat_key(s):
+    return compat.sort_key(natsort_key(s[0]))
 
-def slotcmp(a, b):
-    return cmp(natsort_key(a), natsort_key(b))
+def slot_key(s):
+    return compat.sort_key(natsort_key(s))
 
 class ProbeInstrument:
     def __init__(self):
@@ -96,7 +95,7 @@ class ProbeInstrument:
         if not self.__instrument and usbname:
             device = picross.usbdevice(usbname,0)
             instcfg = device.control_in(0x40|0x80,0xc6,0,0,64)
-            self.__instrument = ord(instcfg[0])
+            self.__instrument = instcfg[0]
             device.close()
 
 
@@ -108,8 +107,8 @@ def get_detected_setup():
     rd = resource.get_release_dir('state')
     if rd is not None:
         rs = [os.path.basename(x) for x in resource.glob_glob(os.path.join(rd,'*'))]
-        fs = list(filter(filter_valid_setup,rs))
-        fs.sort(natcmp,reverse=False)
+        fs = [s for s in rs if filter_valid_setup(s)]
+        fs.sort(key=nat_key)
 
         for s in fs:
             if s.startswith('pico') and not pico_setup: pico_setup=os.path.join(rd,s)
@@ -171,9 +170,9 @@ def find_setup(srcname):
 def user_setup_file(slot,tag):
     if tag:
         # url encode any illegal chars except ' ' to stop them ending up in the filename
-        tag = urllib.quote(tag, ' ')
+        tag = compat.quote(tag, ' ')
         # must encode . also as urllib doesn't do this
-        tag = str.replace(tag, '.', '%'+binascii.b2a_hex('.')) 
+        tag = tag.replace('.', '%2e')
         base = '%s ~ %s' % (slot,tag)
     else:
         base = slot
@@ -199,7 +198,7 @@ def get_setup_slot(slot):
             s3 = upgrade.split_setup(s)
             if s3[1]==slot:
                 # unencode url encoded illegal chars to display them properly
-                return urllib.unquote(s3[0]) or 'none'
+                return urllib.parse.unquote(s3[0]) or 'none'
 
     return ''
 
@@ -214,7 +213,7 @@ def find_user_setups_flat():
             t3 = piw.term('leaf',0)
             s3 = upgrade.split_setup(s)
             # unencode url encoded illegal chars to display them properly
-            name = piw.term(piw.makestring(urllib.unquote(s3[0]),0)) if s3[0] else piw.term()
+            name = piw.term(piw.makestring(urllib.parse.unquote(s3[0]),0)) if s3[0] else piw.term()
             slot = piw.term(piw.makestring(s3[1],0))
             t3.add_arg(-1,name)
             t3.add_arg(-1,slot)
@@ -256,7 +255,7 @@ class Menu:
 
     def term(self):
         names = list(self.setups.keys())
-        names.sort(slotcmp)
+        names.sort(key=slot_key)
 
         for n in names:
             m = self.get_submenu(n.split())
@@ -268,7 +267,7 @@ class Menu:
             children.add_arg(-1,c.term())
 
         k = list(self.children2.keys())
-        k.sort(slotcmp)
+        k.sort(key=slot_key)
 
         for c in k:
             children.add_arg(-1,self.children2[c].term())
@@ -298,7 +297,7 @@ def find_user_setups():
     for (sp,sd,sn) in resource.safe_walk(rd):
         for s in filter(filter_valid_setup,sn):
             s3 = upgrade.split_setup(s)
-            m.add_setup(urllib.unquote(s3[0]),s3[1],os.path.join(rd,s),False,True)
+            m.add_setup(urllib.parse.unquote(s3[0]),s3[1],os.path.join(rd,s),False,True)
 
     return m
 
@@ -310,7 +309,7 @@ def find_example_setups():
     for (sp,sd,sn) in resource.safe_walk(rd):
         for s in filter(filter_valid_setup,sn):
             s3 = upgrade.split_setup(s)
-            m.add_setup(urllib.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
+            m.add_setup(urllib.parse.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
 
     return m
 
@@ -322,7 +321,7 @@ def find_experimental_setups():
     for (sp,sd,sn) in resource.safe_walk(rd):
         for s in filter(filter_valid_setup,sn):
             s3 = upgrade.split_setup(s)
-            m.add_setup(urllib.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
+            m.add_setup(urllib.parse.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
 
     return m
 
@@ -334,7 +333,7 @@ def find_factory_setups():
     for (sp,sd,sn) in resource.safe_walk(rd):
         for s in filter(filter_valid_setup,sn):
             s3 = upgrade.split_setup(s)
-            m.add_setup(urllib.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
+            m.add_setup(urllib.parse.unquote(s3[0]),s3[1],os.path.join(rd,s),False,False)
 
     return m
 
@@ -346,12 +345,12 @@ def find_old_setups():
         rd = resource.user_resource_dir(resource.setup_dir,version=v)
         for (sp,sd,sn) in resource.safe_walk(rd):
             sd=()
-            sv = list(filter(filter_valid_setup,sn))
+            sv = [s for s in sn if filter_valid_setup(s)]
             if sv:
                 m2 = Menu(v)
                 for s in sv:
                     s3 = upgrade.split_setup(s)
-                    m2.add_setup(urllib.unquote(s3[0]),s3[1],os.path.join(rd,s),True,False)
+                    m2.add_setup(urllib.parse.unquote(s3[0]),s3[1],os.path.join(rd,s),True,False)
                 m.add_child(m2)
 
     return m
@@ -676,8 +675,8 @@ def set_default_setup(path):
     try:
         def_state_file = resource.user_resource_file(resource.global_dir,resource.default_setup)
         print('default file:',def_state_file,path)
-        fd = resource.file_open(def_state_file,'w').write(path)
-        fd.close()
+        with resource.file_open(def_state_file,'w') as fd:
+            fd.write(path)
     except:
         pass
 

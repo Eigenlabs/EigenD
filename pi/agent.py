@@ -112,16 +112,13 @@ class RpcNode(piw.rpcserver):
         self.close_rpcserver()
 
     def __completed(self,token,status,arg):
-        arg = piw.makestring_len(arg,len(arg),0)
+        arg = rpc.encode(arg)
         self.completed(token,status,arg)
 
     def get_rpc(self,path,name):
         a = self.__root
-        p = path.as_pathstr()
 
-        while len(p)>0:
-            f = ord(p[0])
-            p = p[1:]
+        for f in path.as_pathstr():
             a = a.get_internal(f)
             if a is None:
                 return None
@@ -129,7 +126,7 @@ class RpcNode(piw.rpcserver):
         return a.get_rpc(name)
 
     def rpcserver_invoke(self,token,path,name,arg):
-        arg = arg.as_stdstr()
+        arg = rpc.decode(arg)
         name = name.as_string()
 
         func = self.get_rpc(path,name)

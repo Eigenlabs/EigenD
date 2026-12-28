@@ -231,7 +231,7 @@ stdstr username[pic::username]()
 class bulk_out_pipe[pic::usbdevice_t::bulk_out_pipe_t]
 {
     bulk_out_pipe(unsigned,unsigned)
-    void bulk_write(const stdstr &)
+    void bulk_write(const stdbytes &)
 }
 
 class usbdevice[pic::usbdevice_t]
@@ -239,8 +239,8 @@ class usbdevice[pic::usbdevice_t]
     usbdevice(const char *, unsigned)
     bool add_bulk_out(bulk_out_pipe *)
     void control(unsigned char, unsigned char, unsigned short, unsigned short)
-    void control_out(unsigned char, unsigned char, unsigned short, unsigned short, const stdstr &)
-    stdstr control_in(unsigned char, unsigned char, unsigned short, unsigned short, unsigned)
+    void control_out(unsigned char, unsigned char, unsigned short, unsigned short, const stdbytes &)
+    stdbytes control_in(unsigned char, unsigned char, unsigned short, unsigned short, unsigned)
     void start_pipes()
     void stop_pipes()
     void close()

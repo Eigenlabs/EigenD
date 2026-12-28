@@ -32,6 +32,9 @@ def get_ideal_term(server,cookie,file,perm):
     return logic.make_term('ideal',(server,'file'), (perm,(file.label(),file.type(),file.size(),file.md5()),cookie))
 
 class LiteralFile:
+    """
+    A file held in memory.  The contents are bytes.
+    """
     def __init__(self,label,type,contents):
         self.__contents = contents
         self.__type = type
@@ -54,7 +57,7 @@ class LiteralFile:
 
 class ResourceFile(LiteralFile):
     def __init__(self,name):
-        type = os.path.splitext(name).strip('.')
+        type = os.path.splitext(name)[1].strip('.')
         contents = resource.get_resource(name,level=2)
         LiteralFile.__init__(self,name,type,contents)
 
@@ -70,7 +73,7 @@ class PkgResourceFile(LiteralFile):
 class FileSystemFile:
     def __init__(self,name,label):
         self.__name = name
-        self.__hash = hashlib.md5(pi_resource.file_open(name,'r').read()).hexdigest()
+        self.__hash = hashlib.md5(pi_resource.file_open(name,'rb').read()).hexdigest()
         self.__size = pi_resource.os_path_getsize(name)
         self.__label = label
         print('file system file, name=',name,'hash=',self.__hash)
@@ -109,7 +112,7 @@ def get_data(ideal,cache=None):
     (perm,(label,type,size,md5),(server,cookie)) = t.args[1]
 
     print('files.get_data:',server,':',cookie)
-    data = ''
+    data = b''
     hash = hashlib.md5()
 
     while True:
@@ -123,7 +126,7 @@ def get_data(ideal,cache=None):
             remaining = transfer_size
 
         x = logic.render_term((cookie,fetched,remaining))
-        result = rpc.invoke_rpc(server,'download',x)
+        result = rpc.invoke_rpc(server,'download',x,raw=True)
         yield result
 
         if not result.status():
@@ -202,7 +205,7 @@ class FileCache:
         print('FileCache.__getfile:downloading',server,':',cookie,'->',cache_file)
 
         hash = hashlib.md5()
-        data = pi_resource.file_file(cache_file,"w")
+        data = pi_resource.file_file(cache_file,"wb")
         fetched = 0
 
         while True:
@@ -217,7 +220,7 @@ class FileCache:
 
             x = logic.render_term((cookie,fetched,remaining))
             print('x=',x)
-            result = rpc.invoke_rpc(server,'download',x)
+            result = rpc.invoke_rpc(server,'download',x,raw=True)
             yield result
 
             if not result.status():
@@ -255,7 +258,7 @@ def copy_file(ideal,filename):
     print('downloading',ideal,'to',filename)
 
     hash = hashlib.md5()
-    data = pi_resource.file_file(filename,"w")
+    data = pi_resource.file_file(filename,"wb")
     fetched = 0
 
     while True:
@@ -268,7 +271,7 @@ def copy_file(ideal,filename):
             remaining = transfer_size
 
         x = logic.render_term((cookie,fetched,remaining))
-        result = rpc.invoke_rpc(server,'download',x)
+        result = rpc.invoke_rpc(server,'download',x,raw=True)
         yield result
 
         if not result.status():

@@ -397,7 +397,7 @@ class HistoryItem:
         if self.status=='failed' or self.status=='err_msg':
             colour=colours.errorText
         for row in self.displayText:
-            self.drawingItems.append(drawutils.textItem(row,xpos+(self.xspacing/2),ypos-dc.GetTextExtent(row)[1],colour=colour))
+            self.drawingItems.append(drawutils.textItem(row,xpos+(self.xspacing//2),ypos-dc.GetTextExtent(row)[1],colour=colour))
             ypos=ypos+dc.GetTextExtent(row)[1]
 
         for di in self.drawingItems:

@@ -19,7 +19,7 @@
 #
 
 import piw
-import urllib
+import urllib.parse
 from . import terms
 from . import tpg
 
@@ -65,7 +65,7 @@ class Delegate(piw.python_delegate):
         return None
 
     def py_make_string(self, obj):
-        return urllib.unquote(obj)
+        return urllib.parse.unquote(obj)
 
     def py_make_variable(self, obj):
         return terms.make_variable(obj)

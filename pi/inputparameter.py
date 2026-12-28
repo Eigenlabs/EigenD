@@ -98,7 +98,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.unmap_midi(iparam,midi)
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __map(self,a,fr,fo):
         try:
@@ -108,7 +108,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.map_midi(iparam,info)
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_enable(self,a,prop,fr,fo):
         try:
@@ -118,7 +118,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.map_midi(iparam,info.clone_with_enabled(True))
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __unset_enable(self,a,prop,fr,fo):
         try:
@@ -129,7 +129,7 @@ class List(atom.Atom):
                 self.__delegate.map_midi(iparam,info.clone_with_enabled(False))
 
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_scale(self,a,prop,fr,fo,to):
         to_str = action.abstract_string(to)
@@ -144,7 +144,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.map_midi(iparam,info.clone_with_scale(to_val))
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_low(self,a,prop,fr,fo,to):
         to_str = action.abstract_string(to)
@@ -159,7 +159,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.map_midi(iparam,info.clone_with_lo(to_val))
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_base(self,a,prop,fr,fo,to):
         to_str = action.abstract_string(to)
@@ -174,7 +174,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.map_midi(iparam,info.clone_with_base(to_val))
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_high(self,a,prop,fr,fo,to):
         to_str = action.abstract_string(to)
@@ -189,7 +189,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.map_midi(iparam,info.clone_with_hi(to_val))
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_decimation(self,a,prop,fr,fo,to):
         to_str = action.abstract_string(to)
@@ -204,7 +204,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.map_midi(iparam,info.clone_with_decimation(to_val))
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_scope(self,a,prop,fr,fo,to):
         to_str = action.abstract_string(to).lower()
@@ -215,7 +215,7 @@ class List(atom.Atom):
         elif to_str == 'global':
             to_val = const.scope_global;
         else:
-            to_match = re.match('^channel\s(\d+)$',to_str,re.IGNORECASE)
+            to_match = re.match(r'^channel\s(\d+)$',to_str,re.IGNORECASE)
             if to_match:
                 to_val = int(to_match.group(1))
                 if to_val < 1 or to_val > 16:
@@ -236,7 +236,7 @@ class List(atom.Atom):
                 elif midi != -1:
                     self.__delegate.map_midi(iparam,info.clone_with_scope(to_val))
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_resolution(self,a,prop,fr,fo,to):
         to_str = action.abstract_string(to).lower()
@@ -251,7 +251,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.map_midi(iparam,info.clone_with_resolution(to_val))
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_secondary(self,a,prop,fr,fo,to):
         to_str = action.abstract_string(to)
@@ -266,7 +266,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.map_midi(iparam,info.clone_with_secondarycc(to_val))
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_origin_return(self,a,prop,fr,fo):
         try:
@@ -276,7 +276,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.map_midi(iparam,info.clone_with_origin_return(True))
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __unset_origin_return(self,a,prop,fr,fo):
         try:
@@ -287,7 +287,7 @@ class List(atom.Atom):
                 self.__delegate.map_midi(iparam,info.clone_with_origin_return(False))
 
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_curve(self,a,prop,fr,fo,to):
         to_str = action.abstract_string(to).lower()
@@ -310,7 +310,7 @@ class List(atom.Atom):
             elif midi != -1:
                 self.__delegate.map_midi(iparam,info.clone_with_curve(to_val))
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __map_from_for(self,fr,fo):
         from_str = action.abstract_string(fr)
@@ -321,7 +321,7 @@ class List(atom.Atom):
         midi_number = -1
 
         # determine the input parameter number
-        from_match = re.match('^parameter\s+(\d+)$',from_str,re.IGNORECASE)
+        from_match = re.match(r'^parameter\s+(\d+)$',from_str,re.IGNORECASE)
         if not from_match:
             for i in range(1,33):
                 param_name = self[i].get_property_string('name')
@@ -338,8 +338,8 @@ class List(atom.Atom):
             raise RuntimeError(errors.invalid_thing(from_str, 'map'))
 
         # determine the output parameter or midi mapping
-        oparam_match = re.match('^\d+$',for_str,re.IGNORECASE)
-        midi_match = re.match('^midi\s(\d+)$',for_str,re.IGNORECASE)
+        oparam_match = re.match(r'^\d+$',for_str,re.IGNORECASE)
+        midi_match = re.match(r'^midi\s(\d+)$',for_str,re.IGNORECASE)
         if oparam_match:
             oparam_number = int(oparam_match.group(0))
         elif midi_match:
@@ -382,31 +382,31 @@ class List(atom.Atom):
             to_val = float(to_str)
             self.__delegate.set_minimum_decimation(to_val)
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_notes(self,a,prop):
         try:
             self.__delegate.set_midi_notes(True)
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __unset_notes(self,a,prop):
         try:
             self.__delegate.set_midi_notes(False)
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_pitchbend(self,a,prop):
         try:
             self.__delegate.set_midi_pitchbend(True)
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __unset_pitchbend(self,a,prop):
         try:
             self.__delegate.set_midi_pitchbend(False)
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_pitch_range_upper(self,a,prop,to):
         try:
@@ -414,7 +414,7 @@ class List(atom.Atom):
             to_val = float(to_str)
             self.__delegate.set_pitchbend_up(to_val)
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_pitch_range_lower(self,a,prop,to):
         try:
@@ -422,16 +422,16 @@ class List(atom.Atom):
             to_val = float(to_str)
             self.__delegate.set_pitchbend_down(to_val)
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __set_hires_velocity(self,a,prop):
         try:
             self.__delegate.set_midi_hires_velocity(True)
         except RuntimeError as e:
-            return e.message
+            return e.args[0]
 
     def __unset_hires_velocity(self,a,prop):
         try:
             self.__delegate.set_midi_hires_velocity(False)
         except RuntimeError as e:
-            return e.message
+            return e.args[0]

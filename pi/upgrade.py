@@ -24,7 +24,7 @@ import picross
 def compare_version(a,b):
     a=list(map(int,a.split('.')))
     b=list(map(int,b.split('.')))
-    return cmp(a,b)
+    return (a>b)-(a<b)
 
 class Graph:
     def __init__(self):

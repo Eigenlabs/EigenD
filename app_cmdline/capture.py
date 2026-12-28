@@ -31,7 +31,7 @@ class Plumber:
     def __init__(self,name,address,abs,wav):
         self.__cdomain = piw.clockdomain_ctl()
         self.__backend = piw.capture_backend(name,1,abs,wav)
-        self.__correlator = piw.correlator(self.__cdomain,chr(1),piw.null_filter(),self.__backend.cookie(),0,0)
+        self.__correlator = piw.correlator(self.__cdomain,b'\x01',piw.null_filter(),self.__backend.cookie(),0,0)
         self.__filter = piw.signal_cnc_filter(0,0)
         self.__plumber = policy.Plumber(self.__correlator,1,1,-1,policy.Plumber.input_input,policy.AnisoStreamPolicy(),address,self.__filter,False,self.__connected)
 

@@ -223,10 +223,10 @@ class rectangle:
     
     def getMidPoints(self):
         midPoints=[]
-        midPoints.append(mathutils.point(self.x,self.y+(self.h/2)))
-        midPoints.append(mathutils.point(self.x+self.w,self.y+(self.h/2)))
-        midPoints.append(mathutils.point((self.x+self.w/2),self.y))
-        midPoints.append(mathutils.point((self.x+self.w/2),self.y+self.h))
+        midPoints.append(mathutils.point(self.x,self.y+(self.h//2)))
+        midPoints.append(mathutils.point(self.x+self.w,self.y+(self.h//2)))
+        midPoints.append(mathutils.point((self.x+self.w//2),self.y))
+        midPoints.append(mathutils.point((self.x+self.w//2),self.y+self.h))
         return midPoints
 
     def getConnectionPoints(self):
@@ -525,6 +525,8 @@ class line:
     def __eq__(self,other):
         
         return isinstance(other,line) and  self.v.getP1()==other.v.getP1() and self.v.getP2()==other.v.getP2()
+
+    __hash__ = object.__hash__
 
     def setDirectional(self,directional):
         self.directional=directional

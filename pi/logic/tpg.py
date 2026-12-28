@@ -53,15 +53,9 @@ __author__ = 'Christophe Delord'
 __email__ = 'christophe.delord@free.fr'
 __url__ = 'http://christophe.delord.free.fr/en/tpg/'
 
-import parser
+import ast
 import re
-import sre_parse
 import sys
-
-try:
-    enumerate
-except NameError:
-    enumerate = lambda seq: list(zip(list(range(sys.maxsize)), seq))
 
 _id = lambda x: x
 tab = " "*4
@@ -76,9 +70,8 @@ class Error(Exception):
         row  : row number from where the error has been raised
         msg  : message associated to the error
     """
-    def __init__(self, xxx_todo_changeme, msg):
-        (line, row) = xxx_todo_changeme
-        self.line, self.row = line, row
+    def __init__(self, position, msg):
+        self.line, self.row = position
         self.msg = msg
     def __str__(self):
         return "%s at line %s, row %s: %s"%(self.__class__.__name__, self.line, self.row, self.msg)
@@ -1131,8 +1124,8 @@ class VerboseParser(Parser):
         found = "(%d,%d) %s %s"%(token.line, token.row, token.name, token.text)
         return "[%3d][%2d]%s: %s %s %s"%(eatcnt, stackdepth, callernames, found, op, expected)
 
-blank_line_re = re.compile("^\s*$")
-indent_re = re.compile("^\s*")
+blank_line_re = re.compile(r"^\s*$")
+indent_re = re.compile(r"^\s*")
 
 class tpg:
     """ This class contains some TPG classes to make the parsers usable inside and outside the tpg module
@@ -1646,13 +1639,13 @@ class TPGParser(tpg.Parser):
 
     def re_check(self, expr, tok):
         try:
-            sre_parse.parse(eval('r'+expr))
+            re.compile(eval('r'+expr))
         except Exception as e:
             raise LexicalError((tok.line, tok.row), "Invalid regular expression: %s (%s)"%(expr, e))
 
     def code_check(self, code, tok):
         try:
-            parser.suite(code.code)
+            ast.parse(code.code)
         except Exception as e:
             erroneous_code = "\n".join([ "%2d: %s"%(i+1, l) for (i, l) in enumerate(code.code.splitlines()) ])
             raise LexicalError((tok.line, tok.row), "Invalid Python code (%s): \n%s"%(e, erroneous_code))

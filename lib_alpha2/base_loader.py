@@ -26,10 +26,10 @@ import optparse
 
 def decode_mcs(file):
     code = []
-    for l in open(file,'U').readlines():
+    for l in open(file).readlines():
         if len(l)==44:
             code.extend([ int(l[2*x+9:2*x+11],16) for x in range(0,16) ])
-    return ''.join(map(chr,code))
+    return bytes(code)
 
 
 def load_firmware(dev,fw):
@@ -45,7 +45,7 @@ def code_iterator(code):
     remain = len(code)
     paddr = 0
     while remain>0:
-        progress = (100*index)/len(code)
+        progress = (100*index)//len(code)
         for baddr,length in enumerate((64,64,64,64,8)):
             length = min(length,remain)
             block = code[index:index+length]
@@ -62,13 +62,13 @@ def message(msg):
 
 
 def _hex(bytes):
-    return ' '.join([hex(ord(x))[2:].zfill(2) for x in bytes])
+    return bytes.hex(' ')
 
 
 def load(device,code):
     for paddr,baddr,block,blen,prog in code_iterator(code):
         message('load progress: %d\r' % prog)
-        device.control_out(0x40,0xc9,paddr,baddr,block+'\0'*(64-blen))
+        device.control_out(0x40,0xc9,paddr,baddr,block+b'\0'*(64-blen))
     message('load done.          \n')
 
 
@@ -92,7 +92,7 @@ def verify(device,code):
 def fpga_reboot(device):
     message('rebooting FPGA\r')
     time.sleep(0.1)
-    device.control_out(0x40,0xcb,0,0,'')
+    device.control_out(0x40,0xcb,0,0,b'')
     message('\ndone.\n')
 
 

@@ -18,21 +18,21 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,domain,utils,paths,bundles,action,logic,node,upgrade,resource,files,policy,errors,const,collection,defer
+from pi import compat,agent,atom,domain,utils,paths,bundles,action,logic,node,upgrade,resource,files,policy,errors,const,collection,defer
 from . import audio_version as version, audio_native
 
 import piw
 import picross
-import urllib
+import urllib.parse
 import os
 
 MAX_CHANNEL = 64
 
 def escape(s):
-    return urllib.quote(s)
+    return compat.quote(s)
 
 def unescape(s):
-    return urllib.unquote(s)
+    return urllib.parse.unquote(s)
 
 class Port(atom.Atom):
     def __init__(self,agent):

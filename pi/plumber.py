@@ -2,6 +2,9 @@
 from pi import logic,defer,rpc,domain,paths
 from functools import reduce
 
+def sign(x):
+    return (x>0)-(x<0)
+
 class Endpoint:
     def __init__(self,db,id,channel=None):
         proxy = db.find_item(id)
@@ -76,7 +79,7 @@ class Endpoint:
         for w in both:
             so = owords[w]
             si = iwords[w]
-            ws = cmp(so,0)*cmp(si,0)*(abs(so)+abs(si))
+            ws = sign(so)*sign(si)*(abs(so)+abs(si))
             s += ws
 
         return s

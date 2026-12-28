@@ -19,7 +19,7 @@
 #
 
 from pi.logic.shortcuts import *
-from pi import paths, logic, defer, action, rpc
+from pi import compat, paths, logic, defer, action, rpc
 from . import interpreter,referent
 
 import piw
@@ -33,8 +33,7 @@ pri_inner = 6
 
 def popset(s):
     if s:
-        for i in s:
-            return i
+        return compat.ordered(s)[0]
     return None
 
 def get_number(s):
@@ -214,12 +213,12 @@ def finalise_state(db,istate,all):
     print('finalise_state',all,all_objects)
 
     if all:
-        yield defer.Coroutine.success(list(all_objects))
+        yield defer.Coroutine.success(compat.ordered(all_objects))
 
     if max_pri < 0:
         yield defer.Coroutine.success([])
     
-    yield defer.Coroutine.success(list(objects[max_pri]))
+    yield defer.Coroutine.success(compat.ordered(objects[max_pri]))
 
 
 def make_state(pri,obj):
@@ -255,7 +254,7 @@ class State_Initial:
 
     def partition(self,db,olist):
         p = {}
-        for o in olist:
+        for o in compat.ordered(olist):
             h = popset(db.get_propcache('host').get_valueset(o))
             if h:
                 p.setdefault(h,set()).add(o)

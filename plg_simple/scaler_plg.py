@@ -54,7 +54,7 @@ class Agent(agent.Agent):
         self.ctl = piw.scaler_controller(self.lights.cookie())
         self.ctl_input = bundles.VectorInput(self.ctl.cookie(),self.domain,signals=(1,))
 
-        self.output = bundles.Splitter(self.domain,*list(self[1].values()))
+        self.output = bundles.Splitter(self.domain,*self[1].values())
         self.filter = piw.scaler(self.ctl,self.output.cookie(),cubic())
         self.input = bundles.VectorInput(self.filter.cookie(), self.domain,signals=(2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18))
         self.input.correlator.clocksink().add_upstream(self.ctl_input.correlator.clocksink())

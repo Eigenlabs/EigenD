@@ -37,7 +37,7 @@ class VirtualKey(atom.Atom):
     def rpc_resolve(self,arg):
         (a,o) = logic.parse_clause(arg)
         print('resolving virtual',arg,(a,o))
-        if not a and o is None: return self.__key(*list(range(0,128)))
+        if not a and o is None: return self.__key(*range(0,128))
         if a==('chosen',) and o is None: return self.__key(*self.choices)
         if a or o is None: return self.__key()
         o=int(o)
@@ -91,7 +91,7 @@ class VirtualCC(atom.Atom):
         if a in self.cdict: return self.__key(self.cdict[a])
         a2 = a+' coarse'
         if a2 in self.cdict: return self.__key(self.cdict[a2])
-        if not a and o is None: return self.__key(*list(range(0,128)))
+        if not a and o is None: return self.__key(*range(0,128))
         if a or o is None: return self.__key()
         o=int(o)
         if o<0 or o>127: return self.__key()
@@ -133,7 +133,7 @@ class VirtualProgramChange(atom.Atom):
     def rpc_resolve(self,arg):
         (a,o) = logic.parse_clause(arg)
         print('resolving virtual',arg,(a,o))
-        if not a and o is None: return self.__key(*list(range(0,128)))
+        if not a and o is None: return self.__key(*range(0,128))
         if a==('chosen',) and o is None: return self.__key(*self.choices)
         if a or o is None: return self.__key()
         o=int(o)
@@ -152,7 +152,7 @@ class VirtualTrigger(atom.Atom):
     def rpc_resolve(self,arg):
         (a,o) = logic.parse_clause(arg)
         print('resolving virtual',arg,(a,o))
-        if not a and o is None: return self.__key(*list(range(0,128)))
+        if not a and o is None: return self.__key(*range(0,128))
         if a==('chosen',) and o is None: return self.__key(*self.choices)
         if a or o is None: return self.__key()
         o=int(o)

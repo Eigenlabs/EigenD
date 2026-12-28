@@ -20,7 +20,6 @@
 
 import os.path
 import piw
-import struct
 import traceback
 import picross
 import weakref
@@ -29,6 +28,7 @@ import sys
 
 class WeakFunctionCallback:
     def __init__(self,callback,default):
+        self.default = default
         self.callback = callback
 
     def __call__(self,*args,**kwds):
@@ -41,15 +41,14 @@ class WeakFunctionCallback:
 class WeakMethodCallback:
     def __init__(self,callback,default):
         self.default = default
-        self.__self__.__class__ = callback.__self__.__class__
-        self.__self__ = weakref.ref(callback.__self__)
-        self.__func__ = callback.__func__
+        self.instance = weakref.ref(callback.__self__)
+        self.function = callback.__func__
 
     def __call__(self,*args,**kwds):
         try:
-            o = self.__self__()
+            o = self.instance()
             if o is not None:
-                return types.MethodType(self.__func__,o,self.__self__.__class__)(*args,**kwds)
+                return self.function(o,*args,**kwds)
 
             return self.default
         except:
@@ -101,7 +100,7 @@ def safe(func, *args, **kwds):
     return func(*args, **kwds)
 
 def client_iter(client, p=None):
-    path = p or ''
+    path = p or b''
     if client.open():
         i=client.child_enum_child_str(path,len(path),0)
         while i>0:
@@ -210,8 +209,7 @@ def make_locked_callable(callable):
     return lambda *args: call_locked_callable(snapshot,callable,*args)
 
 def pack_str(*l):
-    ll=len(l)
-    return struct.pack('BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'[0:ll],*l)
+    return bytes(l)
 
 def makedict(items,ts):
     d = piw.dictnull(ts)

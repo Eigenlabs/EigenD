@@ -62,7 +62,7 @@ class Upot:
     def sendrecv(self,reg,data):
         d = (((data & 0x0f)<<4)|(reg &0x0f))
         r = self.dev.control_in(0x80|0x40,0xb3,d,0,1)
-        return ord(r[0])
+        return r[0]
 
     def eeprom_write_word(self,addr,index,data):
         self.eeprom_write(addr+2*index,data&0xff)

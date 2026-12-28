@@ -22,8 +22,7 @@ from pi import agent,bundles,atom,action,domain,paths,upgrade,const,policy,node,
 from plg_finger import fingerer_version as version
 
 import piw
-import finger_native
-import configparser
+from . import finger_native
 import os
 import shutil
 
@@ -231,12 +230,11 @@ class Fingering(atom.Atom):
 
 
     def __read_fingering(self,filename):
-        config = configparser.ConfigParser()
         fingerings_from_this_file = {}
         message = ''
 
         try:
-            config.read(resource.WC(filename))
+            config = resource.read_config(filename)
 
             for fingering_name in config.sections():
                 try:
@@ -315,7 +313,7 @@ class Agent(agent.Agent):
         self[1][4] = bundles.Output(4,False,names='key output', protocols='')
         self[1][5] = bundles.Output(5,False,names='modifier output', protocols='')
 
-        self.output = bundles.Splitter(self.domain,*list(self[1].values()))
+        self.output = bundles.Splitter(self.domain,*self[1].values())
         self.finger = finger_native.cfinger(self.domain,self.output.cookie())
         self.input = bundles.VectorInput(self.finger.cookie(),self.domain,signals=(1,2,3,4,5))
 

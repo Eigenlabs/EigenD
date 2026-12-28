@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import const, node, domain,errors, utils, policy, vocab, defer, logic, files, action, rpc, paths
+from pi import compat, const, node, domain,errors, utils, policy, vocab, defer, logic, files, action, rpc, paths
 from pi import domain as pidomain
 
 import piw
@@ -109,7 +109,7 @@ class Atom(node.Server):
         user_p = set(user_p.split())
         policy_p = set(policy_p.split())
         combined_p = user_p.union(policy_p)
-        effective_p = " ".join(combined_p)
+        effective_p = " ".join(compat.ordered(combined_p))
         self.set_property_string('protocols',effective_p,notify=False)
 
         self.set_internal(const.data_node,self.__policy.data_node())
@@ -316,7 +316,7 @@ class Atom(node.Server):
             value = dom.data2value(dom.value2data(value))
         except:
             if dom.numeric:
-                range='%s to %s' % (str(dom.min), str(dom.max))
+                range='%s to %s' % (compat.text(dom.min), compat.text(dom.max))
                 return (errors.out_of_range(range,'set'),)
             return (errors.invalid_value(value,'set'),)
         self.change_value(value)
@@ -335,7 +335,7 @@ class Atom(node.Server):
         s.status_action = utils.weaken(status_action)
 
         self.__verblist[label]=s
-        self.set_property_string('verbs',','.join([s.schema for s in self.__verblist.values()]))
+        self.set_property_string('verbs',','.join([s.schema for (l,s) in sorted(self.__verblist.items())]))
 
     def rpc_vfind(self,arg):
         args = action.unmarshal(arg)

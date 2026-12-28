@@ -47,14 +47,14 @@ class Domain:
         self.hints = hints
         self.control = None
 
-    def __cmp__(self,other):
+    def __eq__(self,other):
         if self is other:
-            return 0
+            return True
         if isinstance(other,str):
-            return cmp(self.canonical(),other)
+            return self.canonical() == other
         if isinstance(other,Domain):
-            return cmp(self.canonical(),other.canonical())
-        return -1
+            return self.canonical() == other.canonical()
+        return False
 
     def __hash__(self):
         return hash(self.canonical())

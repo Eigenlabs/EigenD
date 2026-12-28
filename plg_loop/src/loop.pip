@@ -74,4 +74,4 @@ class loopref[loop::loopref_t]
 }
 
 loopref read_aiff[loop::read_aiff](const char *,bool)
-samplearray2 canonicalise_samples[loop::canonicalise_samples](const stdstr &,float)
+samplearray2 canonicalise_samples[loop::canonicalise_samples](const stdbytes &,float)

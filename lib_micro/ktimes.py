@@ -20,7 +20,7 @@
 
 
 # offsets in ADC read lengths from start (500/(16*6) us each)
-roffsets = [ 6*(k%4) + (k/4) for k in range(0,16) ]
+roffsets = [ 6*(k%4) + (k//4) for k in range(0,16) ]
 roffsets.append(4) # key 17 is weird
 print(','.join(map(str,roffsets)))
 

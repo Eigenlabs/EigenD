@@ -21,7 +21,7 @@
 import os
 
 def guid():
-    return ''.join([ '%02x' % ord(c) for c in os.urandom(6)])
+    return os.urandom(6).hex()
 
 def address(tail):
     return '<%s>' % ('%s/%s' % (guid(),tail))[:26]

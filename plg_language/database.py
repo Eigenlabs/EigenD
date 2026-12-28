@@ -18,14 +18,13 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import atom,database,utils,logic,container,node,action,const,defer,rpc,paths,index
+from pi import compat,atom,database,utils,logic,container,node,action,const,defer,rpc,paths,index
 from . import noun,verb,macro,imperative
 import piw
 
 def popset(s):
     if s:
-        for i in s:
-            return i
+        return compat.ordered(s)[0]
     return None
 
 class DatabaseProxy(database.DatabaseProxy):

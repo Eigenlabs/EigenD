@@ -45,7 +45,7 @@ def makecheat(lex,width=5):
 
     cols = [[] for c in range(0,width)]
     sum = reduce(lambda x,y: x+y, [len(l) for l in list(lists.values())], 0)
-    collen = sum/len(cols)
+    collen = sum//len(cols)
     cfmt = [0 for c in cols]
 
     for c in range(0,len(cols)):

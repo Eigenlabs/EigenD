@@ -18,9 +18,16 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-import string
+from pi import compat
 
-__tx = string.maketrans('','')
+__upper = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+__lower = frozenset('abcdefghijklmnopqrstuvwxyz')
+__digit = frozenset('0123456789')
+
+__var_first = __upper | set('_')
+__var_rest = __upper | __lower | __digit | set('_')
+__name_first = __lower | set('$@!#')
+__name_rest = __upper | __lower | __digit | set('#_.')
 
 
 def make_subst(word):
@@ -40,10 +47,7 @@ def render_term(t):
     if is_list(t): return '[%s]' % render_termlist(t)
     if isinstance(t,Subst): return '~%s' % t.word
     if isinstance(t,str): return quotesimplename(t)
-    if isinstance(t,int): return str(t)
-    if isinstance(t,bool): return str(t)
-    if isinstance(t,int): return str(t)
-    if isinstance(t,float): return str(t)
+    if isinstance(t,(int,float)): return compat.text(t)
     if isinstance(t,Expansion): return t.pred
     return '<%s>' % repr(t)
 
@@ -212,26 +216,20 @@ def unify(src, src_env, dest, dest_env):
         return True
 
 def quotevarname(name):
-    h=name[0].translate(__tx,'ABCDEFGHIJKLMNOPQRSTUVWXYZ_')
-    t=name[1:].translate(__tx,'ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz0123456789')
-    if not h and not t: return name
+    if name[0] in __var_first and __var_rest.issuperset(name[1:]): return name
     return "%%'%s'" % name.replace('%','%25').replace("'","%27")
 
 def quotesimplename(name):
     if name.startswith('~'): return name
     if name is True: return 'True'
     if name is False: return 'False'
-    if isinstance(name,int): return str(name)
-    if isinstance(name,int): return str(name)
-    if isinstance(name,float): return str(name)
+    if isinstance(name,(int,float)): return compat.text(name)
     if not isinstance(name,str): return '<%s>' % str(name)
     if not name: return "''"
-    h=name[0].translate(__tx,'abcdefghijklmnopqrstuvwxyz$@!#')
-    t=name[1:].translate(__tx,'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#_.')
-    if not h and not t: return name
+    if name[0] in __name_first and __name_rest.issuperset(name[1:]): return name
     return "'%s'" % name.replace('%','%25').replace("'","%27")
 
-class Expansion(object):
+class Expansion(compat.Ordered):
     __slots__ = ('pred')
 
     def __init__(self, pred):
@@ -246,13 +244,13 @@ class Expansion(object):
     def __hash__(self):
         return hash(self.pred)
 
-    def __cmp__(self,other):
+    def compare_to(self,other):
         if self is other: return 0
         if not isinstance(other,Expansion): return 1
-        return cmp(self.pred,other.pred)
+        return compat.compare(self.pred,other.pred)
 
 
-class Variable(object):
+class Variable(compat.Ordered):
     __slots__ = ('pred')
 
     def __init__(self, pred):
@@ -267,12 +265,12 @@ class Variable(object):
     def __hash__(self):
         return hash(self.pred)
 
-    def __cmp__(self,other):
+    def compare_to(self,other):
         if self is other: return 0
         if not isinstance(other,Variable): return 1
-        return cmp(self.pred,other.pred)
+        return compat.compare(self.pred,other.pred)
 
-class Split(object):
+class Split(compat.Ordered):
     __slots__ = ('head','tail','hash')
 
     def __init__(self,head,tail):
@@ -289,12 +287,12 @@ class Split(object):
     def __hash__(self):
         return self.hash
 
-    def __cmp__(self,other):
+    def compare_to(self,other):
         if self is other: return 0
         if not isinstance(other,Split): return 1
-        x = cmp(self.head,other.head)
+        x = compat.compare(self.head,other.head)
         if x != 0: return x
-        return cmp(self.tail,other.tail)
+        return compat.compare(self.tail,other.tail)
 
 def term_hash(pred, *args):
     b = True
@@ -324,7 +322,7 @@ signatures = list()
 def tuplify(t):
     return tuple(map(tuplify, t)) if isinstance(t, list) else t
 
-class Term(object):
+class Term(compat.Ordered):
     __slots__ = ('pred','args','bound','hash')
 
     def __init__(self, pred, hash, bound, *argsraw):
@@ -423,16 +421,16 @@ class Term(object):
                 return False
         return True
 
-    def __cmp__(self,other):
+    def compare_to(self,other):
         if self is other: return 0
         if not isinstance(other,Term): return 1
         if self.arity < other.arity: return -1
         if self.arity > other.arity: return 1
-        c = cmp(self.pred,other.pred)
+        c = compat.compare(self.pred,other.pred)
         if c!=0: return c
         if not self.args: return 0
         for (s,o) in zip(self.args,other.args):
-            x = cmp(s,o)
+            x = compat.compare(s,o)
             if x != 0: return x
         return 0
 
@@ -453,7 +451,7 @@ class Term(object):
     def signature(self):
         return "%s/%u" % (self.pred,self.arity)
 
-class Rule:
+class Rule(compat.Ordered):
 
     __slots__ = ('head','goals','hash','count')
 
@@ -469,13 +467,13 @@ class Rule:
     def __hash__(self):
         return self.hash
 
-    def __cmp__(self,other):
+    def compare_to(self,other):
         if self is other: return 0
         if not isinstance(other,Rule): return -1
         if self.head != other.head: return -1
         if len(self.goals) != len(other.goals): return -1
         for (s,o) in zip(self.goals,other.goals):
-            x=cmp(s,o)
+            x=compat.compare(s,o)
             if x != 0:
                 return x
         return 0
@@ -487,7 +485,7 @@ class Rule:
     def __repr__(self):
         return self.__str__()
 
-class Subst:
+class Subst(compat.Ordered):
     def __init__(self,word):
         self.word=word
 
@@ -500,8 +498,8 @@ class Subst:
     def __hash__(self):
         return hash(self.word)
 
-    def __cmp__(self,other):
+    def compare_to(self,other):
         if self is other: return 0
         if not isinstance(other,Subst): return 1
-        return cmp(self.word,other.word)
+        return compat.compare(self.word,other.word)
 

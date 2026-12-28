@@ -21,7 +21,7 @@
 import random
 import piw
 import traceback
-from pi import logic, utils, vocab, defer, rpc
+from pi import compat, logic, utils, vocab, defer, rpc
 from pi.logic.shortcuts import *
 
 def abstract_wordlist(arg):
@@ -147,7 +147,7 @@ def mass_quantity(arg):
     return float(arg[0].args[0][0])
 
 def mass_unit(arg):
-    return ' '.join(str(a) for a in arg[0].args[0][1:])
+    return ' '.join(compat.text(a) for a in arg[0].args[0][1:])
 
 def mode_event(arg):
     return arg

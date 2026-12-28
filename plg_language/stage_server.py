@@ -32,7 +32,7 @@ import xml.dom.minidom
 from xml.sax.saxutils import quoteattr
 import threading
 import piw
-from pi import agent,atom,domain,errors,action,bundles,defer,utils,resource,logic,node,upgrade,const,paths,rpc
+from pi import compat,agent,atom,domain,errors,action,bundles,defer,utils,resource,logic,node,upgrade,const,paths,rpc
 from . import language_native
 import traceback
 from . import widget
@@ -51,8 +51,7 @@ def log_error(func):
 
 def popset(s):
     if s:
-        for i in s:
-            return i
+        return compat.ordered(s)[0]
     return None
 
 
@@ -151,7 +150,7 @@ class StageXMLRPCFuncs:
         atoms = [(atomID, self.__getNameOrdinalPair(self.__database.find_desc(atomID))) for atomID in atomIDs]
 
         # sort by name-ordinal pair to make sure numbers sorted in right order
-        atoms.sort(key=lambda x:x[1])
+        atoms.sort(key=lambda x:compat.sort_key(x[1]))
 
         # walk through atoms
         for atom in atoms:
@@ -336,7 +335,7 @@ class StageXMLRPCFuncs:
             # list of (agent ID, (name, ordinal))
             agents = [(agentID, self.__getNameOrdinalPair(self.__fullName(agentID))) for agentID in agentIDs]
             # sort by name-ordinal pair to make sure numbers sorted in right order
-            agents.sort(key=lambda x:x[1])
+            agents.sort(key=lambda x:compat.sort_key(x[1]))
             
             for agent in agents:
                 agentName = self.__getStringFromNameOrdinalPair(agent[1])

@@ -58,7 +58,7 @@ class WavSample:
 wav_reader = riff.Root('WAVE', riff.List(**{ 'fmt ': riff.Struct('<hHLLHH'), 'data': WavSample() }))
 
 def fgetsamples(filename):
-    f = resource.file_open(filename,'rb',0)
+    f = resource.file_open(filename,'rb')
     r = wav_reader.read(f)
     chans = r['fmt '][1]
     rate = r['fmt '][2]
@@ -66,9 +66,9 @@ def fgetsamples(filename):
     return convolver_native.canonicalise_samples(r['data'],rate,chans,bps)
 
 def rgetsamples(res):
-    from io import StringIO
+    from io import BytesIO
     r = files.PkgResourceFile(res)
-    r2 = wav_reader.read(StringIO(r.data(0,r.size())))
+    r2 = wav_reader.read(BytesIO(r.data(0,r.size())))
     chans = r2['fmt '][1]
     rate = r2['fmt '][2]
 
@@ -181,14 +181,14 @@ class ImpulseBrowser(atom.Atom):
         b = lambda path: os.path.splitext(os.path.basename(path))[0]
         # return filenames without extensions, 
         # and function applied to paths
-        return list(map(b,paths)), list(map(f,paths))
+        return [b(p) for p in paths], [f(p) for p in paths]
 
     # scan: scan for wav files and create a list of filenames
     def __scan(self):
         # look for files ended in .wav
         files,paths = self.__scan1('*.[wW][aA][vV]')
         # dict of filenames to their full paths
-        self.__f2p = dict(list(zip(files,paths)))
+        self.__f2p = dict(zip(files,paths))
         # list of filenames
         self.__files = list(self.__f2p.keys())
         # read .name files whose filenames are belcanto names (phrases) and contents are the 
@@ -196,8 +196,8 @@ class ImpulseBrowser(atom.Atom):
         names,cookies = self.__scan1('*.name', lambda p: resource.file_open(p).read().strip())
         # remove name from filenames
         names = [name.replace('_',' ') for name in names]
-        self.__n2c = dict(list(zip(names,cookies)))
-        self.__c2n = dict(list(zip(cookies,names)))
+        self.__n2c = dict(zip(names,cookies))
+        self.__c2n = dict(zip(cookies,names))
 
 
     # ---------------------------------------------------------------------------------------------

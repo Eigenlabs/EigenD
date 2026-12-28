@@ -28,7 +28,7 @@ from pi import const,proxy,paths,utils,node,logic,defer
 import sys
 
 def make_subc_path(*l):
-    return ''.join([chr(c) for c in l])
+    return bytes(l)
 
 class ContextConnector(node.Client):
     def __init__(self,handler):
@@ -131,7 +131,7 @@ class HistoryProxy(proxy.AtomProxy):
 
     def __init__(self,delegate):
         self.__tcrc = 0
-        self.__dpath = chr(const.meta_node)
+        self.__dpath = bytes([const.meta_node])
         self.__history = {}
         self.__length=0
         self.__min = 0
@@ -170,7 +170,7 @@ class HistoryProxy(proxy.AtomProxy):
         newhist = {}
 
         for c in utils.client_iter(self,self.__dpath):
-            d = self.child_data_str(self.__dpath+chr(c),2)
+            d = self.child_data_str(self.__dpath+bytes([c]),2)
             if not d.is_string(): continue
             h = d.as_string().split(':')
             if len(h) != 5: continue

@@ -32,7 +32,7 @@ def get_format(snap):
         return False
 
     r = a.get_root()
-    c = list(map(ord,r.list_children()))
+    c = r.list_children()
     u = r.get_child(6).get_data().as_long() if 6 in c else 0
     return u
 
@@ -43,7 +43,7 @@ def get_upgrade(snap):
         return False
 
     r = a.get_root()
-    c = list(map(ord,r.list_children()))
+    c = r.list_children()
     u = r.get_child(4).get_data().as_bool() if 4 in c else False
     return u
 
@@ -54,7 +54,7 @@ def get_description(snap):
         return ''
 
     r = a.get_root()
-    c = list(map(ord,r.list_children()))
+    c = r.list_children()
     u = r.get_child(5).get_data().as_string() if 5 in c else ''
     return u
 
@@ -65,7 +65,7 @@ def get_version(snap):
         return None
 
     r = a.get_root()
-    c = list(map(ord,r.list_children()))
+    c = r.list_children()
     v = r.get_child(3).get_data().as_string() if 3 in c else None
 
     return v

@@ -49,7 +49,7 @@ inst_types = {
 
 def find_LS_MS( dw ):
     LS = dw % 256
-    MS = dw / 256
+    MS = dw // 256
     
     return LS , MS 
 
@@ -62,16 +62,14 @@ class usb_interface():
         self.bulk_pipe = picross.bulk_out_pipe(self.end_point,512)
         self.interface.add_bulk_out(self.bulk_pipe)
         self.interface.start_pipes()
-        self.interface.control_out(0x40,0xb1,0,0,'')
+        self.interface.control_out(0x40,0xb1,0,0,b'')
         time.sleep( 4 )
 
     def reset( self ):
         print("Reseting USB")
 
     def bulk_transfer( self,packet ):
-        bytes = packet.get_buffer()        
-        strpacket =  "".join( map(chr,bytes))
-        self.bulk_pipe.bulk_write(strpacket )
+        self.bulk_pipe.bulk_write( bytes( packet.get_buffer() ) )
 
     def control(self,*args):
         return self.interface.control(*args)
@@ -313,9 +311,9 @@ def main():
 
     dev_usb = usb_interface(dev_name,4)
     inst_cfg = dev_usb.control_in(0x40|0x80,0xc6,0,0,64)
-    inst_type = ord(inst_cfg[0])
-    inst_ver = build_version(ord(inst_cfg[3]),ord(inst_cfg[2]))
-    inst_ver_hw = ord(inst_cfg[1])
+    inst_type = inst_cfg[0]
+    inst_ver = build_version(inst_cfg[3],inst_cfg[2])
+    inst_ver_hw = inst_cfg[1]
 
     inst = inst_types.get(inst_type)
 

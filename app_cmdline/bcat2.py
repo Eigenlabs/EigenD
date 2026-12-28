@@ -84,7 +84,7 @@ def main():
 
     def coroutine():
         (a,p) = paths.breakid_list(id)
-        p = ''.join(chr(c) for c in p)
+        p = bytes(p)
         r = defer.Deferred()
         c = Opener(a,p,flags,r if not opt.monitor else None,fast)
         yield r

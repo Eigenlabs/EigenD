@@ -28,14 +28,19 @@ class Chunk:
     def __init__(self,file,name):
         self.file = file
         self.name = name
-        self.id = self.file.read(4)
+        self.id = self.__decode(self.file.read(4))
         if len(self.id)<4:
             self.eof = True
             self.remain = 0
         else:
             self.remain = struct.unpack('<L',self.file.read(4))[0]
             if self.id in ('RIFF','LIST'):
-                self.id = self.read(4)
+                self.id = self.__decode(self.read(4))
+
+    @staticmethod
+    def __decode(s):
+        # ids and names are ascii, but never fail on a file which isn't
+        return s.decode('latin-1')
 
     def read(self,n):
         if self.remain<n:
@@ -55,11 +60,11 @@ class Chunk:
         return r
 
     def read_ntbs(self,len):
-        value = ''
+        value = b''
         for i in range(0,len):
             ch = self.read(1)
-            if ord(ch)==0:
-                return value
+            if ch==b'\0':
+                return self.__decode(value)
             value += ch
         raise RiffError()
 

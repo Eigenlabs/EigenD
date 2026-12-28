@@ -115,7 +115,7 @@ class Agent(agent.Agent):
         self[5][3] = bundles.Output(3,False, names='yaw output')
         self[5][4] = bundles.Output(4,False, names='pressure output')
 
-        self.output1 = bundles.Splitter(self.domain,*list(self[5].values()))
+        self.output1 = bundles.Splitter(self.domain,*self[5].values())
 
         self.cloner.set_output(2,self.output1.cookie())
 

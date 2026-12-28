@@ -37,7 +37,7 @@ def main():
 
         if opts.len>0:
             r = ez.control_in(0x40|0x80,opts.req,opts.val,opts.idx,opts.len)
-            print(' '.join(['%x'%ord(x) for x in r]))
+            print(' '.join(['%x'%x for x in r]))
 
         else:
             ez.control(0x40,opts.req,opts.val,opts.idx)

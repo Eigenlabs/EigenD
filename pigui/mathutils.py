@@ -90,6 +90,8 @@ class point:
     def __eq__(self,other):
         return self.x==other.x and self.y ==other.y
 
+    __hash__ = object.__hash__
+
     def getY(self):
         return self.y
 

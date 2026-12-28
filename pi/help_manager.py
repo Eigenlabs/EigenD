@@ -19,10 +19,10 @@
 #
 
 from pi import resource,utils,version
-from xml.etree import cElementTree
+from xml.etree import ElementTree
 import picross
 import os
-import urllib
+import urllib.request
 
 doc_base = 'http://www.eigenlabs.com/wiki/doc'
 
@@ -103,10 +103,10 @@ class HelpManager:
             ((major,minor,build),tag) = resource.split_version(version.version)
             doc_url = "%s/%d.%d" % (doc_base,major,minor)
             print('loading documentation from',doc_url)
-            doc_conn = urllib.urlopen(doc_url)
+            doc_conn = urllib.request.urlopen(doc_url)
             doc_text = doc_conn.read()
             doc_conn.close()
-            doc_out = resource.file_open(doc_file,'w')
+            doc_out = resource.file_open(doc_file,'wb')
             doc_out.write(doc_text)
             doc_out.close()
             print('loaded documentation')
@@ -135,7 +135,7 @@ class HelpManager:
 
     def load_file(self,path):
         print('loading',path)
-        node = cElementTree.parse(resource.WC(path))
+        node = ElementTree.parse(path)
 
         assert node.getroot().tag == 'documentation'
 
