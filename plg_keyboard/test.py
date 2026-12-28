@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import logic,resource,timeout,async
+from pi import logic,resource,timeout,defer
 
 def writelib(kbd,i,libfile):
     print 'writelib',i,libfile

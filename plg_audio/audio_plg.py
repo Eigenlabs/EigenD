@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,domain,utils,paths,bundles,action,logic,node,upgrade,resource,files,policy,errors,const,collection,async
+from pi import agent,atom,domain,utils,paths,bundles,action,logic,node,upgrade,resource,files,policy,errors,const,collection,defer
 from . import audio_version as version, audio_native
 
 import piw
@@ -198,16 +198,16 @@ class AudioChannelList(collection.Collection):
         self.channels_changed()
         self.agent.update()
     
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __create_inst(self,ordinal=None):
         e = self.create_channel(ordinal)
-        yield async.Coroutine.success(e)
+        yield defer.Coroutine.success(e)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __wreck_inst(self,key,inst,ordinal):
         inst.disconnect()
         self.channels_changed()
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
 class AudioInput(atom.Atom):
     def __init__(self,agent,index):
@@ -246,7 +246,7 @@ class AudioOutputList(AudioChannelList):
     def new_channel(self,index):
         return AudioOutput(self.agent,index)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def load_state(self,state,delegate,phase):
         yield AudioChannelList.load_state(self,state,delegate,phase)
         self.channels_changed()
@@ -315,7 +315,7 @@ class Agent(agent.Agent):
 
         if channel is None:       
             thing='input %s' %str(id)
-            return async.success(errors.invalid_thing(thing,'un create'))
+            return defer.success(errors.invalid_thing(thing,'un create'))
 
         self[1].del_channel(id)
 
@@ -331,7 +331,7 @@ class Agent(agent.Agent):
 
         if channel is None:       
             thing='output %s' %str(id)
-            return async.success(errors.invalid_thing(thing,'un create'))
+            return defer.success(errors.invalid_thing(thing,'un create'))
 
         self[2].del_channel(id)
 
@@ -342,7 +342,7 @@ class Agent(agent.Agent):
         if 2 in self: self[2].update()
         if 7 in self: self[7].update()
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def load_state(self,state,delegate,phase):
         self.__loading = True
         yield agent.Agent.load_state(self,state,delegate,phase)

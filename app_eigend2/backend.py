@@ -325,7 +325,7 @@ class Backend(eigend_native.c2p):
 
             self.collector = GarbageCollector(self.scaffold,self.garbage_context)
             self.collector.start()
-			
+                        
             if os.getenv('PI_NOCHECK') is None:
                 self.latest_release.start(cookie,info)
 

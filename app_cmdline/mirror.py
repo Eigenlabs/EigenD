@@ -19,7 +19,7 @@
 #
 
 from pisession import session
-from pi import async,paths,const,index,proxy
+from pi import defer,paths,const,index,proxy
 
 import optparse
 import sys

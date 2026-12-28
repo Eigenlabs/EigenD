@@ -21,7 +21,7 @@
 from app_browser2 import browse_db
 import piw
 import picross
-from pi import errors,node,logic,action,atom,async,paths,rpc
+from pi import errors,node,logic,action,atom,defer,paths,rpc
 
 from pisession import gui
 
@@ -87,7 +87,7 @@ class BrowseAgent(atom.Null):
         else:
             print 'numCollections=',self.model.numCollections,dirNum
             if (abs(dirNum)>=self.model.numCollections) or dirNum<0:
-                return async.success(errors.out_of_range('1 to %s' % str(self.model.numCollections),'show'))
+                return defer.success(errors.out_of_range('1 to %s' % str(self.model.numCollections),'show'))
             self.model.changeDir(abs(dirNum))
 
     def back(self,*args):
@@ -171,7 +171,7 @@ class BrowseModel:
     def setTargetId(self,id):
         self.agent.setTargetId(id)
 
-    @async.coroutine()
+    @defer.coroutine()
     def changed(self,id):
         print 'BrowseModel:changed'
         if id==self.getTargetId():
@@ -182,7 +182,7 @@ class BrowseModel:
                 yield self.__check_enumerate(self.getTargetId(),self.path)
                 self.flush_updates()
     
-    @async.coroutine()
+    @defer.coroutine()
     def ready(self,id):
         print 'BrowseModel:ready id=',id
         r = gui.defer_bg(self.new_proxy.enumerate,id,[])
@@ -237,19 +237,19 @@ class BrowseModel:
         print 'resolving',o
         return gui.defer_bg(self.__resolve1,self.getTargetId(),self.path,o,True)
     
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __resolve1(self,id,path,ordinal,asTerm=False):
         a=logic.render_term((tuple(path),ordinal-1))
         r=(yield rpc.invoke_rpc(id,'finfo',a))
 
         if not r.status():
             print 'rpc error, finfo'
-            yield async.Coroutine.failure(*r.args(),**r.kwds())
+            yield defer.Coroutine.failure(*r.args(),**r.kwds())
 
         flist = logic.parse_clause(r.args()[0])
 
         if not flist:
-            yield async.Coroutine.failure('no selection %d' % ordinal)
+            yield defer.Coroutine.failure('no selection %d' % ordinal)
 
         print 'flist=',flist
 
@@ -262,7 +262,7 @@ class BrowseModel:
 
         if not r.status():
             print 'rpc error, fideal'
-            yield async.Coroutine.failure(*r.args(),**r.kwds())
+            yield defer.Coroutine.failure(*r.args(),**r.kwds())
 
         try:
             ideal = logic.parse_clause(r.args()[0],paths.make_subst(id))
@@ -271,7 +271,7 @@ class BrowseModel:
             raise
 
         print 'converted',ordinal,'to ideal',ideal
-        yield async.Coroutine.success(self.__render(ideal,asTerm))
+        yield defer.Coroutine.success(self.__render(ideal,asTerm))
 
     def __render(self,ideal,asTerm):
         if asTerm:
@@ -285,7 +285,7 @@ class BrowseModel:
             self.add_update(upd_path)
             self.__get_directory_details(True)
         else:
-            return async.success(errors.nothing_to_do('cancel'))
+            return defer.success(errors.nothing_to_do('cancel'))
 
     def back(self):
         if self.path:
@@ -293,7 +293,7 @@ class BrowseModel:
             self.add_update(upd_path)
             self.__get_directory_details(True)
         else:
-            return async.success(errors.nothing_to_do('show'))
+            return defer.success(errors.nothing_to_do('show'))
 
     def changeDir(self,dirNum):
         if self.cinfo and dirNum<=len(self.cinfo):
@@ -309,23 +309,23 @@ class BrowseModel:
             self.add_update(upd_path)
             self.__get_directory_details(True)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def change_target(self,targetId):
         self.__pending = targetId
 
         while True:
             if self.__updating:
-                yield async.Coroutine.success()
+                yield defer.Coroutine.success()
 
             pending = self.__pending
             self.__pending = None
 
             if pending is None:
-                yield async.Coroutine.success()
+                yield defer.Coroutine.success()
 
             yield self.__change_target(pending)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __change_target(self,targetId):
         print 'browseModel.change_target',targetId
 
@@ -344,7 +344,7 @@ class BrowseModel:
                 self.add_update(upd_all)
                 self.flush_updates()
                 self.__updating = False
-                yield async.Coroutine.success()
+                yield defer.Coroutine.success()
 
             targetId = self.agent.getTargetId()
 
@@ -362,7 +362,7 @@ class BrowseModel:
         bp=browse_db.BrowseProxy(id,self.__getBrowserName(),self)
         return bp
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __get_name(self,targetId):    
         if self.proxy is None:
             print '__get_name: proxy is None - returning'
@@ -377,7 +377,7 @@ class BrowseModel:
         self.add_update(upd_title)
         print 'get_name',self.targetName
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __get_directory_details(self,flush):
         print 'getDirectoryDetails'
         self.fileOffset=0
@@ -393,7 +393,7 @@ class BrowseModel:
             self.flush_updates()
         print 'getDirectoryDetails done'
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __get_cinfo(self,id,path,start,ncolls):
         if self.proxy is None:
             return
@@ -407,7 +407,7 @@ class BrowseModel:
             self.cinfo=[]
             count=0
             self.add_update(upd_list)
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
 
         (colls,total) = r.args()
 
@@ -429,7 +429,7 @@ class BrowseModel:
         print 'get_cinfo ok'
         yield self.__get_finfo(self.getTargetId(),self.path)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __get_dinfo(self,id,path):
         if self.proxy is None:
             return
@@ -443,7 +443,7 @@ class BrowseModel:
             #picross.to_front()
             self.keyval=[]
             self.add_update(upd_info)
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
 
         (dlist,) = r.args()
 
@@ -466,7 +466,7 @@ class BrowseModel:
             self.add_update(upd_info)
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __get_finfo(self,id,path):
         if self.proxy is None:
             return
@@ -481,7 +481,7 @@ class BrowseModel:
             self.numFiles=len(self.finfo)
             self.finfo_for_new_category=False
             self.add_update(upd_list)
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
 
         (files,total) = r.args()
 
@@ -499,7 +499,7 @@ class BrowseModel:
         print 'browse get_finfo:ok'
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __enumerate(self,id,path):
         if self.proxy is None:
             return
@@ -510,7 +510,7 @@ class BrowseModel:
 
         if not r.status():
             print 'browse enumerate:notok',r.args()
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
 
         (numFiles,numColl) = r.args()
 
@@ -526,7 +526,7 @@ class BrowseModel:
 
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __get_current(self,id):
         if self.proxy is None:
             return
@@ -537,7 +537,7 @@ class BrowseModel:
 
         if not r.status():
             print 'browse current:notok',r.args()
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
 
         (current,) = r.args()
 
@@ -556,7 +556,7 @@ class BrowseModel:
             self.add_update(upd_list)
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __check_enumerate(self,id,path):
         if self.proxy is None:
             return
@@ -567,7 +567,7 @@ class BrowseModel:
 
         if not r.status():
             print 'browse check_enumerate:notok',arg
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
 
         (numFiles,numColl) = r.args()
 
@@ -580,7 +580,7 @@ class BrowseModel:
             self.path=[]
             yield self.__get_directory_details(False)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __get_icon(self):
         if self.proxy is None:
             return
@@ -601,7 +601,7 @@ class BrowseModel:
             args=logic.render_term((tuple(self.path),uid))
             self.__do_activate(self.getTargetId(),args)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __do_activate(self,id,args):
         print '__do_activate',id,args
         r=rpc.invoke_rpc(id,'activated',args)

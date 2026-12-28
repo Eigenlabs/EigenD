@@ -159,7 +159,7 @@ class Fingering(atom.Atom):
         return 'fingerings'
 
     def rpc_fideal(self,arg):
-        return async.failure('invalid cookie')
+        return defer.failure('invalid cookie')
 
     def rpc_activated(self,arg):
         (path,selected)=logic.parse_clause(arg)

@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import atom,database,utils,logic,container,node,action,const,async,rpc,paths,index
+from pi import atom,database,utils,logic,container,node,action,const,defer,rpc,paths,index
 from . import noun,verb,macro,imperative
 import piw
 
@@ -101,7 +101,7 @@ class Database(database.Database):
 
         return rules,props,verbs,vocab
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def sync(self, *args):
         for dbid in args:
             (s,id,p) = paths.splitid(dbid)
@@ -112,7 +112,7 @@ class Database(database.Database):
         for i in self.__index.values():
             yield i.sync()
 
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
     def object_added(self,proxy):
         database.Database.object_added(self,proxy)

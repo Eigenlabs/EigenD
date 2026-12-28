@@ -19,7 +19,7 @@
 #
 
 from pisession import session
-from pi import rpc,async
+from pi import rpc,defer
 
 import optparse
 import sys
@@ -49,11 +49,11 @@ def main():
 
         inv = rpc.invoke_rpc(id,name,arg,opts.timeout)
         yield inv
-        yield async.Coroutine.completion(inv.status(),inv.args()[0])
+        yield defer.Coroutine.completion(inv.status(),inv.args()[0])
 
     def handler(ei):
         traceback.print_exception(file=sys.stderr,*ei)
-        return async.Coroutine.failure('internal error')
+        return defer.Coroutine.failure('internal error')
 
     def failed(msg):
         if opts.verbose:
@@ -67,7 +67,7 @@ def main():
         picross.exit(0)
 
     def startup(dummy):
-        result = async.Coroutine(coroutine(),handler)
+        result = defer.Coroutine(coroutine(),handler)
         result.setErrback(failed).setCallback(succeeded)
         return result
 

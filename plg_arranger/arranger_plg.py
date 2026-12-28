@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,bundles,domain,errors,policy,utils,action,const,node,upgrade,logic,async,collection,talker
+from pi import agent,atom,bundles,domain,errors,policy,utils,action,const,node,upgrade,logic,defer,collection,talker
 from pi.logic.shortcuts import T
 from . import arranger_version as version,arranger_native
 import piw
@@ -72,27 +72,27 @@ class RowTarget(collection.Collection):
     def rpc_instancename(self,a):
         return 'action'
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def instance_create(self,name):
         e = RowTargetEvent(self,self.__fastdata,name)
         self[name] = e
         e.attached()
-        yield async.Coroutine.success(e)
+        yield defer.Coroutine.success(e)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def instance_wreck(self,k,e,name):
         print 'killing event',k
         del self[k]
         r = e.clear_phrase()
         yield r
         print 'killed event',k
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def create_event(self,text,called=None):
         if called:
             if called in self:
-                yield async.Coroutine.failure('phrase exists')
+                yield defer.Coroutine.failure('phrase exists')
             index = called
         else:
             index = self.find_hole()
@@ -105,7 +105,7 @@ class RowTarget(collection.Collection):
         r = e.set_phrase(text)
         yield r
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def cancel_event(self,called=None):
         for c,e in self.items():
             if not called or called==c:
@@ -237,7 +237,7 @@ class Parameters(atom.Atom):
         v = int(action.abstract_string(arg))
         if v<1 or v>10000:
             print 'loopstart out of range' 
-            return async.success(errors.out_of_range('1 to 10000','set'))
+            return defer.success(errors.out_of_range('1 to 10000','set'))
         return piw.trigger(self.__agent.model.set_loopstart(),piw.makelong_nb(v-1,0)),None
 
     def __start_set(self,d):
@@ -252,7 +252,7 @@ class Parameters(atom.Atom):
         v = int(action.abstract_string(arg))
         if v<1 or v>10000:
             print 'loopend out of range'
-            return async.success(errors.out_of_range('1 to 10000','set'))
+            return defer.success(errors.out_of_range('1 to 10000','set'))
         return piw.trigger(self.__agent.model.set_loopend(),piw.makelong_nb(v-1,0)),None
 
     def __end_set(self,d):
@@ -267,7 +267,7 @@ class Parameters(atom.Atom):
         v = float(action.abstract_string(arg))
         if v<1 or v>100:
             print 'step out of range'
-            return async.success(errors.out_of_range('1 to 100','set'))
+            return defer.success(errors.out_of_range('1 to 100','set'))
         return piw.trigger(self.__agent.model.set_stepnumerator(),piw.makefloat_nb(v,0)),None
 
     def __step_set(self,d):
@@ -282,7 +282,7 @@ class Parameters(atom.Atom):
         v = float(action.abstract_string(arg))
         if v<1 or v>100:
             print 'fraction out of range'
-            return async.success(errors.out_of_range('1 to 100', 'set'))
+            return defer.success(errors.out_of_range('1 to 100', 'set'))
         return piw.trigger(self.__agent.model.set_stepdenominator(),piw.makefloat_nb(v,0)),None
 
     def __fraction_set(self,d):
@@ -292,7 +292,7 @@ class Parameters(atom.Atom):
         v = int(action.abstract_string(arg))
         if v<1 or v>10000:
             print 'position out of range'
-            return async.success(errors.out_of_range('1 to 10000', 'set'))
+            return defer.success(errors.out_of_range('1 to 10000', 'set'))
         return piw.trigger(self.__agent.model.set_position(),piw.makelong_nb(v-1,0)),None
 
     def __doubletap_change(self,v):
@@ -377,19 +377,19 @@ class Agent(agent.Agent):
     def __wrecktarget(self,r,v):
         v.clear()
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __createtarget_inst(self,r):
         e = RowTarget(self,r)
         self[5][r] = e
-        yield async.Coroutine.success(e)
+        yield defer.Coroutine.success(e)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __wrecktarget_inst(self,k,e,name):
         r = e.clear()
         yield r
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __do_verb(self,subject,phrase,row,c):
         phrase = action.abstract_string(phrase)
         row = int(action.abstract_string(row))
@@ -405,33 +405,33 @@ class Agent(agent.Agent):
             self[5][row] = target
 
         if c and c in self[5][row]:
-            yield async.Coroutine.success(action.error_return('name in use','','do'))
+            yield defer.Coroutine.success(action.error_return('name in use','','do'))
 
         e = target.create_event(phrase,c)
         yield e
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __cancel_verb(self,subj,row,c):
         row = int(action.abstract_string(row))
         c = int(action.abstract_string(c)) if c else None
 
         if row not in self[5]:
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
 
         if c:
             if c not in self[5][row]:
-                yield async.Coroutine.success()
+                yield defer.Coroutine.success()
 
             r = self[5][row].cancel_event(c)
             yield r
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
         else:
             v = self[5][row]
             id = v.id()
             v.clear()
             del self[5][row]
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
 
     def __clear_verb(self,subj=None):
         self.view.clear_events()

@@ -19,7 +19,7 @@
 #
 
 from pi.logic.shortcuts import *
-from pi import action,logic,async,domain,utils,resource,rpc,timeout
+from pi import action,logic,defer,domain,utils,resource,rpc,timeout
 from . import interpreter,noun,imperative,referent
 import traceback
 
@@ -55,12 +55,12 @@ class Builtins:
         t = interp.pop(referent.Referent)
 
         if t is None:
-            return async.failure('not object')
+            return defer.failure('not object')
 
         obj = t.concrete_ids()
 
         if not obj:
-            return async.failure('no objects')
+            return defer.failure('no objects')
 
         print obj
 
@@ -68,17 +68,17 @@ class Builtins:
             d= self.database.find_full_desc(o)
             print o,d
 
-        return async.success()
+        return defer.success()
 
     def primitive_context(self,interp,word):
         if interp.get_context().stack_empty():
             print '== context empty =='
-            return async.success()
+            return defer.success()
 
         print "== context =="
         for t in enumerate(interp.get_context().iter_stack()):
             print "%i: %s" % t
-        return async.success()
+        return defer.success()
 
     def verb2_1_synchronise(self,subject):
         """
@@ -106,7 +106,7 @@ class Builtins:
 
         proxy = self.database.find_item(thing)
         if not proxy:
-            return async.failure('internal error: no proxy')
+            return defer.failure('internal error: no proxy')
 
         def co():
             yield interpreter.RpcAdapter(proxy.invoke_rpc('set_names',' '.join(words)))
@@ -115,7 +115,7 @@ class Builtins:
             else:
                 yield interpreter.RpcAdapter(proxy.invoke_rpc('clear_ordinal',''))
 
-        return async.Coroutine(co(),interpreter.rpcerrorhandler)
+        return defer.Coroutine(co(),interpreter.rpcerrorhandler)
 
     def verb2_5_number(self,subject,thing,value):
         """
@@ -128,18 +128,18 @@ class Builtins:
         try:
             value=int(value)
         except:
-            return async.failure('internal error: non numeric ordinal')
+            return defer.failure('internal error: non numeric ordinal')
 
         print 'set ordinal of ',thing,' to ',value
 
         proxy = self.database.find_item(thing)
         if not proxy:
-            return async.failure('internal error: no proxy')
+            return defer.failure('internal error: no proxy')
 
         def co():
             yield interpreter.RpcAdapter(proxy.invoke_rpc('set_ordinal',str(value)))
 
-        return async.Coroutine(co(),interpreter.rpcerrorhandler)
+        return defer.Coroutine(co(),interpreter.rpcerrorhandler)
 
     def verb2_6_renumber(self,subj,things,names):
         """
@@ -167,7 +167,7 @@ class Builtins:
                 yield interpreter.RpcAdapter(rpc.invoke_rpc(thing,'set_names',' '.join(names)))
                 yield interpreter.RpcAdapter(rpc.invoke_rpc(thing,'set_ordinal',str(x)))
 
-        return async.Coroutine(co(x),interpreter.rpcerrorhandler)
+        return defer.Coroutine(co(x),interpreter.rpcerrorhandler)
 
     def verb2_10_associate(self,subject,part,whole):
         """
@@ -179,12 +179,12 @@ class Builtins:
 
         proxy = self.database.find_item(whole)
         if not proxy:
-            return async.failure('internal error: no proxy')
+            return defer.failure('internal error: no proxy')
 
         def co():
             yield interpreter.RpcAdapter(proxy.invoke_rpc('add_relation',rel))
 
-        return async.Coroutine(co(),interpreter.rpcerrorhandler)
+        return defer.Coroutine(co(),interpreter.rpcerrorhandler)
 
     def verb2_11_unassociate(self,subject,part,whole):
         """
@@ -196,12 +196,12 @@ class Builtins:
 
         proxy = self.database.find_item(whole)
         if not proxy:
-            return async.failure('internal error: no proxy')
+            return defer.failure('internal error: no proxy')
 
         def co():
             yield interpreter.RpcAdapter(proxy.invoke_rpc('remove_relation',rel))
 
-        return async.Coroutine(co(),interpreter.rpcerrorhandler)
+        return defer.Coroutine(co(),interpreter.rpcerrorhandler)
 
     def verb2_14_find(self,subject,objects):
         """
@@ -245,7 +245,7 @@ class Builtins:
         for w in words:
             self.agent.inject(w)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def verb2_31_do(self,subject,arg):
         """
         do([],None,role(None,[abstract]))
@@ -279,13 +279,13 @@ class Builtins:
             return interp.wait()
 
         if len(t.words())!=1:
-            return async.failure('not number')
+            return defer.failure('not number')
 
         n = None
         try:
             n = int(t.words()[0])
         except:
-            return async.failure('not number')
+            return defer.failure('not number')
 
         print 'waiting',n
-        return timeout.Timeout(async.Deferred(),int(n*1000),True)
+        return timeout.Timeout(defer.Deferred(),int(n*1000),True)

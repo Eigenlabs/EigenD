@@ -22,7 +22,7 @@ import os
 import picross
 import piw
 
-from pi import atom,bundles,domain,agent,logic,utils,node,action,async,upgrade
+from pi import atom,bundles,domain,agent,logic,utils,node,action,defer,upgrade
 from . import midi_input_version as version,midi_native
 
 class VirtualKey(atom.Atom):
@@ -115,11 +115,11 @@ class VirtualCC(atom.Atom):
             cookie=int(cookie)
         except:
             utils.log_exception()
-            return async.failure('invalid cookie')
+            return defer.failure('invalid cookie')
         for name,val in self.clist:
             if cookie==val:
                 return 'cmp([dsc(~(parent)"#2",%d)])' % val
-        return async.failure('invalid cookie')
+        return defer.failure('invalid cookie')
 
 class VirtualProgramChange(atom.Atom):
     def __init__(self):
@@ -284,7 +284,7 @@ class MidiPort(atom.Atom):
         for id,n in self.__midi.sources:
             if id==cookie:
                 return 'ideal([~server,midiport],%s)' % logic.render_term(cookie)
-        return async.failure('invalid cookie')
+        return defer.failure('invalid cookie')
 
     def rpc_current(self,arg):
         current = self.__midi.get_port()

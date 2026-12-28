@@ -28,7 +28,7 @@ import sys
 import math
 import piw
 import picross
-from pi import agent,atom,bundles,domain,async,action,upgrade,policy,node,container,utils,logic,const,errors,collection
+from pi import agent,atom,bundles,domain,defer,action,upgrade,policy,node,container,utils,logic,const,errors,collection
 from pi.logic.shortcuts import T
 from . import console_mixer_version as version,synth_native
 
@@ -132,7 +132,7 @@ class FxSendControlsList(atom.Atom):
     def load_state(self,state,delegate,phase):
         if phase == 1:
             delegate.set_deferred(self,state)
-            return async.success()
+            return defer.success()
 
         return atom.Atom.load_state(self,state,delegate,phase-1)
 
@@ -303,19 +303,19 @@ class FxChannelList(collection.Collection):
         del self[index]
         v.disconnect()
     
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __create_inst(self,ordinal=None):
         o = self.find_hole()
         e = FxChannel(self.__agent,o)
         self[o] = e
         e.plumb_fx_send_ctrls()
         e.set_ordinal(int(ordinal))
-        yield async.Coroutine.success(e)
+        yield defer.Coroutine.success(e)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __wreck_inst(self,key,inst,ordinal):
         inst.disconnect()
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
 # -------------------------------------------------------------------------------------------------------------------------------------------
 # Input channel agent
@@ -634,7 +634,7 @@ class Agent(agent.Agent):
             
 
         if False:
-            return async.failure('Console Mixer: effect channel %s already exists' % key)
+            return defer.failure('Console Mixer: effect channel %s already exists' % key)
 
         new_fx_chan = self.fxchannels.create_named_fxchannel(name,ordinal)
         return action.concrete_return(new_fx_chan.id())
@@ -647,7 +647,7 @@ class Agent(agent.Agent):
                 self.fxchannels.del_fxchannel(k)
                 return
         
-        return async.failure('Console Mixer: effect channel doesnt exist')
+        return defer.failure('Console Mixer: effect channel doesnt exist')
 
 
 class Upgrader(upgrade.Upgrader):

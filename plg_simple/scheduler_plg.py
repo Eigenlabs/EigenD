@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,action,domain,bundles,utils,logic,node,async,schedproxy,const,upgrade,policy,talker,collection,paths,const
+from pi import agent,atom,action,domain,bundles,utils,logic,node,defer,schedproxy,const,upgrade,policy,talker,collection,paths,const
 from . import scheduler_version as version
 import piw
 from pi.logic.shortcuts import *
@@ -305,9 +305,9 @@ class Agent(agent.Agent):
     def rpc_create_trigger(self,schema):
         print 'event schema is:',schema
         e = self.__create_event(schema)
-        return async.success(e.trigger_id())
+        return defer.success(e.trigger_id())
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __do_verb(self,subject,text,at,until,every,called):
         text = action.abstract_string(text)
         schema = schedproxy.make_schema(at,until,every)
@@ -315,26 +315,26 @@ class Agent(agent.Agent):
         print 'mode schema is:',schema
 
         if called and called in self[3]:
-            yield async.Coroutine.success(action.error_return('name in use','','do'))
+            yield defer.Coroutine.success(action.error_return('name in use','','do'))
 
         e = self.__create_event(schema,called)
         r = e.set_phrase(text)
         yield r 
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __verb_cancel(self,subject,called):
         called = int(action.abstract_string(called))
 
         if called not in self[3]:
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
 
         r = self[3][called].cancel()
         del self[3][called]
         self[5].update()
 
         yield r
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
     def __wreck(self,i,e):
         e.cancel()
@@ -345,17 +345,17 @@ class Agent(agent.Agent):
         self[5].update()
         return e
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __create_inst(self,k):
         e = Event(self,k)
         self[3][k] = e
-        yield async.Coroutine.success(e)
+        yield defer.Coroutine.success(e)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __wreck_inst(self,k,e,name):
         r = e.cancel()
         yield r
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
     def rpc_resolve_ideal(self,arg):
         (typ,name) = action.unmarshal(arg)

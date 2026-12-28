@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,logic,node,utils,bundles,audio,domain,const,upgrade,errors,action,async,resource,inputparameter,paths
+from pi import agent,atom,logic,node,utils,bundles,audio,domain,const,upgrade,errors,action,defer,resource,inputparameter,paths
 from pibelcanto import lexicon
 from pi.logic.shortcuts import T
 from . import audio_unit_version as version, host_native
@@ -239,7 +239,7 @@ class PluginState(node.server):
         self[6] = PluginStateBlob()
         self.__state_loaded = False
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def load_state(self,state,delegate,phase):
         yield node.server.load_state(self,state,delegate,phase)
         self.__state_loaded = True
@@ -511,7 +511,7 @@ class Agent(agent.Agent):
         id = action.abstract_string(id)
         if self.set_plugin(id):
             return action.nosync_return()
-        return async.success(errors.doesnt_exist('plugin "%s"'%id,'open'))
+        return defer.success(errors.doesnt_exist('plugin "%s"'%id,'open'))
 
     def __close(self,*arg):
         self.host.close()

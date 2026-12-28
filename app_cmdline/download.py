@@ -19,7 +19,7 @@
 #
 
 from pisession import session
-from pi import files,async
+from pi import files,defer
 
 import optparse
 import sys

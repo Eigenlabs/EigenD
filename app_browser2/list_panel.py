@@ -25,7 +25,7 @@ from app_browser2 import displayutils
 class ListPanel(wx.Window):
     def __init__(self,parent,size,agent,style=wx.BORDER_NONE | wx.VSCROLL):
         wx.Window.__init__(self,parent,-1,size=size,style=style)  
-	self.SetBackgroundStyle(wx.BG_STYLE_CUSTOM)
+        self.SetBackgroundStyle(wx.BG_STYLE_CUSTOM)
         self.SetBackgroundColour(colours.borderGradient1)
         self.model=agent[8].model
         self.model.addListListener(self)
@@ -38,7 +38,7 @@ class ListPanel(wx.Window):
         self.Bind(wx.EVT_IDLE,self.onIdle)
         self.offset=0
 
-	# XXX
+        # XXX
         #self.font=wx.Font(13,wx.FONTFAMILY_MODERN,wx.FONTSTYLE_NORMAL,weight=wx.FONTWEIGHT_LIGHT)
 
         self.font=wx.SystemSettings_GetFont(wx.SYS_DEFAULT_GUI_FONT)
@@ -163,7 +163,7 @@ class ListPanel(wx.Window):
     def update(self):
         print 'ListPanel:update'
 
-	dc=self.__getClientDC()
+        dc=self.__getClientDC()
         self.doPaint(dc)
         self.__borderDrawing(dc)
     
@@ -178,11 +178,11 @@ class ListPanel(wx.Window):
 #        self.__agent.reset1(1,v)
  
     def onPaint(self,evt):
-	bdc=self.__getClientDC()
+        bdc=self.__getClientDC()
         bdc.Clear()
-	brush=bdc.GetBrush()
-	brush.SetColour(colours.borderGradient1)
-	bdc.SetBackground(brush)
+        brush=bdc.GetBrush()
+        brush.SetColour(colours.borderGradient1)
+        bdc.SetBackground(brush)
 
         bdc.SetFont(self.font)
         self.doPaint(bdc)
@@ -191,14 +191,14 @@ class ListPanel(wx.Window):
     def doPaint(self,dc):
         if self.refresh:
             self.__history=[]
-	self.__backgroundDrawing(dc)
+        self.__backgroundDrawing(dc)
         self.doDrawing(dc)
         self.__borderDrawing(dc)
 
     def __backgroundDrawing(self,dc):
-	size=self.GetClientSize()
-	drawutils.setPenColour(dc,colours.borderGradient1)
-	drawutils.setBrushColour(dc,colours.borderGradient1)
+        size=self.GetClientSize()
+        drawutils.setPenColour(dc,colours.borderGradient1)
+        drawutils.setBrushColour(dc,colours.borderGradient1)
         dc.DrawRectangle(0,0,size[0],size[1])
 
 
@@ -435,22 +435,22 @@ class ListPanel(wx.Window):
 #        print 'scrollDrawFiles'
         self.__drawRequired=False
         if self.fl:
-	    dc=self.__getClientDC()
-	    self.__backgroundDrawing(dc)
+            dc=self.__getClientDC()
+            self.__backgroundDrawing(dc)
             self.__doScrollDrawFiles(dc)
             self.__borderDrawing(dc)
 
     def __getClientDC(self):
-	if self.IsDoubleBuffered():
+        if self.IsDoubleBuffered():
            dc=wx.ClientDC(self)
-	else:
-	   dc=wx.BufferedDC(wx.ClientDC(self))
+        else:
+           dc=wx.BufferedDC(wx.ClientDC(self))
         dc.Clear()
         brush=dc.GetBrush()
         brush.SetColour(colours.borderGradient1)
         dc.SetBackground(brush)
         dc.SetFont(self.font)
-	return dc
+        return dc
 
     def __doScrollDrawFiles(self,dc):
         if self.fl:

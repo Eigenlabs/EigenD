@@ -22,7 +22,7 @@ import workbench_native
 import piw
 import zlib
 import sys
-from pi import database,agent,logic,node, async,rpc,index,plumber,resource,paths, help_manager,utils
+from pi import database,agent,logic,node, defer,rpc,index,plumber,resource,paths, help_manager,utils
 from pisession import session
 #from pibelcanto import lexicon
 from app_juceworkbench import upgrade
@@ -255,7 +255,7 @@ class Agent(agent.Agent):
 #        print state
         self.__state.set_state(self.__current_state)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def load_state(self,state,delegate,phase):
         yield node.server.load_state(self,state,delegate,phase)
         self.__current_state = self.__state.get_state()
@@ -385,19 +385,19 @@ class Backend(workbench_native.c2p):
     def get_fulldesc(self,id):
         return self.__database.find_full_display_desc(id)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def get_sourcekeys(self, pid, id):
         name=self.get_desc(id);
         if name=="musical map" or name=="physical map":
             r=rpc.invoke_rpc(pid,'fetch_sourcekeys',name); 
             yield r
             if not r.status():
-                yield async.Coroutine.failure('fetch_sourcekeys failed') 
+                yield defer.Coroutine.failure('fetch_sourcekeys failed') 
             result=r.args()[0]
             if result!='None':
                 print "fetch_sourcekeys: result=",result
                 self.__frontend.sourcekeys_updated(id,result)
-            yield async.Coroutine.success();
+            yield defer.Coroutine.success();
 
     def get_inputs(self,sid,mid):
         #print "get_inputs", sid,mid,self.__database.get_inputs(sid,mid)
@@ -541,7 +541,7 @@ class Backend(workbench_native.c2p):
                 
             return path
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def activate(self,id,spath,uid):
         print 'activate',id,spath,uid
         path=self.make_path(spath)   
@@ -549,12 +549,12 @@ class Backend(workbench_native.c2p):
         r=rpc.invoke_rpc(self.__database.to_usable_id(id),'activated',args)
         yield r
         if not r.status():
-            yield async.Coroutine.failure('rpc error')
+            yield defer.Coroutine.failure('rpc error')
         print 'activate success'
         self.__frontend.activated(id)
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def enumerate(self,id,spath):
         path=self.make_path(spath)
         a=logic.render_term(tuple(path))
@@ -562,14 +562,14 @@ class Backend(workbench_native.c2p):
         yield r
 
         if not r.status():
-            yield async.Coroutine.failure('rpc error')
+            yield defer.Coroutine.failure('rpc error')
 
         nf,nc=logic.parse_clause(r.args()[0])
         print 'enumerate:path=', path,' nf=',nf, 'nc=',nc
         self.__frontend.enumerate_updated(id,spath,nf,nc);
-        yield async.Coroutine.success(nf,nc)
+        yield defer.Coroutine.success(nf,nc)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def cinfo(self,id,spath,start,ncolls):
         path=self.make_path(spath)
         a=logic.render_term(tuple(path))
@@ -577,7 +577,7 @@ class Backend(workbench_native.c2p):
         yield r
 
         if not r.status():
-            yield async.Coroutine.failure('rpc error')
+            yield defer.Coroutine.failure('rpc error')
 
         nf,nc=logic.parse_clause(r.args()[0])
         finish=start+ncolls
@@ -590,7 +590,7 @@ class Backend(workbench_native.c2p):
             yield r
 
             if not r.status():
-                yield async.Coroutine.failure('rpc error')
+                yield defer.Coroutine.failure('rpc error')
        
             clist=logic.parse_clause(r.args()[0])
 
@@ -605,9 +605,9 @@ class Backend(workbench_native.c2p):
 
         self.__frontend.cinfo_updated(id,spath,set(colls));
 
-        yield async.Coroutine.success(colls,nc)
+        yield defer.Coroutine.success(colls,nc)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def finfo(self,id,spath):
         path=self.make_path(spath)
         a=logic.render_term(tuple(path))
@@ -615,7 +615,7 @@ class Backend(workbench_native.c2p):
         yield r
 
         if not r.status():
-            yield async.Coroutine.failure('rpc error')
+            yield defer.Coroutine.failure('rpc error')
 
         nf,nc=logic.parse_clause(r.args()[0])
         start=0
@@ -629,7 +629,7 @@ class Backend(workbench_native.c2p):
 
             if not r.status():
                 print 'rpc error, finfo',r.args()
-                yield async.Coroutine.failure('rpc error')
+                yield defer.Coroutine.failure('rpc error')
 
             flist = logic.parse_clause(r.args()[0])
 
@@ -645,15 +645,15 @@ class Backend(workbench_native.c2p):
         for f in files:
            s.add(str(f[0])+"&&"+str(f[1]))
         self.__frontend.finfo_updated(id,spath,s)
-        yield async.Coroutine.success(files,nf)
+        yield defer.Coroutine.success(files,nf)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def current(self,id):
         r=rpc.invoke_rpc(self.__database.to_usable_id(id),'current','')
         yield r
 
         if not r.status():
-            yield async.Coroutine.failure('rpc error')
+            yield defer.Coroutine.failure('rpc error')
 
         c=logic.parse_clause(r.args()[0],paths.make_subst(id))
         print  'r.args()[0]=',r.args()[0]
@@ -665,16 +665,16 @@ class Backend(workbench_native.c2p):
             print 'current=',curr, 'current_cat=',cat
         self.__frontend.current(id, str(curr))
 
-        yield async.Coroutine.success(c)
+        yield defer.Coroutine.success(c)
  
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def get_agents(self):
         print 'Backend - get_agents'    
         names=set([])
         r=rpc.invoke_rpc(self.__database.to_usable_id('<eigend1>'),'listmodules','')
         yield r
         if not r.status():
-            yield async.Coroutine.failure('get_agents failed') 
+            yield defer.Coroutine.failure('get_agents failed') 
         result=r.args()[0]
         if result!='None':
 
@@ -689,44 +689,44 @@ class Backend(workbench_native.c2p):
                     r=r+','
                 names.add(r)
             self.__frontend.agents_updated(names)
-        yield async.Coroutine.success(names) 
+        yield defer.Coroutine.success(names) 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def get_instanceName(self,id):
         print 'Backend - getInstanceName: id=',id
         r=rpc.invoke_rpc(self.__database.to_usable_id(id),'instancename','')
         yield r
         if not r.status():
-            yield async.Coroutine.failure('get_instanceName failed')
+            yield defer.Coroutine.failure('get_instanceName failed')
         result=r.args()[0]
         self.__frontend.instanceName(id,result)
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def get_instances(self,id):
         print 'Backend - get_instances: id=',id
         ords=set([])
         r=rpc.invoke_rpc(self.__database.to_usable_id(id),'listinstances','')
         yield r
         if not r.status():
-            yield async.Coroutine.failure('get_instances failed')
+            yield defer.Coroutine.failure('get_instances failed')
         result=r.args()[0]
         if result!='None':
             ordinals=logic.parse_clauselist(result)
             for o in ordinals:
                 ords.add(str(o))
             self.__frontend.instances_updated(ords)
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def get_ordinals_used(self, agentType):
         print 'Backend - get_ordinals_used'    
 
         r=rpc.invoke_rpc(self.__database.to_usable_id('<eigend1>'),'listmodules','')
         yield r
         if not r.status():
-            yield async.Coroutine.failure('get_ordinals_used failed') 
+            yield defer.Coroutine.failure('get_ordinals_used failed') 
         result=r.args()[0]
         if result!='None':
 
@@ -734,7 +734,7 @@ class Backend(workbench_native.c2p):
             for t in terms:
                 if t.args[0]==agentType:
                     print "ordinals used=",t.args[2]
-        yield async.Coroutine.success() 
+        yield defer.Coroutine.success() 
 
     def create_instance(self,id,ord):
         print 'backend create instance',id,ord
@@ -748,7 +748,7 @@ class Backend(workbench_native.c2p):
         print 'backend delete agent',id
         rpc.invoke_rpc(self.__database.to_usable_id('<eigend1>'),'destroy',logic.render_term(id))
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def create_agent(self,agent,ordinal):
         print 'backend create agent',agent,ordinal
         plugin_def=logic.make_term('module',agent,ordinal)
@@ -760,9 +760,9 @@ class Backend(workbench_native.c2p):
             print 'addmodule failed',agent,ordinal,r.args()[0]
 
             self.__frontend.report_error('eigenD could not create agent '+ agent + ' ' + str(ordinal),r.args()[0])
-            yield async.Coroutine.failure('rpc_addmodule failed') 
+            yield defer.Coroutine.failure('rpc_addmodule failed') 
 
-        yield async.Coroutine.success() 
+        yield defer.Coroutine.success() 
 
 
     def hasEditableValue(self,id):
@@ -900,31 +900,31 @@ class Backend(workbench_native.c2p):
             else:
                 self.__frontend.report_error('Invalid Belcanto name',errors + ' not in Belcanto lexicon')
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def connect_check(self, srcid,dstid):
         r=plumber.plumber(self.__database,(dstid,None),[(srcid,None)],check_only=True)
         yield(r)
         if not r.status():
             print 'connect_check: connection not possible', srcid,dstid
             self.__frontend.connectionPossible(srcid,dstid, False)
-            yield async.Coroutine.failure('connection not possible') 
+            yield defer.Coroutine.failure('connection not possible') 
         print 'connect_check: connection is possible',srcid,dstid
         self.__frontend.connectionPossible(srcid,dstid, True)
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def connect(self, srcid,dstid):
         r=plumber.plumber(self.__database,(dstid,None),[(srcid,None)])
         yield(r)
         if not r.status():
             print 'connect failed', srcid,dstid
-            yield async.Coroutine.failure('plumber connect failed') 
+            yield defer.Coroutine.failure('plumber connect failed') 
         print 'Backend connect',srcid,dstid
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
 
-    @async.coroutine('internal eror')
+    @defer.coroutine('internal eror')
     def connect_test(self,srcid,dstid,u,f,c):
         print "connect_test",srcid,dstid,u,f,c
         proxy=self.__database.find_item(dstid)
@@ -940,14 +940,14 @@ class Backend(workbench_native.c2p):
             if not r.status():
                 print 'connect failed', srcid,dstid,u,f,c
                 self.__frontend.report_error('eigenD could not make connection '+ srcid + ':' + dstid,r.args()[0])
-                yield async.Coroutine.failure('rpc_connect failed') 
+                yield defer.Coroutine.failure('rpc_connect failed') 
 
             print 'Backend connect_test',srcid,dstid,u,f
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
         else:
             print 'proxy not found'
 
-    @async.coroutine('internal eror')
+    @defer.coroutine('internal eror')
     def disconnect(self,srcid,dstid,u,f,c):
         proxy=self.__database.find_item(dstid)
 
@@ -963,9 +963,9 @@ class Backend(workbench_native.c2p):
             if not r.status():
                 print 'disconnect failed', srcid,dstid,u,f,c
                 self.__frontend.report_error('eigenD could not disconnect wire '+ srcid + ':' + dstid,r.args()[0])
-                yield async.Coroutine.failure('rpc_disconnect failed') 
+                yield defer.Coroutine.failure('rpc_disconnect failed') 
 
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
         else:
             print 'proxy not found'
 

@@ -21,7 +21,7 @@
 import sys
 import piw
 import picross
-from pi import agent,atom,bundles,domain,paths,upgrade,policy,utils,action,async,collection
+from pi import agent,atom,bundles,domain,paths,upgrade,policy,utils,action,defer,collection
 from pi.logic.shortcuts import T
 from . import delay_version as version,synth_native
 
@@ -133,15 +133,15 @@ class TapList(collection.Collection):
         self.__agent.update()
         return e
     
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __create_inst(self,ordinal=None):
         e=self.create_tap(ordinal)
-        yield async.Coroutine.success(e)
+        yield defer.Coroutine.success(e)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __wreck_inst(self,key,inst,ordinal):
         inst.destroy_tap()
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
 
 

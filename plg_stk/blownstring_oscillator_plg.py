@@ -20,7 +20,7 @@
 
 import piw
 from pi.logic.shortcuts import T
-from pi import agent,atom,domain,bundles,action,async,utils,upgrade,policy
+from pi import agent,atom,domain,bundles,action,defer,utils,upgrade,policy
 from . import sax_oscillator_version as version,stk_native
 
 def filtered_policy():

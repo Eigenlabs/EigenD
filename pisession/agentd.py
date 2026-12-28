@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import atom,agent,action,errors,node,utils,async,index,guid,logic,files,resource,state,rpc,async,timeout,version,container,database
+from pi import atom,agent,action,errors,node,utils,defer,index,guid,logic,files,resource,state,rpc,defer,timeout,version,container,database
 from pi.logic.shortcuts import *
 from pi.logic.terms import *
 from pisession import registry,upgrade,upgrade_agentd,session,workspace
@@ -498,8 +498,8 @@ class Agent(agent.Agent):
     def rpc_destroy(self,arg):
         a=logic.parse_clause(arg)
         if not self.__workspace.unload(a,True):
-            return async.failure('no such agent')
-        return async.success(a)
+            return defer.failure('no such agent')
+        return defer.success(a)
 
     def server_opened(self):
         agent.Agent.server_opened(self)
@@ -526,7 +526,7 @@ class Agent(agent.Agent):
             factory = self.__registry.get_module(plugin_name)
 
         if not factory:
-            return async.failure('no such agent')
+            return defer.failure('no such agent')
 
         class DummyDelegate():
             def __init__(self):
@@ -538,22 +538,22 @@ class Agent(agent.Agent):
         address = self.__workspace.create(factory,delegate,address=address)
 
         if not address:
-            return async.failure(','.join(delegate.errors))
+            return defer.failure(','.join(delegate.errors))
 
-        return async.success(address)
+        return defer.success(address)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __rigcreateverb(self,subject,plugin,rig):
         rig = action.concrete_object(rig)
         plugin = action.abstract_string(plugin)
         result = rpc.invoke_rpc(rig,"createagent",plugin);
         yield result
         if result.status():
-            yield async.Coroutine.success(logic.parse_clause(result.args()[0]))
-        yield async.Coroutine.failure(*result.args())
+            yield defer.Coroutine.success(logic.parse_clause(result.args()[0]))
+        yield defer.Coroutine.failure(*result.args())
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __riguncreateverb(self,subject,agents):
         results = []
 
@@ -568,7 +568,7 @@ class Agent(agent.Agent):
             if result.status():
                 results.extend(logic.parse_clause(result.args()[0]))
 
-        yield async.Coroutine.success(results)
+        yield defer.Coroutine.success(results)
 
     def __createverb(self,subject,plugin):
         plugin = action.abstract_string(plugin)
@@ -576,7 +576,7 @@ class Agent(agent.Agent):
         factory = self.__registry.get_module(plugin)
 
         if not factory:
-            return async.failure('no such agent')
+            return defer.failure('no such agent')
 
         class DummyDelegate():
             def __init__(self):
@@ -598,21 +598,21 @@ class Agent(agent.Agent):
             if not self.__workspace.unload(a,True):
                 r.append(errors.doesnt_exist('agent','un create'))
 
-        return async.success(r)
+        return defer.success(r)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def save_file(self,path,desc=''):
         r = self.__workspace.save_file(path,desc)
         print 'calling workspace save'
         yield r
         print 'called workspace save',r.status()
         if not r.status():
-            yield async.Coroutine.failure(*r.args(),**r.kwds())
+            yield defer.Coroutine.failure(*r.args(),**r.kwds())
 
         self.__backend.setups_changed(path)
         print 'finished agentd save_file'
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __saveverb(self,subject,tag):
         tag = self.__process_tag(action.abstract_string(tag))
         delete_user_slot(tag)
@@ -621,7 +621,7 @@ class Agent(agent.Agent):
         r = self.__workspace.save_file(filename,'')
         yield r
         if not r.status():
-            yield async.Coroutine.failure('failed to save setup')
+            yield defer.Coroutine.failure('failed to save setup')
 
         self.__backend.setups_changed(filename)
 
@@ -632,7 +632,7 @@ class Agent(agent.Agent):
         if not path:
             print 'no such state',tag
             thing= 'setup %s' %str(tag)
-            return async.success(errors.doesnt_exist(thing,'load'))
+            return defer.success(errors.doesnt_exist(thing,'load'))
 
 
         def deferred_load():
@@ -645,7 +645,7 @@ class Agent(agent.Agent):
         piw.tsd_thing(self.__thing)
         self.__thing.set_slow_timer_handler(utils.notify(deferred_load))
         self.__thing.timer_slow(500)
-        return async.success()
+        return defer.success()
 
 
     def load_file(self,filename,upgrade_flag = False):

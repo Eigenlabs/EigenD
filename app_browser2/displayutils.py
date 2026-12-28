@@ -244,7 +244,7 @@ class BrowseList:
                if self.count>self.maxOffset:
                     break
                rectHeight=min((self.lineSpacing-1),(self.height-(ypos-1)))
-	       rectHeight=rectHeight+1
+               rectHeight=rectHeight+1
 
                if self.itemList:
                    if i <len(self.itemList):

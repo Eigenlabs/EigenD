@@ -17,7 +17,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,async,atom,collection,const,domain,policy,bundles,logic,action,utils,resource
+from pi import agent,defer,atom,collection,const,domain,policy,bundles,logic,action,utils,resource
 from . import illuminator_version as version
 
 import piw
@@ -293,15 +293,15 @@ class StoredLightMaps(collection.Collection):
         self.lightmaps_changed()
         self.agent.update()
     
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __create_inst(self,ordinal=None):
         e = self.create_lightmap(ordinal)
-        yield async.Coroutine.success(e)
+        yield defer.Coroutine.success(e)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __wreck_inst(self,key,inst,ordinal):
         self.lightmaps_changed()
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
 class Agent(agent.Agent):
     def __init__(self, address, ordinal):
@@ -407,14 +407,14 @@ class Agent(agent.Agent):
     def __load_lightmap(self,subj,v):
         a = action.concrete_object(v)
         if self[8].load(a):
-            return async.success(action.concrete_return(a))
-        return async.success(errors.doesnt_exist('light mapping','load'))
+            return defer.success(action.concrete_return(a))
+        return defer.success(errors.doesnt_exist('light mapping','load'))
 
     def __delete_lightmap(self,subj,v):
         a = action.concrete_object(v)
         if self[8].uncreate(a):
-            return async.success(action.removed_return(a))
-        return async.success(errors.doesnt_exist('light mapping','delete'))
+            return defer.success(action.removed_return(a))
+        return defer.success(errors.doesnt_exist('light mapping','delete'))
 
     def __save_lightmap(self,subj,v=None):
         lm = self[8].create_lightmap()
@@ -432,8 +432,8 @@ class Agent(agent.Agent):
                 lm.set_ordinal(ordinal)
             lm[1].set_value(self[2].get_value())
             lm[2].set_value(self[3].get_value())
-            return async.success(action.concrete_return(lm.id()))
-        return async.success(errors.cant_error('light mapping','save'))
+            return defer.success(action.concrete_return(lm.id()))
+        return defer.success(errors.cant_error('light mapping','save'))
     
     def __update_server_status(self):
         self.server_lights.set_status(1, const.status_active if self[6].get_value() else const.status_inactive)

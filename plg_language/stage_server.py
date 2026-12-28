@@ -32,7 +32,7 @@ import xml.dom.minidom
 from xml.sax.saxutils import quoteattr
 import threading
 import piw
-from pi import agent,atom,domain,errors,action,bundles,async,utils,resource,logic,node,upgrade,const,paths,rpc
+from pi import agent,atom,domain,errors,action,bundles,defer,utils,resource,logic,node,upgrade,const,paths,rpc
 from . import language_native
 import traceback
 import widget

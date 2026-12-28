@@ -18,7 +18,7 @@
 #
 
 from pi.logic.shortcuts import *
-from pi import action,logic,async,domain,utils,resource,rpc,timeout,plumber
+from pi import action,logic,defer,domain,utils,resource,rpc,timeout,plumber
 from . import interpreter,noun,imperative,referent
 import re
 
@@ -35,7 +35,7 @@ class Plumber:
         self.database = database
         self.agent = agent
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def verb2_18_unconnect(self,subject,t):
         """
         connect([un],global_unconnect,role(None,[concrete]))
@@ -52,9 +52,9 @@ class Plumber:
                 sproxy = self.database.find_item(s)
                 yield interpreter.RpcAdapter(sproxy.invoke_rpc('clrconnect',''))
 
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def verb2_19_unconnect_from(self,subject,t,f):
         """
         connect([un],global_unconnect_from,role(None,[concrete]),role(from,[concrete,singular]))
@@ -74,10 +74,10 @@ class Plumber:
                         print 'disconnect',cnx,'from',s
                         yield interpreter.RpcAdapter(sproxy.invoke_rpc('disconnect',logic.render_term(cnx)))
 
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def verb2_20_connect(self,subject,src,dst,dst_chan,src_chan):
         """
         connect([],global_connect,role(None,[or([concrete],[composite([descriptor])])]),role(to,[concrete,singular]),option(into,[mass([channel])]),option(from,[abstract]))
@@ -92,7 +92,7 @@ class Plumber:
             if src_match:
                 src_chan = src_match.group(1)
             else:
-                yield async.Coroutine.failure("%s is not valid" % src_chan)
+                yield defer.Coroutine.failure("%s is not valid" % src_chan)
 
         to_descriptor = (action.concrete_object(dst),None)
         to_descriptor = self.database.to_database_term(to_descriptor)
@@ -108,6 +108,6 @@ class Plumber:
             r = plumber.plumber(self.database,to_descriptor,from_descriptors,dst_chan=dst_chan,src_chan=src_chan)
             yield r
             if not r.status():
-                yield async.Coroutine.failure(*r.args(),**r.kwds())
+                yield defer.Coroutine.failure(*r.args(),**r.kwds())
 
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()

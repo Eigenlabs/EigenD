@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,action,bundles,const,domain,errors,async,resource,utils,schedproxy,node,logic,files,upgrade,paths,toggle
+from pi import agent,atom,action,bundles,const,domain,errors,defer,resource,utils,schedproxy,node,logic,files,upgrade,paths,toggle
 from . import recorder_version as version,recorder_native
 import piw
 import picross
@@ -331,8 +331,8 @@ class Recorder(recorder_native.recorder):
             self.abort()
             r.failed('recording aborted')
 
-        self.__started = async.Deferred()
-        self.__done = async.Deferred()
+        self.__started = defer.Deferred()
+        self.__done = defer.Deferred()
 
         rc = self.record(duration)
         if rc != record_ok:
@@ -621,17 +621,17 @@ class Agent(agent.Agent):
 
         if not self.__schedready:
             print 'no scheduler'
-            return async.success(errors.state_error1('scheduler','use'))
+            return defer.success(errors.state_error1('scheduler','use'))
 
         result,started,done = self.recorder.record_start(duration)
 
         if result==record_err_no_clock:
             print 'metronome isnt started'
-            return async.success(errors.state_error1('metronome','start'))
+            return defer.success(errors.state_error1('metronome','start'))
 
         if result==record_err_in_prog:
             print 'recording already in progress'
-            return async.success(errors.message('recording already in progress'))
+            return defer.success(errors.message('recording already in progress'))
 
         id = self.library.nextid()
         if not self.__is_overdub_enabled():
@@ -809,7 +809,7 @@ class Agent(agent.Agent):
 
         if not cookie:
             thing= 'take %s' %str(arg)
-            return async.success(errors.invalid_thing(thing,'play'))
+            return defer.success(errors.invalid_thing(thing,'play'))
 
         f = self.player.player(cookie,mode)
         ff = utils.fastchange(f)
@@ -851,12 +851,12 @@ class Agent(agent.Agent):
         print 'repeat mode',mode
 
         if not self.__schedready:
-            return async.success(errors.state_error1('scheduler','use'))
+            return defer.success(errors.state_error1('scheduler','use'))
 
         path = self.library.cookie2file(arg)
         if not path or not resource.os_path_exists(path):
             thing='take %s' % str(arg)
-            return async.success(errors.invalid_thing(thing,'repeat'))
+            return defer.success(errors.invalid_thing(thing,'repeat'))
 
         recording = recorder_native.read(path)
         cookie = self.player.load(arg,recording,1)
@@ -866,7 +866,7 @@ class Agent(agent.Agent):
         desc = "take %s every %g song beat" % (arg,duration)
         schema = 'schema("%s",[m(3,%f,%f)])' % (desc,duration,start%duration)
 
-        r = async.Deferred()
+        r = defer.Deferred()
 
         def trigger_ok(trigger):
             print '__repeat:trigger_ok'
@@ -901,19 +901,19 @@ class Agent(agent.Agent):
         e = tsm(e)
 
         if not self.__schedready:
-            return async.success(errors.state_error1('scheduler','use'))
+            return defer.success(errors.state_error1('scheduler','use'))
 
         path = self.library.cookie2file(arg)
         if not path or not resource.os_path_exists(path):
             thing='take %s' %str(arg)
-            return async.success(errors.invalid_thing(thing,'play'))
+            return defer.success(errors.invalid_thing(thing,'play'))
         recording = recorder_native.read(path)
         cookie = self.player.load(arg,recording,1)
         delta = recording.get_tag(5).as_float()
         schema = schedproxy.make_schema(a,u,e,delta,prefix='take %s' % arg)
 
         #print 'playback',arg,'delta=',delta,'schema',schema
-        r = async.Deferred()
+        r = defer.Deferred()
 
         def trigger_ok(trigger):
             print '__play_aue:trigger_ok'
@@ -979,9 +979,9 @@ class Agent(agent.Agent):
             return action.nosync_return()
         except:
             utils.log_exception()
-            return async.success(errors.invalid_value(thing,'name'))
+            return defer.success(errors.invalid_value(thing,'name'))
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __copy(self,sub,take):
         type,thing = action.crack_ideal(action.arg_objects(take)[0])
         id = self.library.nextid()
@@ -993,13 +993,13 @@ class Agent(agent.Agent):
         yield r
 
         if not r.status():
-            yield async.Coroutine.failure(*r.args())
+            yield defer.Coroutine.failure(*r.args())
 
         print 'transfer complete'
 
         self.library.add_file(fn)
         self[5].update()
-        yield async.Coroutine.success(action.nosync_return())
+        yield defer.Coroutine.success(action.nosync_return())
 
     def __delete(self,subj,thing):
         self.__unplay(subj,thing)
@@ -1008,6 +1008,6 @@ class Agent(agent.Agent):
             self.library.delete(cookie)
             return action.nosync_return()
         except:
-            return async.success(errors.invalid_value(cookie,'delete'))
+            return defer.success(errors.invalid_value(cookie,'delete'))
 
 agent.main(Agent)

@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import agent,atom,domain,errors,action,logic,async,index,utils,bundles,resource,paths,node,container,upgrade,timeout,help_manager,resource
+from pi import agent,atom,domain,errors,action,logic,defer,index,utils,bundles,resource,paths,node,container,upgrade,timeout,help_manager,resource
 from pi.logic.shortcuts import *
 from . import interpreter,database,feedback,noun,builtin_misc,context,variable,script,stage_server,widget,deferred,plumber
 from . import interpreter_version as version
@@ -176,18 +176,18 @@ class Agent(agent.Agent):
 
         return key in ['timestamp']
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def __runscript(self,subject,arg):
         name = action.abstract_string(arg)
         print 'script',name
         r = self[12].run_script(name)
 
         if not r:
-            yield async.Coroutine.success(errors.doesnt_exist(name,'execute'))
+            yield defer.Coroutine.success(errors.doesnt_exist(name,'execute'))
 
         yield r
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def rpc_canonical(self,arg):
         arg = arg.strip()
         spl = arg.split('->')
@@ -203,7 +203,7 @@ class Agent(agent.Agent):
 
         yield r
         if not r.status():
-            yield async.Coroutine.failure('not found')
+            yield defer.Coroutine.failure('not found')
 
         (objs,) = r.args()
         ids = objs.concrete_ids()
@@ -234,15 +234,15 @@ class Agent(agent.Agent):
             f.close()
             text = out
 
-        yield async.Coroutine.success(text)
+        yield defer.Coroutine.success(text)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def basic_get_value(self,arg):
         words = arg.strip().split()
         r = self.interpret(self.interpreter,None,words)
         yield r
         if not r.status():
-            yield async.Coroutine.failure('not found')
+            yield defer.Coroutine.failure('not found')
 
         (objs,) = r.args()
         ids = objs.concrete_ids()
@@ -251,7 +251,7 @@ class Agent(agent.Agent):
             p = self.database.find_item(id)
             rv.append(p.get_value())
 
-        yield async.Coroutine.success(rv)
+        yield defer.Coroutine.success(rv)
 
     def rpc_lexicon(self,arg):
         l = self.database.get_lexicon()
@@ -261,7 +261,7 @@ class Agent(agent.Agent):
         i = int(arg)
 
         if i<0 or i>=nd:
-            return async.success('%s:%d:' % (t,nd))
+            return defer.success('%s:%d:' % (t,nd))
 
         d = d[i:i+100]
         ds = logic.render_termlist([logic.make_term(e,m,c) for (e,(m,c)) in d])
@@ -277,13 +277,13 @@ class Agent(agent.Agent):
             rv.append(action.message_return(d))
         return rv
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def rpc_identify(self,arg):
         words = arg.strip().split()
         r = self.interpret(self.interpreter,None,words)
         yield r
         if not r.status():
-            yield async.Coroutine.failure('not found')
+            yield defer.Coroutine.failure('not found')
 
         (objs,) = r.args()
         ids = objs.concrete_ids()
@@ -293,15 +293,15 @@ class Agent(agent.Agent):
             d = "'%s' %s" % (id,self.database.find_full_desc(id))
             rv.append(d)
 
-        yield async.Coroutine.success('\n'.join(rv))
+        yield defer.Coroutine.success('\n'.join(rv))
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def rpc_dump(self,arg):
         words = arg.strip().split()
         r = self.interpret(self.interpreter,None,words)
         yield r
         if not r.status():
-            yield async.Coroutine.failure('not found')
+            yield defer.Coroutine.failure('not found')
 
         (objs,) = r.args()
         ids = objs.concrete_ids()
@@ -312,7 +312,7 @@ class Agent(agent.Agent):
             d = self.database.get_connections(id)
             rv.extend(d)
 
-        yield async.Coroutine.success('\n'.join(rv))
+        yield defer.Coroutine.success('\n'.join(rv))
 
 
     def find_help(self,id):
@@ -320,13 +320,13 @@ class Agent(agent.Agent):
         local_help = self.database.find_help(id)
         return (self.help_manager.find_help(canonical_name),local_help)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def rpc_help(self,arg):
         words = arg.strip().split()
         r = self.interpret(self.interpreter,None,words)
         yield r
         if not r.status():
-            yield async.Coroutine.failure('not found')
+            yield defer.Coroutine.failure('not found')
 
         (objs,) = r.args()
         ids = objs.concrete_ids()
@@ -341,7 +341,7 @@ class Agent(agent.Agent):
                 rv.append(" tool tip: %s" % help_node.get_tooltip())
                 rv.append(" help text; %s" % help_node.get_helptext())
 
-        yield async.Coroutine.success('\n'.join(rv))
+        yield defer.Coroutine.success('\n'.join(rv))
 
 
     def __runner(self,name,script):
@@ -360,7 +360,7 @@ class Agent(agent.Agent):
         print 'doing',words
         self.register_interpreter(interp)
         r = interp.process_block(words)
-        r2 = async.Deferred()
+        r2 = defer.Deferred()
 
         def ok(*a,**k):
             self.unregister_interpreter(interp)
@@ -513,11 +513,11 @@ class Agent(agent.Agent):
         print >> self.__transcript,' '.join(words)
         self.__transcript.flush()
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def rpc_execfile(self,filename):
         if not resource.os_path_exists(filename):
             print 'script:',filename,'doesnt exist'
-            yield async.Coroutine.success()
+            yield defer.Coroutine.success()
 
         interp = interpreter.Interpreter(self,self.database,interpreter.Delegate())
 
@@ -541,17 +541,17 @@ class Agent(agent.Agent):
             self.unregister_interpreter(interp)
 
         print 'finished',filename,'good lines',count_good,'bad lines',count_bad
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
     def rpc_upgrade(self,arg):
         filename = resource.find_release_resource('upgrades',arg)
 
         if not filename:
-            return async.failure('upgrade script %s doesnt exist' % arg)
+            return defer.failure('upgrade script %s doesnt exist' % arg)
 
         return self.rpc_execfile(filename)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def rpc_script(self,arg):
         words = arg.strip().split()
         interp = interpreter.Interpreter(self,self.database, interpreter.Delegate(), ctx=self.__ctxmgr.default_context())
@@ -562,7 +562,7 @@ class Agent(agent.Agent):
             print 'running',words
             r = interp.process_block(words)
             yield r
-            yield async.Coroutine.completion(r.status(),*r.args(),**r.kwds())
+            yield defer.Coroutine.completion(r.status(),*r.args(),**r.kwds())
 
         finally:
             self.unregister_interpreter(interp)
@@ -614,25 +614,25 @@ class Agent(agent.Agent):
     def buffer_done(self,status,msg,repeat):
         self.__history.buffer_done(status,msg,repeat)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def rpc_create_action(self,arg):
         action_term = logic.parse_term(arg)
         result = deferred.create_action(self,action_term)
         yield result
         if not result.status():
-            yield async.Coroutine.failure(*result.args(),**result.kwds())
+            yield defer.Coroutine.failure(*result.args(),**result.kwds())
         action = logic.render_termlist(result.args()[0])
-        yield async.Coroutine.success(action)
+        yield defer.Coroutine.success(action)
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def rpc_cancel_action(self,arg):
         action = logic.parse_clauselist(arg)
         result = deferred.cancel_action(self,action)
         yield result
         if not result.status():
-            yield async.Coroutine.failure(*result.args(),**result.kwds())
-        yield async.Coroutine.success()
+            yield defer.Coroutine.failure(*result.args(),**result.kwds())
+        yield defer.Coroutine.success()
 
         
     def rpc_ruleset(self,arg):
@@ -644,7 +644,7 @@ class Agent(agent.Agent):
         for t in enumerate(self.database.iterrules()):
             print >>r,"%i: %s" % t
         r.flush()
-        return async.success()
+        return defer.success()
 
 
 agent.main(Agent)

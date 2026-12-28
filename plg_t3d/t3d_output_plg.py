@@ -28,7 +28,7 @@ class Agent(agent.Agent):
         self.output = self.t3d_output.create_output("", True, 0)
         self.input = bundles.VectorInput(self.output, self.domain, signals=(IN_KEY,IN_PRESSURE,IN_ROLL,IN_YAW,IN_FREQ))
 
-		# related inputs for a key
+                # related inputs for a key
         self[1] = atom.Atom(names="inputs")
         self[1][1] = atom.Atom(domain=domain.Aniso(), policy=self.input.vector_policy(IN_KEY,False), names='key input')
         self[1][2] = atom.Atom(domain=domain.BoundedFloat(0,1), policy=self.input.vector_policy(IN_PRESSURE,False), names='pressure input')
@@ -38,7 +38,7 @@ class Agent(agent.Agent):
         self[1][5] = atom.Atom(names='frequency input', domain=domain.BoundedFloat(1,96000), policy=self.input.vector_policy(IN_FREQ,False))
 
 
-		# breath output
+                # breath output
         self.breath_output = self.t3d_output.create_output("breath",False,1)
         self.breath_input = bundles.VectorInput(self.breath_output, self.domain,signals=(1,))
         self[1][6] = atom.Atom(domain=domain.BoundedFloat(0,1), policy=self.breath_input.vector_policy(1,False), names='breath input')
@@ -93,7 +93,7 @@ class Agent(agent.Agent):
   
     def close_server(self):
         agent.Agent.close_server(self)
-    	self.t3d_output.stop()
+        self.t3d_output.stop()
 
     def __set_data_freq(self,value):
         self[3].set_value(value)

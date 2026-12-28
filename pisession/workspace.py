@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import atom,agent,action,errors,node,utils,async,index,guid,logic,files,resource,state,rpc,async,timeout,version,container,database
+from pi import atom,agent,action,errors,node,utils,defer,index,guid,logic,files,resource,state,rpc,defer,timeout,version,container,database
 from pisession import registry,upgrade
 from pi.logic.shortcuts import *
 from pi.logic.terms import *
@@ -52,7 +52,7 @@ def all_agents(snap):
 class Controller(state.Manager):
 
     def add_sync(self):
-        r = async.Deferred()
+        r = defer.Deferred()
         if not self.__syncers and self.open():
             self.sync()
         self.__syncers.append(r)
@@ -126,7 +126,7 @@ class Controller(state.Manager):
                 self.__agent.set_checkpoint()
                 self.__workspace.set_agent(self.__agent)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def reload(self,snap,filename):
         t = time.time()
         yield self.add_sync()
@@ -137,7 +137,7 @@ class Controller(state.Manager):
 
         if not version:
             print self.address,'nothing to load'
-            yield async.Coroutine.success([])
+            yield defer.Coroutine.success([])
 
         diff = self.get_diff(snap.get_root(),state.Mapping()).render()
 
@@ -162,7 +162,7 @@ class Controller(state.Manager):
             v = logic.parse_clause(r.args()[0])
             rve.extend(v)
 
-        yield async.Coroutine.success(rve)
+        yield defer.Coroutine.success(rve)
 
 class AgentLoader:
     def __init__(self):
@@ -324,7 +324,7 @@ class Workspace(atom.Atom):
         factory = self.__registry.get_module(plugin_slug)
 
         if not factory:
-            return async.failure('no such agent')
+            return defer.failure('no such agent')
 
         if plugin_def.arity>1:
             plugin_ordinal = plugin_def.args[1]
@@ -341,10 +341,10 @@ class Workspace(atom.Atom):
         plugin_addr = self.create(factory,delegate,ordinal=plugin_ordinal)
 
         if not plugin_addr:
-            return async.failure(','.join(delegate.errors))
+            return defer.failure(','.join(delegate.errors))
 
         print 'created',plugin_addr,'as',plugin_slug
-        return async.success(plugin_addr)
+        return defer.success(plugin_addr)
 
     def flush(self,tag=''):
         cp=self.trunk.save(piw.tsd_time(),tag)
@@ -397,7 +397,7 @@ class Workspace(atom.Atom):
 
             break
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def post_load(self,path):
         for m in self.index.members():
             ma = m.address
@@ -411,12 +411,12 @@ class Workspace(atom.Atom):
         else:
             self.__backend.load_status(*args,**kwds)
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def load_file(self,path,upgrade_flag = False,post_load = True):
 
         while self.__busy is not None:
             print 'waiting for current load/save operation to complete'
-            r = async.Deferred()
+            r = defer.Deferred()
             self.__busy.append(r)
             self.__abort = True
             self.call_load_status()
@@ -431,7 +431,7 @@ class Workspace(atom.Atom):
         self.call_load_status('Preparing',0)
 
         if self.__abort:
-            yield async.Coroutine.success('aborted')
+            yield defer.Coroutine.success('aborted')
 
         snapshot = self.__backend.run_foreground_sync(upgrade.prepare_file,path,version.version)
         print 'loading from version',snapshot.version(),'in',path
@@ -439,7 +439,7 @@ class Workspace(atom.Atom):
 
         for m in self.index.members():
             if self.__abort:
-                yield async.Coroutine.success('aborted')
+                yield defer.Coroutine.success('aborted')
 
             ma = m.address
             m.enable_save(False)
@@ -475,7 +475,7 @@ class Workspace(atom.Atom):
         else:
             self.__busy = None
 
-        yield async.Coroutine.completion(r.status(),e)
+        yield defer.Coroutine.completion(r.status(),e)
 
     def __load1(self,snapshot,label,path):
         mapping = state.Mapping()
@@ -490,8 +490,8 @@ class Workspace(atom.Atom):
         parked = set()
         total = 0
 
-        r = async.Deferred()
-        r2 = async.Deferred()
+        r = defer.Deferred()
+        r2 = defer.Deferred()
         w = timeout.Watchdog(r2,False,'load timeout')
 
         for i in range(0,self.trunk.agent_count()):
@@ -555,10 +555,10 @@ class Workspace(atom.Atom):
         return None
 
 
-    @async.coroutine('internal error')
+    @defer.coroutine('internal error')
     def save_file(self,filename,description=''):
         if self.__busy is not None:
-            yield async.Coroutine.failure('Another save or load is in progress')
+            yield defer.Coroutine.failure('Another save or load is in progress')
 
         self.__busy = []
 
@@ -615,7 +615,7 @@ class Workspace(atom.Atom):
             self.__busy = None
 
         print 'save woke busy waiters'
-        yield async.Coroutine.success()
+        yield defer.Coroutine.success()
 
     def server_opened(self):
         atom.Atom.server_opened(self)

@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pi import atom,logic,const,resource,node,agent,async
+from pi import atom,logic,const,resource,node,agent,defer
 import os
 import piw
 import picross
@@ -138,7 +138,7 @@ class ScriptManager(atom.Atom):
             
 
     def rpc_fideal(self,arg):
-        return async.failure('invalid cookie')
+        return defer.failure('invalid cookie')
 
     def rpc_displayname(self,arg):
         return 'scripts'

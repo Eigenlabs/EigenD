@@ -19,7 +19,7 @@
 #
 
 from pisession import session
-from pi import async,paths,const,policy
+from pi import defer,paths,const,policy
 
 import optparse
 import sys
@@ -61,7 +61,7 @@ def main():
         map[spl[1]]=prefix+spl[0]
 
     def coroutine():
-        r = async.Deferred()
+        r = defer.Deferred()
         d = {}
 
         for (id,tag) in map.items():
@@ -71,7 +71,7 @@ def main():
 
     def handler(ei):
         traceback.print_exception(file=sys.stderr,*ei)
-        return async.Coroutine.failure('internal error')
+        return defer.Coroutine.failure('internal error')
 
     def failed(msg):
         print msg
@@ -81,7 +81,7 @@ def main():
         picross.exit(0)
 
     def startup(dummy):
-        result = async.Coroutine(coroutine(),handler)
+        result = defer.Coroutine(coroutine(),handler)
         result.setErrback(failed).setCallback(succeeded)
         return result
 

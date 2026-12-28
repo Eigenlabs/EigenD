@@ -28,7 +28,7 @@ import os
 import picross
 import piw
 import midilib_native
-from pi import atom,bundles,domain,agent,logic,utils,node,action,async,upgrade
+from pi import atom,bundles,domain,agent,logic,utils,node,action,defer,upgrade
 from . import midi_output_version as version,midi_native
 
 
@@ -182,7 +182,7 @@ class OutputMidiPort(atom.Atom):
         for id,n in self.__midi_port.sinks:
             if id==cookie:
                 return 'ideal([~server,midiport],%s)' % logic.render_term(cookie)
-        return async.failure('invalid cookie')
+        return defer.failure('invalid cookie')
 
     def rpc_resolve(self,arg):
         (a,o) = logic.parse_clause(arg)

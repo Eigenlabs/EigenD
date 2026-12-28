@@ -33,7 +33,7 @@ import sys
 import piw
 import picross
 import math
-from pi import  action,agent,atom,bundles,domain,files,paths,policy,resource,riff,upgrade,utils,node,logic,index,guid,rpc,async,state,container
+from pi import  action,agent,atom,bundles,domain,files,paths,policy,resource,riff,upgrade,utils,node,logic,index,guid,rpc,defer,state,container
 from pi.logic.shortcuts import T
 from . import convolver_version as version, convolver_native
 
@@ -208,7 +208,7 @@ class ImpulseBrowser(atom.Atom):
     def choose_cookie(self,c):
         if self.__setcurrent(c):
             return action.nosync_return()
-        return async.failure('choose_cookie failed %s' % c) 
+        return defer.failure('choose_cookie failed %s' % c) 
 
     # called from resolve
     def __ideals(self,*cookies):

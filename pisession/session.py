@@ -26,7 +26,7 @@ import time
 import os
 import gc
 
-from pi import utils,async,resource
+from pi import utils,defer,resource
 
 class Logger:
     def __init__(self):
