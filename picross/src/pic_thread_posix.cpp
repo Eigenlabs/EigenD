@@ -349,8 +349,10 @@ void pic_set_core_unlimited()
     if( getrlimit( RLIMIT_CORE, &rl ) != 0 )
         printf( "Failed to get core limit" );
     else
+    {
         rl.rlim_cur = RLIM_INFINITY;
         rl.rlim_max = RLIM_INFINITY;
+    }
 
     if( setrlimit( RLIMIT_CORE, &rl ) != 0 )
         printf( "Failed to set core unlimited" );
@@ -495,7 +497,7 @@ bool pic::semaphore_t::untimeddown()
 bool pic::semaphore_t::timeddown(unsigned long long t)
 {
     kern_return_t kr;
-    mach_timespec_t delay = { t/1000000ULL, 1000ULL*(t%1000000ULL) };
+    mach_timespec_t delay = { (unsigned)(t/1000000ULL), (clock_res_t)(1000ULL*(t%1000000ULL)) };
 
     kr = semaphore_timedwait(sem_,delay);
 

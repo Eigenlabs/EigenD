@@ -323,6 +323,9 @@ if env['IS_MACOSX_ARM64']:
 if env['IS_WINDOWS']:
     env.Append(CCFLAGS='-DCOMPILING_FFTW -DFFTW_DLL')
 
+if env['IS_MACOSX']:
+    env.Append(CCFLAGS='-Wno-unused-but-set-variable')
+
 if env['IS_LINUX']:
     env.Append(CCFLAGS='-march=core2 -Wno-unused-but-set-variable')
 

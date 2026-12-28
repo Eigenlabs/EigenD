@@ -35,13 +35,10 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/file.h>
+#include <unistd.h>
 #define RES_SEPERATOR '/'
 #define RES_SEPERATOR_STR "/"
 #define RES_PATH_MAX PATH_MAX
-#endif
-
-#ifdef PI_LINUX
-#include <unistd.h>
 #endif
 
 #include <picross/pic_resources.h>
