@@ -47,13 +47,7 @@ struct pic::bgprocess_t::impl_t
         {
             started_=false;
             kill(pid_,9);
-
-            while(kill(pid_,0)>=0)
-            {
-                sleep(1);
-            }
-            
-            waitpid(pid_,0,WNOHANG);
+            waitpid(pid_,0,0);
         }
     }
 
@@ -61,7 +55,8 @@ struct pic::bgprocess_t::impl_t
     {
         if(started_)
         {
-            if(kill(pid_,0)>=0)
+            // an exited child still has a process id until it is waited for
+            if(waitpid(pid_,0,WNOHANG)==0)
             {
                 return true;
             }
@@ -141,13 +136,7 @@ struct pic::tool_t::impl_t
         {
             started_=false;
             kill(pid_,9);
-
-            while(kill(pid_,0)>=0)
-            {
-                sleep(1);
-            }
-            
-            waitpid(pid_,0,WNOHANG);
+            waitpid(pid_,0,0);
         }
     }
 
@@ -155,7 +144,8 @@ struct pic::tool_t::impl_t
     {
         if(started_)
         {
-            if(kill(pid_,0)>=0)
+            // an exited child still has a process id until it is waited for
+            if(waitpid(pid_,0,WNOHANG)==0)
             {
                 return true;
             }
