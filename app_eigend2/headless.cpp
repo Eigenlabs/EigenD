@@ -40,6 +40,7 @@
 
 #include "eigend.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string>
@@ -113,6 +114,14 @@ namespace
 
 int main(int argc, char **argv)
 {
+    // the backend only takes a full path
+    char setup[PATH_MAX] = "";
+
+    if(argc>1 && !realpath(argv[1],setup))
+    {
+        return fail("there is no such setup",argv[1]);
+    }
+
     char home[] = "/tmp/eigend-headless-XXXXXX";
 
     if(!mkdtemp(home) || setenv("HOME",home,1))
@@ -175,13 +184,13 @@ int main(int argc, char **argv)
     piw::term_t setups = backend->get_setups();
     printf("setup groups: %u\n",setups.arity());
 
-    if(argc>1)
+    if(setup[0])
     {
-        backend->load_setup(argv[1],false);
+        backend->load_setup(setup,false);
 
         if(!frontend.run(scaffold,1,600))
         {
-            return fail("loading a setup",argv[1]);
+            return fail("loading a setup",setup);
         }
 
         // let the setup run for a while
