@@ -273,6 +273,7 @@ class LanguageProxy(proxy.AtomProxy):
                 timestamp = t
                 continue
 
+            timestamp = t
             words = logic.parse_termlist(x)
 
             if not words:
@@ -282,9 +283,10 @@ class LanguageProxy(proxy.AtomProxy):
                 newlex[w.pred] = w.args
                 newrev[w.args[0]] = (w.pred,w.args[1])
 
-            lexsize = len(newlex)
+            # where to continue from: a word can be in the list twice
+            lexsize += len(words)
 
-            if lexsize >= l:
+            if lexsize >= int(l):
                 break
 
         print('loaded vocabulary')

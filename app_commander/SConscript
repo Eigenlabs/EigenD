@@ -18,7 +18,34 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+
 Import('env')
-env.PiResources('app_commander','*.png',package='eigend')
+
+commander_files = Split("""
+    eigencommander.cpp CommandPanel.cpp DictionaryPanel.cpp HistoryPanel.cpp Stave.cpp
+""")
+
+widget_libs = Split('pic pia piw pie epython pijuce')
+binding_libs = Split('pic pia piw pie')
+
+env.Append(CPPPATH='.')
+env.Append(CCFLAGS='-DPI_RELEASE=\\"$PI_RELEASE\\"')
+
+if env['IS_WINDOWS']:
+    env.Append(CCFLAGS='/D_WINDOWS /DNDEBUG /arch:SSE2')
+    env.Append(LINKFLAGS="/nodefaultlib:libcmt.lib")
+    env.Append(LINKFLAGS=' WS2_32.Lib ')
+
+if env['IS_LINUX']:
+    env.Append(CCFLAGS='-DLINUX -DNDEBUG')
+    env.Append(CPPPATH='/usr/include/freetype2')
+    env.Append(LIBS=Split('X11 freetype Xext asound'))
+
+if env['IS_MACOSX']:
+    env.Append(CCFLAGS='-DNDEBUG')
+    env.Append(PI_HIRES=True)
+
+# EigenD's window starts this program by name
+env.PiGuiProgram('eigencommander',commander_files,appname='EigenCommander',package='eigend',libraries=widget_libs,private=True)
+env.PiPipBinding('commander_native','commander.pip',libraries=binding_libs,package='eigend')
 env.PiPythonPackage(package='eigend')
-env.PiPythonwWrapper('eigencommander','app_commander','commander_cli','cli',appname='EigenCommander',usegil=True,private=True,di=False,package='eigend')
