@@ -46,7 +46,7 @@
 
 int main(int ac, char **av)
 {
-    const char *usbdev = 0;
+    std::string usbdev;
 
     if(ac==2)
     {
@@ -56,7 +56,7 @@ int main(int ac, char **av)
     {
         try
         {
-            usbdev = pic::usbenumerator_t::find(BCTKBD_USBVENDOR,BCTKBD_USBPRODUCT).c_str();
+            usbdev = pic::usbenumerator_t::find(BCTKBD_USBVENDOR,BCTKBD_USBPRODUCT);
 	}
         catch(...)
         {
@@ -66,7 +66,7 @@ int main(int ac, char **av)
     }
     
     alpha2::active_t::delegate_t d;
-    pic::usbdevice_t device(usbdev,0);
+    pic::usbdevice_t device(usbdev.c_str(),0);
     alpha2::active_t loop(&device, &d);
     loop.headphone_enable(true);
     loop.headphone_gain(120);

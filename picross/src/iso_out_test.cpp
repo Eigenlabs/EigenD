@@ -39,7 +39,7 @@
 
 int main(int ac, char **av)
 {
-    const char *usbdev = 0;
+    std::string usbdev;
 
     if(ac==2)
     {
@@ -49,7 +49,7 @@ int main(int ac, char **av)
     {
         try
         {
-            usbdev = pic::usbenumerator_t::find(0xbeca,0x0102).c_str();
+            usbdev = pic::usbenumerator_t::find(0xbeca,0x0102);
         }
         catch(...)
         {
@@ -58,10 +58,10 @@ int main(int ac, char **av)
         }
     }
 
-    printf("found device %s\n",usbdev);
+    printf("found device %s\n",usbdev.c_str());
 
     //pic::usbdevice_t::iso_out_pipe_t pipe(6,128);
-    pic::usbdevice_t loop(usbdev,0);
+    pic::usbdevice_t loop(usbdev.c_str(),0);
 
     loop.control_out(0x40,0xb1,0,0,0,0);
 
