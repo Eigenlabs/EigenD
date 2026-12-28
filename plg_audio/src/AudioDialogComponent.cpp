@@ -40,25 +40,25 @@ JucerAudioDialogComponent::JucerAudioDialogComponent ()
       chooser_type (0),
       chooser_rate (0),
       chooser_buffer (0),
-      cachedImage_backgroundBoxInner_png (0),
-      cachedImage_backgroundBoxT_png (0),
-      cachedImage_backgroundBoxL_png (0),
-      cachedImage_backgroundBoxR_png (0),
-      cachedImage_backgroundBoxTl_png (0),
-      cachedImage_backgroundBoxTr_png (0),
-      cachedImage_backgroundBoxB_png (0),
-      cachedImage_backgroundBoxBr_png (0),
-      cachedImage_backgroundBoxBl_png (0),
-      cachedImage_eigenD_png (0),
-      cachedImage_textBoxInner_png (0),
-      cachedImage_textBoxBl_png (0),
-      cachedImage_textBoxB_png (0),
-      cachedImage_textBoxR_png (0),
-      cachedImage_textBoxBr_png (0),
-      cachedImage_textBoxTr_png (0),
-      cachedImage_textBoxT_png (0),
-      cachedImage_textBoxTl_png (0),
-      cachedImage_textBoxL_png (0)
+      cachedImage_backgroundBoxInner_png (),
+      cachedImage_backgroundBoxT_png (),
+      cachedImage_backgroundBoxL_png (),
+      cachedImage_backgroundBoxR_png (),
+      cachedImage_backgroundBoxTl_png (),
+      cachedImage_backgroundBoxTr_png (),
+      cachedImage_backgroundBoxB_png (),
+      cachedImage_backgroundBoxBr_png (),
+      cachedImage_backgroundBoxBl_png (),
+      cachedImage_eigenD_png (),
+      cachedImage_textBoxInner_png (),
+      cachedImage_textBoxBl_png (),
+      cachedImage_textBoxB_png (),
+      cachedImage_textBoxR_png (),
+      cachedImage_textBoxBr_png (),
+      cachedImage_textBoxTr_png (),
+      cachedImage_textBoxT_png (),
+      cachedImage_textBoxTl_png (),
+      cachedImage_textBoxL_png ()
 {
     addAndMakeVisible (user_label = new Label ("new label",
                                                "Device Type:"));
@@ -105,28 +105,28 @@ JucerAudioDialogComponent::JucerAudioDialogComponent ()
     addAndMakeVisible (chooser_device = new ComboBox ("new combo box"));
     chooser_device->setEditableText (false);
     chooser_device->setJustificationType (Justification::centredLeft);
-    chooser_device->setTextWhenNothingSelected (String::empty);
+    chooser_device->setTextWhenNothingSelected (String());
     chooser_device->setTextWhenNoChoicesAvailable ("(no choices)");
     chooser_device->addListener (this);
 
     addAndMakeVisible (chooser_type = new ComboBox ("new combo box"));
     chooser_type->setEditableText (false);
     chooser_type->setJustificationType (Justification::centredLeft);
-    chooser_type->setTextWhenNothingSelected (String::empty);
+    chooser_type->setTextWhenNothingSelected (String());
     chooser_type->setTextWhenNoChoicesAvailable ("(no choices)");
     chooser_type->addListener (this);
 
     addAndMakeVisible (chooser_rate = new ComboBox ("new combo box"));
     chooser_rate->setEditableText (false);
     chooser_rate->setJustificationType (Justification::centredLeft);
-    chooser_rate->setTextWhenNothingSelected (String::empty);
+    chooser_rate->setTextWhenNothingSelected (String());
     chooser_rate->setTextWhenNoChoicesAvailable ("(no choices)");
     chooser_rate->addListener (this);
 
     addAndMakeVisible (chooser_buffer = new ComboBox ("new combo box"));
     chooser_buffer->setEditableText (false);
     chooser_buffer->setJustificationType (Justification::centredLeft);
-    chooser_buffer->setTextWhenNothingSelected (String::empty);
+    chooser_buffer->setTextWhenNothingSelected (String());
     chooser_buffer->setTextWhenNoChoicesAvailable ("(no choices)");
     chooser_buffer->addListener (this);
 

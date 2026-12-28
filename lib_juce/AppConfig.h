@@ -1,76 +1,89 @@
 /*
-    This file contains settings that you might want to explicitly apply to 
-    your Juce build.
+    The settings that JUCE is built with.
 
-    These flags enable or disable juce features - if you're linking to juce as
-    a library, then to change them, you'd need to alter your juce_Config.h file and
-    recompile the juce lib. But because we're using the amalgamated file, you can
-    just include this file before including your juce_amalgamated.cpp file to
-    have the same effect.
+    Everything which includes a JUCE header must see the same settings as the
+    pijuce library was built with, so include lib_juce/juce.h, or this file
+    before any other JUCE header.  Don't make copies of this file.
 
-    If you leave any of these commented-out, they'll take on the default value 
-    assigned to them in juce_Config.h, so to force them on or off, just set them
-    to an explicit 0 or 1 in here.
+    It is also included in JUCE's own C files, so it can't contain C++.
 */
+
+#ifndef EIGEND_JUCE_APPCONFIG_H
+#define EIGEND_JUCE_APPCONFIG_H
 
 #include <picross/pic_config.h>
 
-#define JUCE_MODULE_AVAILABLE_juce_audio_basics          1
-#define JUCE_MODULE_AVAILABLE_juce_audio_devices         1
-#define JUCE_MODULE_AVAILABLE_juce_audio_formats         1
-#define JUCE_MODULE_AVAILABLE_juce_audio_processors      1
-#define JUCE_MODULE_AVAILABLE_juce_audio_utils           1
-#define JUCE_MODULE_AVAILABLE_juce_core                  1
-#define JUCE_MODULE_AVAILABLE_juce_cryptography          1
-#define JUCE_MODULE_AVAILABLE_juce_data_structures       1
-#define JUCE_MODULE_AVAILABLE_juce_events                1
-#define JUCE_MODULE_AVAILABLE_juce_graphics              1
-#define JUCE_MODULE_AVAILABLE_juce_gui_basics            1
-#define JUCE_MODULE_AVAILABLE_juce_gui_extra             1
+#define JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED 1
+
+#define JUCE_MODULE_AVAILABLE_juce_audio_basics                 1
+#define JUCE_MODULE_AVAILABLE_juce_audio_devices                1
+#define JUCE_MODULE_AVAILABLE_juce_audio_formats                1
+#define JUCE_MODULE_AVAILABLE_juce_audio_processors             1
+#define JUCE_MODULE_AVAILABLE_juce_audio_processors_headless    1
+#define JUCE_MODULE_AVAILABLE_juce_audio_utils                  1
+#define JUCE_MODULE_AVAILABLE_juce_core                         1
+#define JUCE_MODULE_AVAILABLE_juce_data_structures              1
+#define JUCE_MODULE_AVAILABLE_juce_events                       1
+#define JUCE_MODULE_AVAILABLE_juce_graphics                     1
+#define JUCE_MODULE_AVAILABLE_juce_gui_basics                   1
+#define JUCE_MODULE_AVAILABLE_juce_gui_extra                    1
+
+#define JUCE_STANDALONE_APPLICATION 1
 
 #define JUCE_ASIO 1
 #define JUCE_WASAPI 1
 #define JUCE_DIRECTSOUND 1
 #define JUCE_ALSA 1
 #define JUCE_JACK 0
-#define JUCE_USE_ANDROID_OPENSLES 0
 #define JUCE_USE_CDREADER 0
 #define JUCE_USE_CDBURNER 0
 
 #define JUCE_USE_FLAC 0
 #define JUCE_USE_OGGVORBIS 0
+#define JUCE_USE_OPUS 0
 #define JUCE_USE_MP3AUDIOFORMAT 0
+#define JUCE_USE_LAME_AUDIO_FORMAT 0
 #define JUCE_USE_WINDOWS_MEDIA_FORMAT 0
 
+/*
+    JUCE has its own copy of the VST3 SDK.  The headers for VST2 are not in
+    JUCE, and Steinberg no longer gives them out, so VST2 plugins can only be
+    used if you already have the headers in the steinberg directory.
+*/
 #ifndef PI_LINUX
+#if defined(__has_include)
+#if __has_include(<pluginterfaces/vst2.x/aeffectx.h>)
 #define JUCE_PLUGINHOST_VST 1
+#endif
+#endif
 #define JUCE_PLUGINHOST_VST3 1
-#define JUCE_VST3_CAN_REPLACE_VST2 0
+#endif
+
+#ifdef PI_MACOSX
 #define JUCE_PLUGINHOST_AU 1
 #endif
 
-// #define JUCE_FORCE_DEBUG 1
-// #define JUCE_LOG_ASSERTIONS 1
-// #define JUCE_CHECK_MEMORY_LEAKS 1
+#ifndef JUCE_PLUGINHOST_VST
+#define JUCE_PLUGINHOST_VST 0
+#endif
+
 #define JUCE_DONT_AUTOLINK_TO_WIN32_LIBRARIES 1
-// #define JUCE_CATCH_UNHANDLED_EXCEPTIONS 1
 
-#define JUCE_USE_COREIMAGE_LOADER 0
-#define JUCE_USE_DIRECTWRITE 0
-
-#define JUCE_ENABLE_REPAINT_DEBUGGING 0
-#define JUCE_USE_XSHM 1
-#define JUCE_USE_XRENDER 0
-#define JUCE_USE_XCURSOR 0
-
+#define JUCE_USE_CURL 0
 #define JUCE_WEB_BROWSER 0
-
-#define JUCE_DIRECTSHOW 0
-#define JUCE_MEDIAFOUNDATION 0
-#define JUCE_QUICKTIME 0
 #define JUCE_USE_CAMERA 0
 
-#define DONT_SET_USING_JUCE_NAMESPACE 1
-#define JUCE_SUPPORT_CARBON 1
+/* EigenD's dialogs, menus and file choosers wait for their answer */
+#define JUCE_MODAL_LOOPS_PERMITTED 1
 
+/* JUCE is a shared library: SConscript defines JUCE_DLL_BUILD when building it */
+#ifndef JUCE_DLL_BUILD
+#define JUCE_DLL 1
+#endif
+
+/* without this JUCE has a different layout, and checks its assertions */
+#ifndef NDEBUG
 #define NDEBUG 1
+#endif
+
+#endif

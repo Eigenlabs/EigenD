@@ -13,10 +13,10 @@
 <svg version="1.1" id="Layer_4" xmlns:x="&ns_extend;" xmlns:i="&ns_ai;" xmlns:graph="&ns_graphs;"
 	 xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" width="13.055px"
 	 height="77.968px" viewBox="0 0 13.055 77.968" enable-background="new 0 0 13.055 77.968" xml:space="preserve">
-<switch>
+<g     >
 	<g i:extraneous="self">
 		<path stroke="#FFFFFF" stroke-width="2" d="M12.055,71.441c0,3.053-2.475,5.527-5.527,5.527l0,0C3.475,76.968,1,74.494,1,71.441
 			V6.527C1,3.475,3.475,1,6.527,1l0,0c3.053,0,5.527,2.475,5.527,5.527V71.441z"/>
 	</g>
-</switch>
+</g     >
 </svg>

@@ -33,16 +33,16 @@ InfoComponent::InfoComponent ()
     : title (0),
       ok_button (0),
       text (0),
-      cachedImage_backgroundBoxInner_png (0),
-      cachedImage_backgroundBoxT_png (0),
-      cachedImage_backgroundBoxL_png (0),
-      cachedImage_backgroundBoxR_png (0),
-      cachedImage_backgroundBoxTl_png (0),
-      cachedImage_backgroundBoxTr_png (0),
-      cachedImage_backgroundBoxB_png (0),
-      cachedImage_backgroundBoxBr_png (0),
-      cachedImage_backgroundBoxBl_png (0),
-      cachedImage_eigenD_png (0)
+      cachedImage_backgroundBoxInner_png (),
+      cachedImage_backgroundBoxT_png (),
+      cachedImage_backgroundBoxL_png (),
+      cachedImage_backgroundBoxR_png (),
+      cachedImage_backgroundBoxTl_png (),
+      cachedImage_backgroundBoxTr_png (),
+      cachedImage_backgroundBoxB_png (),
+      cachedImage_backgroundBoxBr_png (),
+      cachedImage_backgroundBoxBl_png (),
+      cachedImage_eigenD_png ()
 {
     addAndMakeVisible (title = new Label ("new label",
                                           "Dialog Title"));

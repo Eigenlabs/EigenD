@@ -68,7 +68,7 @@ struct host::plugin_list_t::impl_t: piw::thing_t
     impl_t(const std::string &plugins_cache, const pic::notify_t &complete): complete_(complete)
     {
         plugins_cache_ = ejuce::pathToFile(plugins_cache);
-        plugin_formats_.addDefaultFormats();
+        juce::addDefaultFormatsToManager(plugin_formats_);
         load();
         piw::tsd_thing(this);
         timer_slow(5000);
@@ -416,7 +416,7 @@ namespace
 
     struct host_view_t: juce::DocumentWindow
     {
-        host_view_t(const juce::String &name, Component *content, host::plugin_instance_t::impl_t *controller,std::auto_ptr<juce::Rectangle<int> > &bounds);
+        host_view_t(const juce::String &name, Component *content, host::plugin_instance_t::impl_t *controller,std::unique_ptr<juce::Rectangle<int> > &bounds);
 
         ~host_view_t()
         {
@@ -433,9 +433,9 @@ namespace
     {
         metronome_input_t(host::plugin_instance_t::impl_t *c);
 
-        bool getCurrentPosition(CurrentPositionInfo &result);
+        juce::Optional<PositionInfo> getPosition() const override;
 
-        unsigned buffer_size();
+        unsigned buffer_size() const;
 
         void schedule(unsigned long long f, unsigned long long t)
         {
@@ -539,7 +539,8 @@ namespace
                 postMessage(new HostMessage(messageDestroyGUI,w));
                 if(!juce::MessageManager::getInstance()->isThisTheMessageThread())
                 {
-                    juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+                    // only the message thread can run its loop: let it get to the message
+                    juce::Thread::sleep(100);
                 }
             }
         }
@@ -555,7 +556,8 @@ namespace
                 postMessage(new HostMessage(messageDestroyPlugin,p));
                 if(!juce::MessageManager::getInstance()->isThisTheMessageThread())
                 {
-                    juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+                    // only the message thread can run its loop: let it get to the message
+                    juce::Thread::sleep(100);
                 }
             }
         }
@@ -622,13 +624,13 @@ struct host::plugin_instance_t::impl_t: midi::params_delegate_t, midi::mapping_o
         piw::tsd_thing(this);
         d->add_listener(pic::notify_t::method(this,&impl_t::clock_changed));
 
-        plugin_formats_.addDefaultFormats();
+        juce::addDefaultFormatsToManager(plugin_formats_);
 
         midi_output_.scalar_connect(midi_out);
 
         for(unsigned i=0; i<32; i++)
         {
-            param_input_[i] = std::auto_ptr<midi::param_input_t>(new midi::param_input_t(this,i+1));
+            param_input_[i] = std::unique_ptr<midi::param_input_t>(new midi::param_input_t(this,i+1));
         }
 
         audio_output_.set_clock(this);
@@ -694,7 +696,7 @@ struct host::plugin_instance_t::impl_t: midi::params_delegate_t, midi::mapping_o
 
     juce::AudioPluginInstance *find_plugin(juce::PluginDescription &desc, double sr, int bs, juce::String &err)
     {
-        return plugin_formats_.createPluginInstance(desc, sr, bs, err);
+        return plugin_formats_.createPluginInstance(desc, sr, bs, err).release();
     }
 
     plugin_description_t get_description()
@@ -766,8 +768,12 @@ struct host::plugin_instance_t::impl_t: midi::params_delegate_t, midi::mapping_o
         {
             messages_->dont_schedule_messages_unneededly();
         }
-        num_input_channels_ = std::min(64,plg->getNumInputChannels());
-        num_output_channels_ = std::min(64,plg->getNumOutputChannels());
+
+        // JUCE only enables a plugin's main buses, but setups can use them all
+        plg->enableAllBuses();
+
+        num_input_channels_ = std::min(64,plg->getTotalNumInputChannels());
+        num_output_channels_ = std::min(64,plg->getTotalNumOutputChannels());
 
         audio_output_.setup(num_output_channels_,PIW_DATAQUEUE_SIZE_ISO);
         midi_output_.setup(1,PIW_DATAQUEUE_SIZE_NORM);
@@ -794,7 +800,7 @@ struct host::plugin_instance_t::impl_t: midi::params_delegate_t, midi::mapping_o
     {
         deallocate_buffer();
 
-        int buffer_channels = std::max(plg->getNumInputChannels(),plg->getNumOutputChannels());
+        int buffer_channels = std::max(plg->getTotalNumInputChannels(),plg->getTotalNumOutputChannels());
         pic::logmsg() << "allocating buffer for " << buffer_channels << " channels of " << buffer_size_ << " samples";
         float **chans = new float*[buffer_channels];
         for(int i=0; i<buffer_channels; ++i)
@@ -857,10 +863,10 @@ struct host::plugin_instance_t::impl_t: midi::params_delegate_t, midi::mapping_o
             juce::AudioPluginInstance *p(pg.value());
             if(p)
             {
-                juce::Component *editor = p->createEditorIfNeeded();
+                juce::Component *editor = p->createEditorAndMakeActive();
                 if(0 == editor)
                 {
-                    editor = new juce::GenericAudioProcessorEditor(p);
+                    editor = new juce::GenericAudioProcessorEditor(*p);
                 }
                 if(editor != 0)
                 {
@@ -1053,19 +1059,17 @@ struct host::plugin_instance_t::impl_t: midi::params_delegate_t, midi::mapping_o
 
     bool output_midi(unsigned long long from,unsigned long long to)
     {
-        juce::MidiBuffer::Iterator i(midi_buffer_);
-
         bool any = false;
 
         unsigned ticks_per_sample = (to-from)/buffer_size_;
-        const unsigned char *data;
-        int length;
-        int position;
-        while(i.getNextEvent(data,length,position))
+        for(const juce::MidiMessageMetadata event: midi_buffer_)
         {
+            const unsigned char *data = event.data;
+            int length = event.numBytes;
+
             any = true;
             unsigned char *blob;
-            unsigned long long time = from+ticks_per_sample*position;
+            unsigned long long time = from+ticks_per_sample*event.samplePosition;
             time = std::max(midi_time_+1,time);
             time = std::min(to,time);
             piw::data_nb_t d = piw::makeblob_nb(time,length,&blob);
@@ -1420,7 +1424,7 @@ struct host::plugin_instance_t::impl_t: midi::params_delegate_t, midi::mapping_o
     host_scalar_t audio_input_;
     midi_input_t midi_input_;
     metronome_input_t metronome_input_;
-    std::auto_ptr<midi::param_input_t> param_input_[32];
+    std::unique_ptr<midi::param_input_t> param_input_[32];
 
     host_output_scalar_t audio_output_;
     host_output_scalar_t midi_output_;
@@ -1456,7 +1460,7 @@ struct host::plugin_instance_t::impl_t: midi::params_delegate_t, midi::mapping_o
     float idle_time_sec_;
 
     piw::window_t host_window_;
-    std::auto_ptr<juce::Rectangle<int> > bounds_;
+    std::unique_ptr<juce::Rectangle<int> > bounds_;
 
     midi::settings_functors_t settings_functors_;
     midi::controllers_mapping_t mapping_;
@@ -1536,12 +1540,12 @@ mapping_dialog_t::mapping_dialog_t(host::plugin_instance_t::impl_t *controller):
     setResizable(true,true);
 }
 
-unsigned metronome_input_t::buffer_size()
+unsigned metronome_input_t::buffer_size() const
 {
     return controller_->buffer_size_;
 }
 
-host_view_t::host_view_t(const juce::String &name, Component *content, host::plugin_instance_t::impl_t *controller, std::auto_ptr<juce::Rectangle<int> > &bounds):
+host_view_t::host_view_t(const juce::String &name, Component *content, host::plugin_instance_t::impl_t *controller, std::unique_ptr<juce::Rectangle<int> > &bounds):
     DocumentWindow(name,juce::Colours::black,juce::DocumentWindow::closeButton,true), controller_(controller), delegate_(controller_)
 {
     setResizable(true,true);
@@ -1616,16 +1620,21 @@ metronome_input_t::metronome_input_t(host::plugin_instance_t::impl_t *c):
 {
 }
 
-bool metronome_input_t::getCurrentPosition(CurrentPositionInfo &result)
+juce::Optional<juce::AudioPlayHead::PositionInfo> metronome_input_t::getPosition() const
 {
-    result.bpm = tempo_;
-    result.timeSigNumerator = beats_in_bar_;
-    result.timeSigDenominator = 4;
-    result.timeInSeconds = sample_counter_/controller_->sample_rate_;
-    result.ppqPosition = beat_;
-    result.ppqPositionOfLastBarStart = beat_-bar_beat_;
-    result.isPlaying = running_;
-    return true;
+    juce::AudioPlayHead::TimeSignature sig;
+    sig.numerator = beats_in_bar_;
+    sig.denominator = 4;
+
+    PositionInfo result;
+    result.setBpm(tempo_);
+    result.setTimeSignature(sig);
+    result.setTimeInSamples((juce::int64)sample_counter_);
+    result.setTimeInSeconds(sample_counter_/controller_->sample_rate_);
+    result.setPpqPosition(beat_);
+    result.setPpqPositionOfLastBarStart(beat_-bar_beat_);
+    result.setIsPlaying(running_);
+    return result;
 }
 
 host_param_tabs_t::host_param_tabs_t(host::plugin_instance_t::impl_t *c) :

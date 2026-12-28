@@ -48,25 +48,25 @@ SaveDialogComponent::SaveDialogComponent ()
       error_label (0),
       help_button (0),
       default_button (0),
-      cachedImage_backgroundBoxInner_png (0),
-      cachedImage_backgroundBoxT_png (0),
-      cachedImage_backgroundBoxL_png (0),
-      cachedImage_backgroundBoxR_png (0),
-      cachedImage_backgroundBoxTl_png (0),
-      cachedImage_backgroundBoxTr_png (0),
-      cachedImage_backgroundBoxB_png (0),
-      cachedImage_backgroundBoxBr_png (0),
-      cachedImage_backgroundBoxBl_png (0),
-      cachedImage_textBoxTl_png (0),
-      cachedImage_textBoxTr_png (0),
-      cachedImage_textBoxBr_png (0),
-      cachedImage_textBoxBl_png (0),
-      cachedImage_textBoxL_png (0),
-      cachedImage_textBoxT_png (0),
-      cachedImage_textBoxR_png (0),
-      cachedImage_textBoxB_png (0),
-      cachedImage_textBoxInner_png (0),
-      cachedImage_eigenD_png (0)
+      cachedImage_backgroundBoxInner_png (),
+      cachedImage_backgroundBoxT_png (),
+      cachedImage_backgroundBoxL_png (),
+      cachedImage_backgroundBoxR_png (),
+      cachedImage_backgroundBoxTl_png (),
+      cachedImage_backgroundBoxTr_png (),
+      cachedImage_backgroundBoxB_png (),
+      cachedImage_backgroundBoxBr_png (),
+      cachedImage_backgroundBoxBl_png (),
+      cachedImage_textBoxTl_png (),
+      cachedImage_textBoxTr_png (),
+      cachedImage_textBoxBr_png (),
+      cachedImage_textBoxBl_png (),
+      cachedImage_textBoxL_png (),
+      cachedImage_textBoxT_png (),
+      cachedImage_textBoxR_png (),
+      cachedImage_textBoxB_png (),
+      cachedImage_textBoxInner_png (),
+      cachedImage_eigenD_png ()
 {
     addAndMakeVisible (description = new TextEditor ("new text editor"));
     description->setMultiLine (true);
@@ -94,41 +94,41 @@ SaveDialogComponent::SaveDialogComponent ()
     summary->setPopupMenuEnabled (true);
     summary->setColour (TextEditor::highlightColourId, Colour (0x8c8a8a8a));
     summary->setColour (TextEditor::shadowColourId, Colour (0x0));
-    summary->setText (String::empty);
+    summary->setText (String());
 
     addAndMakeVisible (chooser_notes = new ComboBox ("new combo box"));
     chooser_notes->setEditableText (true);
     chooser_notes->setJustificationType (Justification::centredLeft);
-    chooser_notes->setTextWhenNothingSelected (String::empty);
+    chooser_notes->setTextWhenNothingSelected (String());
     chooser_notes->setTextWhenNoChoicesAvailable ("(no choices)");
     chooser_notes->addListener (this);
 
     addAndMakeVisible (chooser_words = new ComboBox ("new combo box"));
     chooser_words->setEditableText (true);
     chooser_words->setJustificationType (Justification::centredLeft);
-    chooser_words->setTextWhenNothingSelected (String::empty);
+    chooser_words->setTextWhenNothingSelected (String());
     chooser_words->setTextWhenNoChoicesAvailable ("(no choices)");
     chooser_words->addListener (this);
 
     addAndMakeVisible (button_notes = new ToggleButton ("new toggle button"));
-    button_notes->setButtonText (String::empty);
+    button_notes->setButtonText (String());
     button_notes->setRadioGroupId (1);
     button_notes->addListener (this);
 
     addAndMakeVisible (button_words = new ToggleButton ("new toggle button"));
-    button_words->setButtonText (String::empty);
+    button_words->setButtonText (String());
     button_words->setRadioGroupId (1);
     button_words->addListener (this);
 
     addAndMakeVisible (button_user = new ToggleButton ("new toggle button"));
-    button_user->setButtonText (String::empty);
+    button_user->setButtonText (String());
     button_user->setRadioGroupId (1);
     button_user->addListener (this);
 
     addAndMakeVisible (chooser_user = new ComboBox ("new combo box"));
     chooser_user->setEditableText (false);
     chooser_user->setJustificationType (Justification::centredLeft);
-    chooser_user->setTextWhenNothingSelected (String::empty);
+    chooser_user->setTextWhenNothingSelected (String());
     chooser_user->setTextWhenNoChoicesAvailable ("(no choices)");
     chooser_user->addListener (this);
 

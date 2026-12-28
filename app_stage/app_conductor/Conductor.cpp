@@ -7,7 +7,7 @@ Conductor::Conductor()
 XmlElement* Conductor::getAllTags()
 {
     XmlDocument doc(File("~/conductor_model/all_tags.xml"));
-    return doc.getDocumentElement();
+    return doc.getDocumentElement().release();
 }
 
 XmlElement* Conductor::getColumnCategories()
@@ -42,7 +42,7 @@ XmlElement* Conductor::getClipPoolClips()
 {
     //XXX initially just read from file to get it working
     XmlDocument doc(File("~/conductor_model/clip_pool.xml"));
-    XmlElement* e=(doc.getDocumentElement());
+    XmlElement* e=(doc.getDocumentElement()).release();
     return e;
 }
 
@@ -52,14 +52,14 @@ XmlElement* Conductor::getScene(int mode)
      if(mode==0)
     {
         XmlDocument doc(File("~/conductor_model/currently_playing_scene.xml"));
-        XmlElement* e=(doc.getDocumentElement());
+        XmlElement* e=(doc.getDocumentElement()).release();
         return e;
 
     }
     else if(mode==1)
     {
         XmlDocument doc(File("~/conductor_model/last_viewed_scene.xml"));
-        XmlElement* e=(doc.getDocumentElement());
+        XmlElement* e=(doc.getDocumentElement()).release();
         return e;
     }
     return 0;
@@ -71,7 +71,7 @@ XmlElement* Conductor::getArrangement(int mode)
      if(mode==0)
     {
         XmlDocument doc(File("~/conductor_model/currently_playing_arrangement.xml"));
-        XmlElement* e=(doc.getDocumentElement());
+        XmlElement* e=(doc.getDocumentElement()).release();
         std::cout<<"Conductor - getArrangement mode=0"<<e->createDocument("");
         return e;
 
@@ -79,7 +79,7 @@ XmlElement* Conductor::getArrangement(int mode)
     else if(mode==1)
     {
         XmlDocument doc(File("~/conductor_model/last_viewed_arrangement.xml"));
-        XmlElement* e=(doc.getDocumentElement());
+        XmlElement* e=(doc.getDocumentElement()).release();
         std::cout<<"Conductor - getArrangement mode=1"<<e->createDocument("");
         return e;
     }
@@ -91,7 +91,7 @@ XmlElement* Conductor::getSet()
 {
 //XXX initially just read from file to get it working
     XmlDocument doc(File("~/conductor_model/set.xml"));
-    XmlElement* e=(doc.getDocumentElement());
+    XmlElement* e=(doc.getDocumentElement()).release();
     std::cout<<"Conductor - getSet"<<e->createDocument("");
     return e;
 }
@@ -100,7 +100,7 @@ XmlElement* Conductor::getSelectedClips(XmlElement* arg)
 {
     XmlElement* selectedClips=new XmlElement("CLIPS");
     XmlDocument doc(File("~/conductor_model/clips.xml"));
-    XmlElement* e=(doc.getDocumentElement())->getFirstChildElement();
+    XmlElement* e=doc.getDocumentElement().release()->getFirstChildElement();
     while (e!=0)
     {
         if(e->hasTagName("CLIP"))

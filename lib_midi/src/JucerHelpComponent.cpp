@@ -49,7 +49,7 @@ HelpComponent::HelpComponent ()
     label->setScrollbarsShown (true);
     label->setCaretVisible (false);
     label->setPopupMenuEnabled (false);
-    label->setText (String::empty);
+    label->setText (String());
 
     cachedImage_backgroundBoxInner_png = ImageCache::getFromMemory (backgroundBoxInner_png, backgroundBoxInner_pngSize);
     cachedImage_backgroundBoxT_png = ImageCache::getFromMemory (backgroundBoxT_png, backgroundBoxT_pngSize);

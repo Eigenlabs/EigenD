@@ -37,7 +37,7 @@
                                                                     //[/Comments]
 */
 class StatusComponent  : public Component,
-                         public SliderListener
+                         public Slider::Listener
 {
 public:
     //==============================================================================
@@ -68,7 +68,6 @@ public:
 
 
     //==============================================================================
-    juce_UseDebuggingNewOperator
 
 private:
     //[UserVariables]   -- You can add your own custom variables in this section.

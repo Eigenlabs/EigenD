@@ -1,0 +1,31 @@
+JUCE in EigenD
+==============
+
+modules/ has the JUCE modules which EigenD uses, from JUCE 9.0.7
+(https://github.com/juce-framework/JUCE, tag 9.0.7).  They are unmodified
+copies: don't change them, so that they can be replaced by a later version.
+
+To move to another version, replace each directory in modules/ with the one of
+the same name from that version, replace LICENSE.md, and read JUCE's
+BREAKING_CHANGES.md.  A function EigenD overrides is no longer called if its
+arguments have changed, and the compiler only says so where it is marked
+'override'.
+
+AppConfig.h has all of the settings for JUCE.  Everything which uses JUCE has to
+have the same ones, so include juce.h, or one of the juce.h files in app_stage
+and app_juceworkbench, and not the modules themselves.
+
+SConscript builds the modules into one shared library, pijuce, for all of
+EigenD.  ejuce.cpp and ejuce_laf.cpp are EigenD's own, and so is epython.cpp,
+which starts Python in the applications and doesn't use JUCE.
+
+JUCE's drawing code ignores <switch> elements in SVG pictures, which Adobe
+Illustrator adds.  Save pictures without them.
+
+
+Licence
+-------
+
+JUCE 9 is under the GNU Affero General Public License version 3 or a commercial
+licence from JUCE: see LICENSE.md.  EigenD is under the GNU General Public
+License version 3 or later, which allows the two to be combined (section 13).

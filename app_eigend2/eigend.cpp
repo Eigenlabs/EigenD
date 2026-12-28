@@ -627,7 +627,7 @@ void EigenLoadComponent::selected(const piw::term_t &term,bool dbl)
     updateSetupButtons(true,user_);
 
     std::string default_setup = mediator_->backend()->get_default_setup(false);
-    getDefaultToggle()->setToggleState(!default_setup.compare(selected_.as_string()),false);
+    getDefaultToggle()->setToggleState(!default_setup.compare(selected_.as_string()),dontSendNotification);
 
     if(dbl)
     {
@@ -757,7 +757,7 @@ bool EigenLoadComponent::select_setup(const char *setup)
 
 void EigenLoadComponent::clear_selection()
 {
-    getDefaultToggle()->setToggleState(false,false);
+    getDefaultToggle()->setToggleState(false,dontSendNotification);
     updateSetupButtons(false, false);
     slot_ = piw::data_t();
     selected_ = piw::data_t();
@@ -792,7 +792,6 @@ void EigenLoadComponent::tree_changed()
     model_->tree_changed(mediator_->backend()->get_setups());
 
     // traverse the tree to restore the opened branches
-    std::vector<std::string>::iterator it;
     items.clear();
 
     items.push_back(ItemStackEntry(model_,""));
@@ -1507,7 +1506,7 @@ EigenSaveComponent::EigenSaveComponent(EigenMainWindow *mediator, const std::str
     bool c = false;
     bool cun = false;
 
-    getUserButton()->setToggleState(true,false);
+    getUserButton()->setToggleState(true,dontSendNotification);
     getErrorLabel()->setVisible(false);
 
     for(unsigned i=1;i<term_.arity();i++)
@@ -1564,11 +1563,11 @@ EigenSaveComponent::EigenSaveComponent(EigenMainWindow *mediator, const std::str
 
         getWordsChooser()->setEnabled(!cun);
         getWordsLabel()->setEnabled(!cun);
-        getWordsButton()->setToggleState(!cun,false);
+        getWordsButton()->setToggleState(!cun,dontSendNotification);
 
         getUserChooser()->setEnabled(cun);
         getUserLabel()->setEnabled(cun);
-        getUserButton()->setToggleState(cun,false);
+        getUserButton()->setToggleState(cun,dontSendNotification);
 
         juce::String d = mediator_->backend()->get_description(current.c_str()).c_str();
         getDescription()->setText(d,false);
@@ -1725,9 +1724,9 @@ void EigenSaveComponent::buttonClicked (Button* buttonThatWasClicked)
         getNotesLabel()->setEnabled(false);
         getUserLabel()->setEnabled(true);
 
-        getUserButton()->setToggleState(true,false);
-        getNotesButton()->setToggleState(false,false);
-        getWordsButton()->setToggleState(false,false);
+        getUserButton()->setToggleState(true,dontSendNotification);
+        getNotesButton()->setToggleState(false,dontSendNotification);
+        getWordsButton()->setToggleState(false,dontSendNotification);
         comboBoxChanged(getWordsChooser());
         return;
     }
@@ -1946,6 +1945,9 @@ void EigenD::initialise (const String& commandLine)
     pic_mlock_code();
     pic_init_time();
 
+    // before any window, including the one below
+    LookAndFeel::setDefaultLookAndFeel(new ejuce::EJuceLookandFeel);
+
     if(!lockfile_.lock())
     {
         ModalComponent mc;
@@ -1964,7 +1966,6 @@ void EigenD::initialise (const String& commandLine)
     pic::f_string_t eigend_logger = EigenLogger::create("eigend",primary_logger);
 
     ejuce::Application::eInitialise(commandLine,eigend_logger,false,true);
-    LookAndFeel::setDefaultLookAndFeel(new ejuce::EJuceLookandFeel);
     ApplicationCommandManager *manager = new ApplicationCommandManager();
 
     python_ = new epython::PythonInterface();

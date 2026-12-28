@@ -85,8 +85,8 @@ Button* WBTabBarButton::createTabBarCloseButton()
 	
 	
     DrawableComposite normalImage;
-    normalImage.addAndMakeVisible (ellipse.createCopy());
-	normalImage.addAndMakeVisible (dp.createCopy());
+    normalImage.addChild (ellipse.createCopy());
+	normalImage.addChild (dp.createCopy());
 
 
     //normalImage.insertDrawable (ellipse);
@@ -98,8 +98,8 @@ Button* WBTabBarButton::createTabBarCloseButton()
     //overImage.insertDrawable (ellipse);
     //overImage.insertDrawable (dp);
 
-	overImage.addAndMakeVisible (ellipse.createCopy());
-	overImage.addAndMakeVisible (dp.createCopy());
+	overImage.addChild (ellipse.createCopy());
+	overImage.addChild (dp.createCopy());
 
     DrawableButton* db = new DrawableButton ("closeTab", DrawableButton::ImageFitted);
     db->setImages (&normalImage, &overImage, 0);
@@ -299,7 +299,7 @@ bool WBTabBarButton::hitTest (int mx, int my)
 
 int WBTabBarButton::getTabButtonBestWidth (int tabDepth)
 {
-    int width = Font (tabDepth * 0.6f).getStringWidth ((getButtonText()+"XX").trim())
+    int width = GlyphArrangement::getStringWidthInt (Font (tabDepth * 0.6f), (getButtonText()+"XX").trim())
                   + owner.getTabButtonOverlap (tabDepth) * 2;
 
     return jlimit (tabDepth * 2, tabDepth * 8, width);
@@ -431,7 +431,7 @@ void WBTabBarButton::fillTabButtonShape (Graphics& g, const Path& path, const Co
 
 
 class WBTabbedButtonBar::BehindFrontTabComp  : public Component,
-											 public ButtonListener // (can't use Button::Listener due to idiotic VC2005 bug)
+											 public Button::Listener // (can't use Button::Listener due to idiotic VC2005 bug)
 {
 public:
 	BehindFrontTabComp (WBTabbedButtonBar& owner_)
@@ -635,7 +635,7 @@ int WBTabbedButtonBar::getNumTabs() const
 String WBTabbedButtonBar::getCurrentTabName() const
 {
 	TabInfo* tab = tabs [currentTabIndex];
-	return tab == nullptr ? String::empty : tab->name;
+	return tab == nullptr ? String() : tab->name;
 }
 
 StringArray WBTabbedButtonBar::getTabNames() const
@@ -665,7 +665,7 @@ void WBTabbedButtonBar::setCurrentTabIndex (int newIndex, const bool sendChangeM
 		for (int i = 0; i < tabs.size(); ++i)
 		{
 			WBTabBarButton* tb = tabs.getUnchecked(i)->component;
-			tb->setToggleState (i == newIndex, false);
+			tb->setToggleState (i == newIndex, dontSendNotification);
 		}
 
 		resized();

@@ -89,7 +89,7 @@ void TabBarButton2::resized()
 
 int TabBarButton2::getTabButtonBestWidth (int tabDepth)
 {
-    int width = Font (tabDepth * 0.6f).getStringWidth (getButtonText().trim())
+    int width = GlyphArrangement::getStringWidthInt (Font (tabDepth * 0.6f), getButtonText().trim())
                   + owner->getTabButtonOverlap (tabDepth) * 2;
 
     return jlimit (tabDepth * 2, tabDepth * 8, width);
@@ -142,14 +142,14 @@ Button* TabBarButton2::createTabBarCloseButton()
 	
 	
     DrawableComposite normalImage;
-    normalImage.addAndMakeVisible (ellipse.createCopy());
-    normalImage.addAndMakeVisible (dp.createCopy());
+    normalImage.addChild (ellipse.createCopy());
+    normalImage.addChild (dp.createCopy());
 	
     dp.setFill (Colour (0xcc000000));
 	
     DrawableComposite overImage;
-    overImage.addAndMakeVisible (ellipse.createCopy());
-    overImage.addAndMakeVisible (dp.createCopy());
+    overImage.addChild (ellipse.createCopy());
+    overImage.addChild (dp.createCopy());
 	
     DrawableButton* db = new DrawableButton ("closeTab", DrawableButton::ImageFitted);
     db->setImages (&normalImage, &overImage, 0);
@@ -185,14 +185,14 @@ void TabBarButton2::drawAddTabButton (Graphics& g, int x, int y, int w, int h, b
 	
 	
     DrawableComposite normalImage;
-    normalImage.addAndMakeVisible (ellipse.createCopy());
-    normalImage.addAndMakeVisible (dp.createCopy());
+    normalImage.addChild (ellipse.createCopy());
+    normalImage.addChild (dp.createCopy());
 	
     dp.setFill (Colour (0xcc000000));
 	
     DrawableComposite overImage;
-    overImage.addAndMakeVisible (ellipse.createCopy());
-    overImage.addAndMakeVisible (dp.createCopy());
+    overImage.addChild (ellipse.createCopy());
+    overImage.addChild (dp.createCopy());
 
     float size = (float)h*0.65f;
 	
@@ -224,7 +224,7 @@ void TabBarButton2::drawTabButton (Graphics& g,
     if (orientation == TabbedButtonBar::TabsAtLeft
         || orientation == TabbedButtonBar::TabsAtRight)
     {
-        swapVariables (length, depth);
+        std::swap (length, depth);
     }
     
     const int indent = owner->getTabButtonOverlap (depth);
@@ -369,7 +369,7 @@ void TabBarButton2::drawTabButtonText (Graphics& g,
     if (orientation == TabbedButtonBar::TabsAtLeft
 		|| orientation == TabbedButtonBar::TabsAtRight)
     {
-        swapVariables (length, depth);
+        std::swap (length, depth);
     }
 	
     Font font (depth * 0.6f);
@@ -847,7 +847,7 @@ void TabbedButtonBar2::setCurrentTabIndex (int newIndex, const bool sendChangeMe
         if (sendChangeMessage_)
             sendChangeMessage ();
 		
-        currentTabChanged (newIndex, newIndex >= 0 ? tabs [newIndex] : String::empty);
+        currentTabChanged (newIndex, newIndex >= 0 ? tabs [newIndex] : String());
     }
 }
 
@@ -883,7 +883,7 @@ void TabbedButtonBar2::resized()
     int length = getHeight();
 
     if (orientation == TabsAtTop || orientation == TabsAtBottom)
-        swapVariables (depth, length);
+        std::swap (depth, length);
 
     const int overlap = getTabButtonOverlap (depth)
                             + getLookAndFeel().getTabButtonSpaceAroundImage() * 2;

@@ -6,7 +6,7 @@ namespace
 {
     struct XmlElementHolder
     {
-        XmlElementHolder(String text): element(XmlDocument::parse(text))
+        XmlElementHolder(String text): element(XmlDocument::parse(text).release())
         {
         }
 

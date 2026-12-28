@@ -214,7 +214,7 @@ ViewPreferencesComponent* PreferencesDialogComponent::getViewPreferences() { ret
 BEGIN_JUCER_METADATA
 
 <JUCER_COMPONENT documentType="Component" className="PreferencesDialogComponent"
-                 componentName="PreferencesDialog" parentClasses="public Component, public TextEditorListener"
+                 componentName="PreferencesDialog" parentClasses="public Component, public TextEditor::Listener"
                  constructorParams="StagePreferences* preferences" variableInitialisers="preferences_(preferences)"
                  snapPixels="8" snapActive="1" snapShown="1" overlayOpacity="0.330"
                  fixedSize="1" initialWidth="500" initialHeight="280">

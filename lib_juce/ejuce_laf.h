@@ -31,6 +31,9 @@ namespace ejuce
             EJuceLookandFeel();
             virtual ~EJuceLookandFeel();
 
+            // the text sizes of JUCE 4, which the windows were laid out for
+            juce::TypefaceMetricsKind getDefaultMetricsKind() const override { return juce::TypefaceMetricsKind::legacy; }
+
         private:
             EJuceLookandFeel (const EJuceLookandFeel&);
             const EJuceLookandFeel& operator= (const EJuceLookandFeel&);

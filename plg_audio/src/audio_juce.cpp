@@ -142,9 +142,9 @@ namespace pi_audio
         impl_t(const piw::cookie_t &o, piw::clockdomain_ctl_t *d, const std::string &dn, pi_audio::audioctl_t *del);
         ~impl_t();
 
-        void audioDeviceIOCallback (const float** inputChannelData, int numInputChannels, float** outputChannelData, int numOutputChannels, int numSamples);
-        void audioDeviceAboutToStart (juce::AudioIODevice* device) {}
-        void audioDeviceStopped() {}
+        void audioDeviceIOCallbackWithContext (const float *const *inputChannelData, int numInputChannels, float *const *outputChannelData, int numOutputChannels, int numSamples, const juce::AudioIODeviceCallbackContext &context) override;
+        void audioDeviceAboutToStart (juce::AudioIODevice* device) override {}
+        void audioDeviceStopped() override {}
         void enumerate();
         void enable_callbacks(bool e);
         unsigned numdevices();
@@ -155,21 +155,21 @@ namespace pi_audio
         void refresh_gui();
         void refresh_host();
 
-        void set_clock(bct_clocksink_t *);
-        void set_latency(unsigned l) {}
-        void wire_closed();
+        void set_clock(bct_clocksink_t *) override;
+        void set_latency(unsigned l) override {}
+        void wire_closed() override;
         void wire_latency() {}
-        piw::wire_t *wire_create(const piw::event_data_source_t &es);
-        void event_start(unsigned seq,const piw::data_nb_t &id, const piw::xevent_data_buffer_t &ei);
-        bool event_end(unsigned long long t);
-        void event_buffer_reset(unsigned sig,unsigned long long t,const piw::dataqueue_t &o,const piw::dataqueue_t &n);
+        piw::wire_t *wire_create(const piw::event_data_source_t &es) override;
+        void event_start(unsigned seq,const piw::data_nb_t &id, const piw::xevent_data_buffer_t &ei) override;
+        bool event_end(unsigned long long t) override;
+        void event_buffer_reset(unsigned sig,unsigned long long t,const piw::dataqueue_t &o,const piw::dataqueue_t &n) override;
 
         void notify(bool hcb, bool wcb, const juce::String &uid, unsigned long sr, unsigned bs);
         bool open_device(const juce::String &uid,unsigned long sr, unsigned bs);
         void close_device();
-        void thing_dequeue_fast(const piw::data_nb_t &);
-        void thing_trigger_slow();
-        void thing_timer_fast();
+        void thing_dequeue_fast(const piw::data_nb_t &) override;
+        void thing_trigger_slow() override;
+        void thing_timer_fast() override;
 
         juce::String find_name(juce::AudioIODevice *t);
         juce::AudioIODeviceType *find_type(const juce::String &t);
@@ -204,7 +204,7 @@ namespace pi_audio
         juce::AudioIODevice *device_;
         piw::window_t settings_window_;
         SettingsDialog *settings_;
-        std::auto_ptr<audio_output_t> audio_output_;
+        std::unique_ptr<audio_output_t> audio_output_;
         pic::lckmap_t<unsigned,bool>::nbtype audio_outputs_state_;
         bool runaway_;
     };
@@ -362,7 +362,7 @@ void AudioDialogComponent::raw_refresh_types()
     juce::AudioIODevice *device = root->device_;
     int j;
 
-    getTypeChooser()->clear(true);
+    getTypeChooser()->clear(dontSendNotification);
 
     for(ti=root->types_.begin(),j=1; ti!=root->types_.end(); ti++,j++)
     {
@@ -370,7 +370,7 @@ void AudioDialogComponent::raw_refresh_types()
 
         if(device && device->getTypeName()==ti->second->getTypeName())
         {
-            getTypeChooser()->setSelectedId(j,true);
+            getTypeChooser()->setSelectedId(j,dontSendNotification);
         }
     }
 }
@@ -380,9 +380,9 @@ void AudioDialogComponent::raw_refresh_devices()
     pi_audio::audioctl_t::impl_t *root = settings_->root_;
     juce::AudioIODevice *device = root->device_;
 
-    getDeviceChooser()->clear(true);
+    getDeviceChooser()->clear(dontSendNotification);
     getDeviceChooser()->addItem("None",1);
-    getDeviceChooser()->setSelectedId(1,true);
+    getDeviceChooser()->setSelectedId(1,dontSendNotification);
 
     int dti = getTypeChooser()->getSelectedItemIndex();
 
@@ -411,7 +411,7 @@ void AudioDialogComponent::raw_refresh_devices()
 
         if(device && device->getTypeName()==dt->getTypeName() && device->getName()==dn)
         {
-            getDeviceChooser()->setSelectedId(j+2,true);
+            getDeviceChooser()->setSelectedId(j+2,dontSendNotification);
         }
     }
 
@@ -422,7 +422,7 @@ void AudioDialogComponent::raw_refresh_rates()
     pi_audio::audioctl_t::impl_t *root = settings_->root_;
     juce::AudioIODevice *device = root->device_;
 
-    getRateChooser()->clear(true);
+    getRateChooser()->clear(dontSendNotification);
 
     if(!device)
     {
@@ -442,7 +442,7 @@ void AudioDialogComponent::raw_refresh_rates()
 
             if(r==cr)
             {
-                getRateChooser()->setSelectedId(r,true);
+                getRateChooser()->setSelectedId(r,dontSendNotification);
             }
         }
     }
@@ -453,7 +453,7 @@ void AudioDialogComponent::raw_refresh_sizes()
     pi_audio::audioctl_t::impl_t *root = settings_->root_;
     juce::AudioIODevice *device = root->device_;
 
-    getBufferChooser()->clear(true);
+    getBufferChooser()->clear(dontSendNotification);
 
     if(!device)
     {
@@ -483,7 +483,7 @@ void AudioDialogComponent::raw_refresh_sizes()
 
             if(b==cs)
             {
-                getBufferChooser()->setSelectedId(b,true);
+                getBufferChooser()->setSelectedId(b,dontSendNotification);
                 cok = true;
             }
         }
@@ -492,7 +492,7 @@ void AudioDialogComponent::raw_refresh_sizes()
     if(!cok)
     {
         getBufferChooser()->addItem(juce::String(cs),cs);
-        getBufferChooser()->setSelectedId(cs,true);
+        getBufferChooser()->setSelectedId(cs,dontSendNotification);
     }
 }
 
@@ -714,7 +714,7 @@ pi_audio::audioctl_t::impl_t::impl_t(const piw::cookie_t &o, piw::clockdomain_ct
     add_type("Core Audio",juce::AudioIODeviceType::createAudioIODeviceType_CoreAudio());
     add_type("ALSA",juce::AudioIODeviceType::createAudioIODeviceType_ALSA());
     add_type("Jack",juce::AudioIODeviceType::createAudioIODeviceType_JACK());
-    add_type("DirectX 10",juce::AudioIODeviceType::createAudioIODeviceType_WASAPI(false));
+    add_type("DirectX 10",juce::AudioIODeviceType::createAudioIODeviceType_WASAPI(juce::WASAPIDeviceMode::shared));
     add_type("ASIO",juce::AudioIODeviceType::createAudioIODeviceType_ASIO());
     //add_type("DirectX 9",juce::AudioIODeviceType::createAudioIODeviceType_DirectSound());
 
@@ -900,7 +900,7 @@ bool pi_audio::audioctl_t::impl_t::open_device(const juce::String &requested_uid
         pic::logmsg() << "invalid device type: " << dt << " using default";
 
         dt = default_uid();
-        odn = juce::String::empty;
+        odn = juce::String();
 
         t = find_type(dt);
 
@@ -1070,7 +1070,7 @@ void pi_audio::audioctl_t::impl_t::enable_callbacks(bool e)
     }
 }
 
-void pi_audio::audioctl_t::impl_t::audioDeviceIOCallback(const float** inputChannelData, int numInputChannels, float** outputChannelData, int numOutputChannels, int numSamples)
+void pi_audio::audioctl_t::impl_t::audioDeviceIOCallbackWithContext(const float *const *inputChannelData, int numInputChannels, float *const *outputChannelData, int numOutputChannels, int numSamples, const juce::AudioIODeviceCallbackContext &)
 {
     int ii=0,ij=0;
     bool dropout=false;

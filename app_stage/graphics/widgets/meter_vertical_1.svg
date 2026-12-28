@@ -13,7 +13,7 @@
 <svg version="1.1" id="Layer_1" xmlns:x="&ns_extend;" xmlns:i="&ns_ai;" xmlns:graph="&ns_graphs;"
 	 xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" width="37.995px"
 	 height="249.969px" viewBox="0 0 37.995 249.969" enable-background="new 0 0 37.995 249.969" xml:space="preserve">
-<switch>
+<g     >
 	<g i:extraneous="self">
 		<g id="Shape_17">
 			<g>
@@ -35,5 +35,5 @@
 			</g>
 		</g>
 	</g>
-</switch>
+</g     >
 </svg>

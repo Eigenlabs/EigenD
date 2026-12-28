@@ -8,10 +8,10 @@
 
 #include <errno.h>
 #include <math.h>
-#include <sys/timeb.h>
 
 #if defined(_WINDOWS)
 # include <winsock2.h>
+# include <sys/timeb.h>
 
 # define USE_FTIME
 # if defined(_MSC_VER)

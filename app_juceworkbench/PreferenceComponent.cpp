@@ -71,8 +71,8 @@ PreferenceComponent::PreferenceComponent (PreferenceManager* manager)
     //[UserPreSize]
     okPressed=false;
     manager_=manager;
-    selectOnExpand->setToggleState(manager_->getProperty("selectOnExpand",true),false);
-    enableMouseWheelZoom->setToggleState(manager_->getProperty("enableMouseWheelZoom",true),false);
+    selectOnExpand->setToggleState(manager_->getProperty("selectOnExpand",true),dontSendNotification);
+    enableMouseWheelZoom->setToggleState(manager_->getProperty("enableMouseWheelZoom",true),dontSendNotification);
     //[/UserPreSize]
 
     setSize (300, 200);

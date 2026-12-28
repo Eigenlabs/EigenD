@@ -132,7 +132,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
             root1 = e2.subst('$HDRSTAGEDIR')
             e2.Install(root1,run_exp)
 
-    def PiSharedLibrary(self,target,sources,libraries={},package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False,python=None):
+    def PiSharedLibrary(self,target,sources,libraries={},package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False,python=None,depends=[]):
         # python is None, 'use' if the library calls Python, or 'embed' if it starts it
         env = self.Clone()
         if python != 'embed':
@@ -145,6 +145,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         env.set_agent_group(per_agent)
 
         objects = env.SharedObject(sources)
+        env.Depends(objects,depends)
 
         self.Depends(objects,self.PiExports(target,package,public))
 

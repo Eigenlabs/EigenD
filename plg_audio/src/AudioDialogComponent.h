@@ -37,8 +37,8 @@
                                                                     //[/Comments]
 */
 class JucerAudioDialogComponent  : public Component,
-                                   public ButtonListener,
-                                   public ComboBoxListener
+                                   public Button::Listener,
+                                   public ComboBox::Listener
 {
 public:
     //==============================================================================

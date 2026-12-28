@@ -93,7 +93,7 @@ FloatPropertyEditor::FloatPropertyEditor ()
     valueBox->setScrollbarsShown (true);
     valueBox->setCaretVisible (true);
     valueBox->setPopupMenuEnabled (true);
-    valueBox->setText (String::empty);
+    valueBox->setText (String());
 
 
     //[UserPreSize]
@@ -317,7 +317,7 @@ void FloatPropertyEditor::setAtomValue()
 BEGIN_JUCER_METADATA
 
 <JUCER_COMPONENT documentType="Component" className="FloatPropertyEditor" componentName=""
-                 parentClasses="public Component, public TextEditorListener, public AtomEditor"
+                 parentClasses="public Component, public TextEditor::Listener, public AtomEditor"
                  constructorParams="" variableInitialisers="" snapPixels="2" snapActive="1"
                  snapShown="1" overlayOpacity="0.330" fixedSize="1" initialWidth="400"
                  initialHeight="28">

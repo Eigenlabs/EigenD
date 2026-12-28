@@ -65,7 +65,7 @@ BoolPropertyEditor::BoolPropertyEditor ()
     //[UserPreSize]
     LookAndFeel::getDefaultLookAndFeel().setColour(TextButton::buttonColourId,Colour(0xffaeaeae));
     disabled_=false;
-    warning_=String::empty;
+    warning_=String();
     atom_=0;
     //[/UserPreSize]
 
@@ -138,7 +138,7 @@ void BoolPropertyEditor::buttonClicked (Button* buttonThatWasClicked)
                 }
                 else
                 {
-                    toggleButton->setToggleState(true,false);
+                    toggleButton->setToggleState(true,dontSendNotification);
                     toggleButton->setButtonText ("On");
                 }
                 delete e;
@@ -171,7 +171,7 @@ void BoolPropertyEditor::setOff()
 void BoolPropertyEditor::refreshValue()
 {
     bool value=atom_->get_value().equalsIgnoreCase(String("true"));
-    toggleButton->setToggleState(value,false);
+    toggleButton->setToggleState(value,dontSendNotification);
 
     if (value)
     {
@@ -198,7 +198,7 @@ void BoolPropertyEditor::setItem(String name, bool value)
         label->setTooltip(name);
     }
 
-    toggleButton->setToggleState(value,false);
+    toggleButton->setToggleState(value,dontSendNotification);
 
     if (value)
     {

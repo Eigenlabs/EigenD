@@ -50,9 +50,9 @@ void GlobalSettingsComponent::updateComponent(midi::mapping_delegate_t *mapping_
     midi::global_settings_t settings = mapping_delegate->get_settings();
 
     data_decimation->setValue(settings.minimum_decimation_, sendNotificationSync);
-    midi_notes->setToggleState(settings.send_notes_, false);
-    midi_pitchbend->setToggleState(settings.send_pitchbend_, false);
-    midi_hires_velocity->setToggleState(settings.send_hires_velocity_, false);
+    midi_notes->setToggleState(settings.send_notes_, dontSendNotification);
+    midi_pitchbend->setToggleState(settings.send_pitchbend_, dontSendNotification);
+    midi_hires_velocity->setToggleState(settings.send_hires_velocity_, dontSendNotification);
 
     unsigned midi_channel = settings.midi_channel_;
     if(0==midi_channel) { midi_channel = 17; }
@@ -151,7 +151,7 @@ GlobalSettingsComponent::GlobalSettingsComponent ()
     addAndMakeVisible (active_channel = new ComboBox ("active channel combo box"));
     active_channel->setEditableText (false);
     active_channel->setJustificationType (Justification::centredRight);
-    active_channel->setTextWhenNothingSelected (String::empty);
+    active_channel->setTextWhenNothingSelected (String());
     active_channel->setTextWhenNoChoicesAvailable ("(no choices)");
     active_channel->addItem ("1", 1);
     active_channel->addItem ("2", 2);
@@ -184,7 +184,7 @@ GlobalSettingsComponent::GlobalSettingsComponent ()
     addAndMakeVisible (min_channel = new ComboBox ("min channel combo box"));
     min_channel->setEditableText (false);
     min_channel->setJustificationType (Justification::centredRight);
-    min_channel->setTextWhenNothingSelected (String::empty);
+    min_channel->setTextWhenNothingSelected (String());
     min_channel->setTextWhenNoChoicesAvailable ("(no choices)");
     min_channel->addItem ("1", 1);
     min_channel->addItem ("2", 2);
@@ -216,7 +216,7 @@ GlobalSettingsComponent::GlobalSettingsComponent ()
     addAndMakeVisible (max_channel = new ComboBox ("max channel combo box"));
     max_channel->setEditableText (false);
     max_channel->setJustificationType (Justification::centredRight);
-    max_channel->setTextWhenNothingSelected (String::empty);
+    max_channel->setTextWhenNothingSelected (String());
     max_channel->setTextWhenNoChoicesAvailable ("(no choices)");
     max_channel->addItem ("1", 1);
     max_channel->addItem ("2", 2);

@@ -18,75 +18,61 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+import os
+
 Import('env')
+
+# JUCE is one shared library, which everything that uses JUCE links to.  Its
+# modules are unmodified copies: see README in this directory.
 
 juce_env = env.Clone()
 
-me = env.Dir('.').abspath
+modules = env.Dir('modules').srcnode().abspath
+juce_env.Prepend(CPPPATH=[os.path.join(modules,'juce_audio_processors_headless','format_types','VST3_SDK')])
+
+# the files directly in each module's directory are the ones to compile
+juce_files = []
+for pattern in ('*.c','*.cpp'):
+    juce_files.extend(str(f) for f in env.Glob(os.path.join('modules','juce_*',pattern),strings=True))
+
+if env['IS_MACOSX']:
+    # where a module has both, the .mm is the Mac version of the .cpp
+    for f in env.Glob(os.path.join('modules','juce_*','*.mm'),strings=True):
+        juce_files.remove(os.path.splitext(f)[0]+'.cpp')
+        juce_files.append(f)
+
+juce_files.sort()
+
+# JUCE's settings have to be there before the first line of every file
+juce_config = env.File('AppConfig.h').srcnode()
 
 if env['IS_WINDOWS']:
-    juce_files = Split("""
-            modules/juce_audio_basics/juce_audio_basics.cpp
-            modules/juce_audio_devices/juce_audio_devices.cpp
-            modules/juce_audio_formats/juce_audio_formats.cpp
-            modules/juce_audio_processors/juce_audio_processors.cpp
-            modules/juce_audio_utils/juce_audio_utils.cpp
-            modules/juce_core/juce_core.cpp
-            modules/juce_cryptography/juce_cryptography.cpp
-            modules/juce_data_structures/juce_data_structures.cpp
-            modules/juce_events/juce_events.cpp
-            modules/juce_graphics/juce_graphics.cpp
-            modules/juce_gui_basics/juce_gui_basics.cpp
-            modules/juce_gui_extra/juce_gui_extra.cpp
-        """)
-    juce_env.Append(CCFLAGS='/D "WINDOWS=1" /D "_LIB" /D "WIN32" /D "_WINDOWS" /D "NDEBUG" /D "JUCE_DLL_BUILD=1" /arch:SSE2')
+    juce_env.Append(CCFLAGS='/D "WINDOWS=1" /D "_LIB" /D "WIN32" /D "_WINDOWS" /D "NDEBUG" /D "JUCE_DLL_BUILD=1" /arch:SSE2 /bigobj')
+    juce_env.Append(CCFLAGS=['/FI'+juce_config.abspath])
     juce_env.Append(LINKFLAGS="/nodefaultlib:libcmt.lib")
     juce_env.Append(LINKFLAGS='WS2_32.lib kernel32.lib user32.lib gdi32.lib winspool.lib comdlg32.lib')
     juce_env.Append(LINKFLAGS='advapi32.lib shell32.lib ole32.lib oleaut32.lib uuid.lib odbc32.lib')
     juce_env.Append(LINKFLAGS='odbccp32.lib wininet.lib shlwapi.lib version.lib imm32.lib winmm.lib ')
-    juce_env.Append(LINKFLAGS='Dbghelp.lib')
+    juce_env.Append(LINKFLAGS='Dbghelp.lib dxgi.lib d2d1.lib d3d11.lib dcomp.lib dwrite.lib')
+else:
+    # -w because EigenD's own warnings are errors, and this isn't EigenD's code
+    juce_env.Append(CCFLAGS=['-w','-DNDEBUG','-DJUCE_DLL_BUILD','-include',juce_config.abspath])
 
 if env['IS_LINUX']:
-    juce_files = Split("""
-            modules/juce_audio_basics/juce_audio_basics.cpp
-            modules/juce_audio_devices/juce_audio_devices.cpp
-            modules/juce_audio_formats/juce_audio_formats.cpp
-            modules/juce_audio_processors/juce_audio_processors.cpp
-            modules/juce_audio_utils/juce_audio_utils.cpp
-            modules/juce_core/juce_core.cpp
-            modules/juce_cryptography/juce_cryptography.cpp
-            modules/juce_data_structures/juce_data_structures.cpp
-            modules/juce_events/juce_events.cpp
-            modules/juce_graphics/juce_graphics.cpp
-            modules/juce_gui_basics/juce_gui_basics.cpp
-            modules/juce_gui_extra/juce_gui_extra.cpp
-        """)
-    juce_env.Append(CCFLAGS='-Wno-sign-compare -DLINUX=1 -DNDEBUG -DJUCE_DLL_BUILD')
+    juce_env.Append(CCFLAGS='-DLINUX=1')
     juce_env.Append(CPPPATH='/usr/include/freetype2')
-    juce_env.Append(LIBS=Split('X11 freetype Xext asound'))
+    juce_env.Append(LIBS=Split('fontconfig freetype asound'))
 
 if env['IS_MACOSX']:
-    juce_files = Split("""
-            modules/juce_audio_basics/juce_audio_basics.mm
-            modules/juce_audio_devices/juce_audio_devices.mm
-            modules/juce_audio_formats/juce_audio_formats.mm
-            modules/juce_audio_processors/juce_audio_processors.mm
-            modules/juce_audio_utils/juce_audio_utils.mm
-            modules/juce_core/juce_core.mm
-            modules/juce_cryptography/juce_cryptography.mm
-            modules/juce_data_structures/juce_data_structures.mm
-            modules/juce_events/juce_events.mm
-            modules/juce_graphics/juce_graphics.mm
-            modules/juce_gui_basics/juce_gui_basics.mm
-            modules/juce_gui_extra/juce_gui_extra.mm
-        """)
-    juce_env.Append(CCFLAGS='-Wno-uninitialized -Wno-sign-compare -DNDEBUG -DJUCE_DLL_BUILD')
-    juce_env.Append(LINKFLAGS='-framework CoreAudio -framework CoreMIDI -framework AudioUnit -framework IOKit')
-    juce_env.Append(LINKFLAGS='-framework Cocoa -framework Carbon -framework AppKit -framework QuartzCore')
-    juce_env.Append(LINKFLAGS='-framework CoreFoundation -framework CoreAudioKit -framework AudioToolbox')
+    for framework in Split("""
+            Accelerate AudioToolbox Cocoa CoreAudio CoreAudioKit CoreMIDI Foundation IOKit QuartzCore Security WebKit
+        """):
+        juce_env.Append(LINKFLAGS=['-framework',framework])
+    for framework in Split('Metal MetalKit UserNotifications'):
+        juce_env.Append(LINKFLAGS=['-weak_framework',framework])
 
-juce_env.Append(CPPPATH=me)
-juce_env.PiSharedLibrary('pijuce',juce_files,package='eigend')
+# not all of the functions in JUCE's headers are marked as exported
+juce_env.PiSharedLibrary('pijuce',juce_files,package='eigend',hidden=False,depends=juce_config)
 
 ejuce_env = env.Clone()
 ejuce_files = Split('ejuce.cpp ejuce_laf.cpp')

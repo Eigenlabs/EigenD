@@ -35,25 +35,25 @@ BugComponent::BugComponent ()
       email (0),
       subject (0),
       description (0),
-      cachedImage_backgroundBoxInner_png (0),
-      cachedImage_backgroundBoxT_png (0),
-      cachedImage_backgroundBoxL_png (0),
-      cachedImage_backgroundBoxR_png (0),
-      cachedImage_backgroundBoxTl_png (0),
-      cachedImage_backgroundBoxTr_png (0),
-      cachedImage_backgroundBoxB_png (0),
-      cachedImage_backgroundBoxBr_png (0),
-      cachedImage_backgroundBoxBl_png (0),
-      cachedImage_textBoxTl_png (0),
-      cachedImage_textBoxTr_png (0),
-      cachedImage_textBoxBr_png (0),
-      cachedImage_textBoxBl_png (0),
-      cachedImage_textBoxL_png (0),
-      cachedImage_textBoxT_png (0),
-      cachedImage_textBoxR_png (0),
-      cachedImage_textBoxB_png (0),
-      cachedImage_textBoxInner_png (0),
-      cachedImage_eigenD_png (0)
+      cachedImage_backgroundBoxInner_png (),
+      cachedImage_backgroundBoxT_png (),
+      cachedImage_backgroundBoxL_png (),
+      cachedImage_backgroundBoxR_png (),
+      cachedImage_backgroundBoxTl_png (),
+      cachedImage_backgroundBoxTr_png (),
+      cachedImage_backgroundBoxB_png (),
+      cachedImage_backgroundBoxBr_png (),
+      cachedImage_backgroundBoxBl_png (),
+      cachedImage_textBoxTl_png (),
+      cachedImage_textBoxTr_png (),
+      cachedImage_textBoxBr_png (),
+      cachedImage_textBoxBl_png (),
+      cachedImage_textBoxL_png (),
+      cachedImage_textBoxT_png (),
+      cachedImage_textBoxR_png (),
+      cachedImage_textBoxB_png (),
+      cachedImage_textBoxInner_png (),
+      cachedImage_eigenD_png ()
 {
     addAndMakeVisible (textButton = new TextButton ("new button"));
     textButton->setButtonText ("Send");
@@ -70,7 +70,7 @@ BugComponent::BugComponent ()
     name->setColour (TextEditor::backgroundColourId, Colour (0xffffff));
     name->setColour (TextEditor::highlightColourId, Colour (0xff9f9f9f));
     name->setColour (TextEditor::shadowColourId, Colour (0x0));
-    name->setText (String::empty);
+    name->setText (String());
 
     addAndMakeVisible (email = new TextEditor ("new text editor"));
     email->setMultiLine (false);
@@ -82,7 +82,7 @@ BugComponent::BugComponent ()
     email->setColour (TextEditor::backgroundColourId, Colour (0xffffff));
     email->setColour (TextEditor::highlightColourId, Colour (0xff9f9f9f));
     email->setColour (TextEditor::shadowColourId, Colour (0x0));
-    email->setText (String::empty);
+    email->setText (String());
 
     addAndMakeVisible (subject = new TextEditor ("new text editor"));
     subject->setMultiLine (false);
@@ -94,7 +94,7 @@ BugComponent::BugComponent ()
     subject->setColour (TextEditor::backgroundColourId, Colour (0xffffff));
     subject->setColour (TextEditor::highlightColourId, Colour (0xff9f9f9f));
     subject->setColour (TextEditor::shadowColourId, Colour (0x0));
-    subject->setText (String::empty);
+    subject->setText (String());
 
     addAndMakeVisible (description = new TextEditor ("new text editor"));
     description->setMultiLine (true);
@@ -106,7 +106,7 @@ BugComponent::BugComponent ()
     description->setColour (TextEditor::backgroundColourId, Colour (0xffffff));
     description->setColour (TextEditor::highlightColourId, Colour (0xff9f9f9f));
     description->setColour (TextEditor::shadowColourId, Colour (0x0));
-    description->setText (String::empty);
+    description->setText (String());
 
     cachedImage_backgroundBoxInner_png = ImageCache::getFromMemory (backgroundBoxInner_png, backgroundBoxInner_pngSize);
     cachedImage_backgroundBoxT_png = ImageCache::getFromMemory (backgroundBoxT_png, backgroundBoxT_pngSize);

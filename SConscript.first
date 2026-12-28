@@ -36,6 +36,15 @@ compatible_tag = '%s-%s' % (compatible,status[master_env['PI_PLATFORMTYPE']])
 
 master_env.Prepend(CPPPATH=[master_env.Dir('.').srcnode().abspath])
 master_env.Prepend(CPPPATH=[os.path.join(master_env.Dir('.').srcnode().abspath,'steinberg')])
+
+# JUCE's headers include each other as <juce_core/juce_core.h>.  They are system
+# headers so that the warnings in them aren't errors.  SCons only looks for
+# changes in CPPPATH, so they are in both.
+juce_modules = os.path.join(master_env.Dir('.').srcnode().abspath,'lib_juce','modules')
+master_env.Prepend(CPPPATH=[juce_modules])
+if not master_env['IS_WINDOWS']:
+    master_env.Append(CCFLAGS=['-isystem',juce_modules])
+
 master_env.PiRelease('release',tag,compatible_tag)
 master_env.PiPackageDescription('eigend',desc='EigenD Application',groups=('app',))
 master_env.PiPackageDescription('eigend-build',desc='EigenD Build System',groups=('bld',))

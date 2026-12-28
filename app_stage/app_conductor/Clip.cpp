@@ -55,7 +55,7 @@ String Clip::getId()
 
 //String Clip::getLabelText()
 //{
-//    String labelText=String::empty;
+//    String labelText=String();
 //    XmlElement* c= xml_->getChildByName("Label");
 //    while (c!=0)
 //    {
@@ -94,5 +94,5 @@ String Clip::getCategory()
         }
         c=c->getNextElementWithTagName("Tag");
     }
-    return String::empty;
+    return String();
 }

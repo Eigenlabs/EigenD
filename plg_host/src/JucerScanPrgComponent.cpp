@@ -33,15 +33,15 @@ JucerScanPrgComponent::JucerScanPrgComponent ()
     : slider (0),
       plugin_label (0),
       format_label (0),
-      cachedImage_textBoxTl_png (0),
-      cachedImage_textBoxTr_png (0),
-      cachedImage_textBoxBr_png (0),
-      cachedImage_textBoxBl_png (0),
-      cachedImage_textBoxL_png (0),
-      cachedImage_textBoxR_png (0),
-      cachedImage_textBoxB_png (0),
-      cachedImage_textBoxT_png (0),
-      cachedImage_textBoxInner_png (0)
+      cachedImage_textBoxTl_png (),
+      cachedImage_textBoxTr_png (),
+      cachedImage_textBoxBr_png (),
+      cachedImage_textBoxBl_png (),
+      cachedImage_textBoxL_png (),
+      cachedImage_textBoxR_png (),
+      cachedImage_textBoxB_png (),
+      cachedImage_textBoxT_png (),
+      cachedImage_textBoxInner_png ()
 {
     addAndMakeVisible (slider = new Slider ("new slider"));
     slider->setRange (0, 1, 0);
@@ -51,7 +51,7 @@ JucerScanPrgComponent::JucerScanPrgComponent ()
     slider->addListener (this);
 
     addAndMakeVisible (plugin_label = new Label ("new label",
-                                                 String::empty));
+                                                 String()));
     plugin_label->setFont (Font (15.0000f, Font::plain));
     plugin_label->setJustificationType (Justification::centredLeft);
     plugin_label->setEditable (false, false, false);
@@ -60,7 +60,7 @@ JucerScanPrgComponent::JucerScanPrgComponent ()
     plugin_label->setColour (TextEditor::backgroundColourId, Colour (0x0));
 
     addAndMakeVisible (format_label = new Label ("new label",
-                                                 String::empty));
+                                                 String()));
     format_label->setFont (Font (15.0000f, Font::plain));
     format_label->setJustificationType (Justification::centredRight);
     format_label->setEditable (false, false, false);

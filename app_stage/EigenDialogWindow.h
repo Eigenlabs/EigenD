@@ -43,12 +43,12 @@ public:
 #endif // WIN32
     }
     
-    void closeButtonPressed()
+    void closeButtonPressed() override
     {
         // no close button so do nothing, but have to implement this
     }
     
-    virtual BorderSize<int> getBorderThickness ()
+    BorderSize<int> getBorderThickness() const override
     {
         // return null border size for no border
         return BorderSize<int>();
