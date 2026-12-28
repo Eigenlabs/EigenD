@@ -22,7 +22,12 @@
 #include <picross/pic_tool.h>
 #include <picross/pic_log.h>
 #include <string>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 
 struct pic::bgprocess_t::impl_t
 {
