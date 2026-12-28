@@ -1,11 +1,7 @@
-"""SCons.Tool.dvi
-
-Common DVI Builder definition for various other Tool modules that use it.
-
-"""
-
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# MIT License
+#
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -25,16 +21,17 @@ Common DVI Builder definition for various other Tool modules that use it.
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-__revision__ = "src/engine/SCons/Tool/dvi.py  2014/03/02 14:18:15 garyo"
+"""
+Common DVI Builder definition for various other Tool modules that use it.
+"""
 
 import SCons.Builder
 import SCons.Tool
 
 DVIBuilder = None
 
-def generate(env):
+def generate(env) -> None:
     try:
         env['BUILDERS']['DVI']
     except KeyError:
@@ -52,13 +49,7 @@ def generate(env):
 
         env['BUILDERS']['DVI'] = DVIBuilder
 
-def exists(env):
+def exists(env) -> bool:
     # This only puts a skeleton Builder in place, so if someone
     # references this Tool directly, it's always "available."
-    return 1
-
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:
+    return True

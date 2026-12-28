@@ -1,15 +1,7 @@
-"""SCons.Tool.javac
-
-Tool-specific initialization for javac.
-
-There normally shouldn't be any need to import this module directly.
-It will usually be imported through the generic SCons.Tool.Tool()
-selection method.
-
-"""
-
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# MIT License
+#
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -30,15 +22,21 @@ selection method.
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-__revision__ = "src/engine/SCons/Tool/javac.py  2014/03/02 14:18:15 garyo"
+"""Tool-specific initialization for javac.
+
+There normally shouldn't be any need to import this module directly.
+It will usually be imported through the generic SCons.Tool.Tool()
+selection method.
+"""
 
 import os
 import os.path
+from collections import OrderedDict
 
 import SCons.Action
 import SCons.Builder
 from SCons.Node.FS import _my_normcase
-from SCons.Tool.JavaCommon import parse_java_file
+from SCons.Tool.JavaCommon import parse_java_file, get_java_install_dirs, get_java_include_paths
 import SCons.Util
 
 def classname(path):
@@ -70,9 +68,9 @@ def emit_java_classes(target, source, env):
         if isinstance(entry, SCons.Node.FS.File):
             slist.append(entry)
         elif isinstance(entry, SCons.Node.FS.Dir):
-            result = SCons.Util.OrderedDict()
+            result = OrderedDict()
             dirnode = entry.rdir()
-            def find_java_files(arg, dirpath, filenames):
+            def find_java_files(arg, dirpath, filenames) -> None:
                 java_files = sorted([n for n in filenames
                                        if _my_normcase(n).endswith(js)])
                 mydir = dirnode.Dir(dirpath)
@@ -87,7 +85,7 @@ def emit_java_classes(target, source, env):
         else:
             raise SCons.Errors.UserError("Java source must be File or Dir, not '%s'" % entry.__class__)
 
-    version = env.get('JAVAVERSION', '1.4')
+    version = env.get('JAVAVERSION', '25.0')
     full_tlist = []
     for f in slist:
         tlist = []
@@ -135,12 +133,12 @@ JavaBuilder = SCons.Builder.Builder(action = JavaAction,
                     target_factory = SCons.Node.FS.Entry,
                     source_factory = SCons.Node.FS.Entry)
 
-class pathopt(object):
+class pathopt:
     """
     Callable object for generating javac-style path options from
     a construction variable (e.g. -classpath, -sourcepath).
     """
-    def __init__(self, opt, var, default=None):
+    def __init__(self, opt, var, default=None) -> None:
         self.opt = opt
         self.var = var
         self.default = default
@@ -156,6 +154,7 @@ class pathopt(object):
                     default = [default]
                 path = path + default
         if path:
+            path = SCons.Util.flatten(path)
             return [self.opt, os.pathsep.join(map(str, path))]
         else:
             return []
@@ -196,7 +195,7 @@ def Java(env, target, source, *args, **kw):
 
     return result
 
-def generate(env):
+def generate(env) -> None:
     """Add Builders and construction variables for javac to an Environment."""
     java_file = SCons.Tool.CreateJavaFileBuilder(env)
     java_class = SCons.Tool.CreateJavaClassFileBuilder(env)
@@ -207,26 +206,38 @@ def generate(env):
 
     env.AddMethod(Java)
 
-    env['JAVAC']                    = 'javac'
-    env['JAVACFLAGS']               = SCons.Util.CLVar('')
-    env['JAVABOOTCLASSPATH']        = []
-    env['JAVACLASSPATH']            = []
-    env['JAVASOURCEPATH']           = []
-    env['_javapathopt']             = pathopt
-    env['_JAVABOOTCLASSPATH']       = '${_javapathopt("-bootclasspath", "JAVABOOTCLASSPATH")} '
-    env['_JAVACLASSPATH']           = '${_javapathopt("-classpath", "JAVACLASSPATH")} '
-    env['_JAVASOURCEPATH']          = '${_javapathopt("-sourcepath", "JAVASOURCEPATH", "_JAVASOURCEPATHDEFAULT")} '
-    env['_JAVASOURCEPATHDEFAULT']   = '${TARGET.attributes.java_sourcedir}'
-    env['_JAVACCOM']                = '$JAVAC $JAVACFLAGS $_JAVABOOTCLASSPATH $_JAVACLASSPATH -d ${TARGET.attributes.java_classdir} $_JAVASOURCEPATH $SOURCES'
-    env['JAVACCOM']                 = "${TEMPFILE('$_JAVACCOM')}"
-    env['JAVACLASSSUFFIX']          = '.class'
-    env['JAVASUFFIX']               = '.java'
+    version = env.get('JAVAVERSION', None)
 
-def exists(env):
-    return 1
+    if env['PLATFORM'] == 'win32':
+        # Ensure that we have a proper path for javac
+        paths = get_java_install_dirs('win32', version=version)
+        javac = SCons.Tool.find_program_path(env, 'javac', default_paths=paths)
+        if javac:
+            javac_bin_dir = os.path.dirname(javac)
+            env.AppendENVPath('PATH', javac_bin_dir)
+    else:
+        javac = SCons.Tool.find_program_path(env, 'javac')
 
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:
+
+    env.SetDefault(
+        JAVAC='javac',
+        JAVACFLAGS=SCons.Util.CLVar(''),
+        JAVAINCLUDES=get_java_include_paths(env, javac, version),
+        JAVACLASSSUFFIX='.class',
+        JAVASUFFIX='.java',
+        JAVABOOTCLASSPATH=[],
+        JAVACLASSPATH=[],
+        JAVASOURCEPATH=[],
+        JAVAPROCESSORPATH=[],
+    )
+    env['_javapathopt'] = pathopt
+    env['_JAVABOOTCLASSPATH'] = '${_javapathopt("-bootclasspath", "JAVABOOTCLASSPATH")} '
+    env['_JAVAPROCESSORPATH'] = '${_javapathopt("-processorpath", "JAVAPROCESSORPATH")} '
+    env['_JAVACLASSPATH'] = '${_javapathopt("-classpath", "JAVACLASSPATH")} '
+    env['_JAVASOURCEPATH'] = '${_javapathopt("-sourcepath", "JAVASOURCEPATH", "_JAVASOURCEPATHDEFAULT")} '
+    env['_JAVASOURCEPATHDEFAULT'] = '${TARGET.attributes.java_sourcedir}'
+    env['_JAVACCOM'] = '$JAVAC $JAVACFLAGS $_JAVABOOTCLASSPATH $_JAVAPROCESSORPATH $_JAVACLASSPATH -d ${TARGET.attributes.java_classdir} $_JAVASOURCEPATH $SOURCES'
+    env['JAVACCOM'] = "${TEMPFILE('$_JAVACCOM','$JAVACCOMSTR')}"
+
+def exists(env) -> bool:
+    return True

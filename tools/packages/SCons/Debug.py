@@ -1,12 +1,6 @@
-"""SCons.Debug
-
-Code for debugging SCons internal things.  Shouldn't be
-needed by most users.
-
-"""
-
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -26,27 +20,42 @@ needed by most users.
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-__revision__ = "src/engine/SCons/Debug.py  2014/03/02 14:18:15 garyo"
+"""Code for debugging SCons internal things.
 
+Shouldn't be needed by most users. Quick shortcuts::
+
+    from SCons.Debug import caller_trace
+    caller_trace()
+"""
+
+import atexit
 import os
 import sys
 import time
 import weakref
+import inspect
 
 # Global variable that gets set to 'True' by the Main script,
 # when the creation of class instances should get tracked.
 track_instances = False
 # List of currently tracked classes
 tracked_classes = {}
+# Global variable that gets set to 'True' by the Main script
+# when SConscript call tracing should be enabled.
+sconscript_trace = False
 
-def logInstanceCreation(instance, name=None):
+def logInstanceCreation(instance, name=None) -> None:
     if name is None:
         name = instance.__class__.__name__
     if name not in tracked_classes:
         tracked_classes[name] = []
-    tracked_classes[name].append(weakref.ref(instance))
+    if hasattr(instance, '__dict__'):
+        tracked_classes[name].append(weakref.ref(instance))
+    else:
+        # weakref doesn't seem to work when the instance
+        # contains only slots...
+        tracked_classes[name].append(instance)
 
 def string_to_classes(s):
     if s == '*':
@@ -54,23 +63,26 @@ def string_to_classes(s):
     else:
         return s.split()
 
-def fetchLoggedInstances(classes="*"):
+def fetchLoggedInstances(classes: str="*"):
     classnames = string_to_classes(classes)
     return [(cn, len(tracked_classes[cn])) for cn in classnames]
-  
-def countLoggedInstances(classes, file=sys.stdout):
+
+def countLoggedInstances(classes, file=sys.stdout) -> None:
     for classname in string_to_classes(classes):
         file.write("%s: %d\n" % (classname, len(tracked_classes[classname])))
 
-def listLoggedInstances(classes, file=sys.stdout):
+def listLoggedInstances(classes, file=sys.stdout) -> None:
     for classname in string_to_classes(classes):
         file.write('\n%s:\n' % classname)
         for ref in tracked_classes[classname]:
-            obj = ref()
+            if inspect.isclass(ref):
+                obj = ref()
+            else:
+                obj = ref
             if obj is not None:
                 file.write('    %s\n' % repr(obj))
 
-def dumpLoggedInstances(classes, file=sys.stdout):
+def dumpLoggedInstances(classes, file=sys.stdout) -> None:
     for classname in string_to_classes(classes):
         file.write('\n%s:\n' % classname)
         for ref in tracked_classes[classname]:
@@ -81,39 +93,34 @@ def dumpLoggedInstances(classes, file=sys.stdout):
                     file.write('        %20s : %s\n' % (key, value))
 
 
-
 if sys.platform[:5] == "linux":
     # Linux doesn't actually support memory usage stats from getrusage().
-    def memory():
-        mstr = open('/proc/self/stat').read()
+    def memory() -> int:
+        with open('/proc/self/stat') as f:
+            mstr = f.read()
         mstr = mstr.split()[22]
         return int(mstr)
 elif sys.platform[:6] == 'darwin':
     #TODO really get memory stats for OS X
-    def memory():
+    def memory() -> int:
         return 0
+elif sys.platform == 'win32':
+    from SCons.compat.win32 import get_peak_memory_usage
+    memory = get_peak_memory_usage
 else:
     try:
         import resource
     except ImportError:
-        try:
-            import win32process
-            import win32api
-        except ImportError:
-            def memory():
-                return 0
-        else:
-            def memory():
-                process_handle = win32api.GetCurrentProcess()
-                memory_info = win32process.GetProcessMemoryInfo( process_handle )
-                return memory_info['PeakWorkingSetSize']
+        def memory() -> int:
+            return 0
     else:
-        def memory():
+        def memory() -> int:
             res = resource.getrusage(resource.RUSAGE_SELF)
             return res[4]
 
-# returns caller's stack
+
 def caller_stack():
+    """return caller's stack"""
     import traceback
     tb = traceback.extract_stack()
     # strip itself and the caller from the output
@@ -128,8 +135,12 @@ def caller_stack():
 caller_bases = {}
 caller_dicts = {}
 
-# trace a caller's stack
-def caller_trace(back=0):
+def caller_trace(back: int=0) -> None:
+    """
+    Trace caller stack and save info into global dicts, which
+    are printed automatically at the end of SCons execution.
+    """
+    global caller_bases, caller_dicts
     import traceback
     tb = traceback.extract_stack(limit=3+back)
     tb.reverse()
@@ -145,7 +156,7 @@ def caller_trace(back=0):
         callee = caller
 
 # print a single caller and its callers, if any
-def _dump_one_caller(key, file, level=0):
+def _dump_one_caller(key, file, level: int=0) -> None:
     leader = '      '*level
     for v,c in sorted([(-v,c) for c,v in caller_dicts[key].items()]):
         file.write("%s  %6d %s:%d(%s)\n" % ((leader,-v) + func_shorten(c[-3:])))
@@ -153,7 +164,7 @@ def _dump_one_caller(key, file, level=0):
             _dump_one_caller(c, file, level+1)
 
 # print each call tree
-def dump_caller_counts(file=sys.stdout):
+def dump_caller_counts(file=sys.stdout) -> None:
     for k in sorted(caller_bases.keys()):
         file.write("Callers of %s:%d(%s), %d calls:\n"
                     % (func_shorten(k) + (caller_bases[k],)))
@@ -184,42 +195,54 @@ if sys.platform == 'win32':
     TraceDefault = 'con'
 else:
     TraceDefault = '/dev/tty'
-
-TimeStampDefault = None
-StartTime = time.time()
+TimeStampDefault = False
+StartTime = time.perf_counter()
 PreviousTime = StartTime
 
-def Trace(msg, file=None, mode='w', tstamp=None):
-    """Write a trace message to a file.  Whenever a file is specified,
-    it becomes the default for the next call to Trace()."""
+def Trace(msg, tracefile=None, mode: str='w', tstamp: bool=False) -> None:
+    """Write a trace message.
+
+    Write messages when debugging which do not interfere with stdout.
+    Useful in tests, which monitor stdout and would break with
+    unexpected output. Trace messages can go to the console (which is
+    opened as a file), or to a disk file; the tracefile argument persists
+    across calls unless overridden.
+
+    Args:
+        tracefile: file to write trace message to. If omitted,
+          write to the previous trace file (default: console).
+        mode: file open mode (default: 'w')
+        tstamp: write relative timestamps with trace. Outputs time since
+          scons was started, and time since last trace (default: False)
+
+    """
     global TraceDefault
     global TimeStampDefault
     global PreviousTime
-    if file is None:
-        file = TraceDefault
+
+    def trace_cleanup(traceFP) -> None:
+        traceFP.close()
+
+    if tracefile is None:
+        tracefile = TraceDefault
     else:
-        TraceDefault = file
-    if tstamp is None:
+        TraceDefault = tracefile
+    if not tstamp:
         tstamp = TimeStampDefault
     else:
         TimeStampDefault = tstamp
     try:
-        fp = TraceFP[file]
+        fp = TraceFP[tracefile]
     except KeyError:
         try:
-            fp = TraceFP[file] = open(file, mode)
+            fp = TraceFP[tracefile] = open(tracefile, mode)
+            atexit.register(trace_cleanup, fp)
         except TypeError:
             # Assume we were passed an open file pointer.
-            fp = file
+            fp = tracefile
     if tstamp:
-        now = time.time()
+        now = time.perf_counter()
         fp.write('%8.4f %8.4f:  ' % (now - StartTime, now - PreviousTime))
         PreviousTime = now
     fp.write(msg)
     fp.flush()
-
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:

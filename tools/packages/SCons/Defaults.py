@@ -1,16 +1,6 @@
-"""SCons.Defaults
-
-Builders and other things for the local site.  Here's where we'll
-duplicate the functionality of autoconf until we move it into the
-installation procedure or use something like qmconf.
-
-The code that reads the registry to find MSVC components was borrowed
-from distutils.msvccompiler.
-
-"""
-
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -31,25 +21,36 @@ from distutils.msvccompiler.
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #
-from __future__ import division
 
-__revision__ = "src/engine/SCons/Defaults.py  2014/03/02 14:18:15 garyo"
+"""Builders and other things for the local site.
 
+Here's where we'll duplicate the functionality of autoconf until we
+move it into the installation procedure or use something like qmconf.
+
+The code that reads the registry to find MSVC components was borrowed
+from distutils.msvccompiler.
+"""
+
+from __future__ import annotations
 
 import os
-import errno
 import shutil
 import stat
-import time
 import sys
+import time
+from typing import Callable
 
 import SCons.Action
 import SCons.Builder
 import SCons.CacheDir
 import SCons.Environment
+import SCons.Errors
+import SCons.Node.FS
 import SCons.PathList
+import SCons.Scanner.Dir
 import SCons.Subst
 import SCons.Tool
+from SCons.Util import is_List, is_String, is_Sequence, is_Tuple, is_Dict, flatten
 
 # A placeholder for a default Environment (for fetching source files
 # from source code management systems and the like).  This must be
@@ -57,56 +58,52 @@ import SCons.Tool
 # interface.
 _default_env = None
 
+
 # Lazily instantiate the default environment so the overhead of creating
 # it doesn't apply when it's not needed.
-def _fetch_DefaultEnvironment(*args, **kw):
-    """
-    Returns the already-created default construction environment.
-    """
-    global _default_env
+def _fetch_DefaultEnvironment(*args, **kwargs):
+    """Returns the already-created default construction environment."""
     return _default_env
 
-def DefaultEnvironment(*args, **kw):
-    """
-    Initial public entry point for creating the default construction
-    Environment.
 
-    After creating the environment, we overwrite our name
-    (DefaultEnvironment) with the _fetch_DefaultEnvironment() function,
-    which more efficiently returns the initialized default construction
-    environment without checking for its existence.
+def DefaultEnvironment(*args, **kwargs):
+    """Construct the global ("default") construction environment.
 
-    (This function still exists with its _default_check because someone
-    else (*cough* Script/__init__.py *cough*) may keep a reference
-    to this function.  So we can't use the fully functional idiom of
-    having the name originally be a something that *only* creates the
-    construction environment and then overwrites the name.)
+    The environment is provisioned with the values from *kwargs*.
+
+    After the environment is created, this function is replaced with
+    a reference to :func:`_fetch_DefaultEnvironment` which efficiently
+    returns the initialized default construction environment without
+    checking for its existence.
+
+    Historically, some parts of the code held references to this function.
+    Thus it still has the existence check for :data:`_default_env` rather
+    than just blindly creating the environment and overwriting itself.
     """
     global _default_env
     if not _default_env:
-        import SCons.Util
-        _default_env = SCons.Environment.Environment(*args, **kw)
-        if SCons.Util.md5:
-            _default_env.Decider('MD5')
-        else:
-            _default_env.Decider('timestamp-match')
+        _default_env = SCons.Environment.Environment(*args, **kwargs)
+        _default_env.Decider('content')
         global DefaultEnvironment
         DefaultEnvironment = _fetch_DefaultEnvironment
         _default_env._CacheDir_path = None
     return _default_env
+
 
 # Emitters for setting the shared attribute on object files,
 # and an action for checking that all of the source files
 # going into a shared library are, in fact, shared.
 def StaticObjectEmitter(target, source, env):
     for tgt in target:
-        tgt.attributes.shared = None
-    return (target, source)
+        tgt.attributes.shared = False
+    return target, source
+
 
 def SharedObjectEmitter(target, source, env):
     for tgt in target:
         tgt.attributes.shared = 1
-    return (target, source)
+    return target, source
+
 
 def SharedFlagChecker(source, target, env):
     same = env.subst('$STATIC_AND_SHARED_OBJECTS_ARE_THE_SAME')
@@ -115,9 +112,11 @@ def SharedFlagChecker(source, target, env):
             try:
                 shared = src.attributes.shared
             except AttributeError:
-                shared = None
+                shared = False
             if not shared:
-                raise SCons.Errors.UserError("Source file: %s is static and is not compatible with shared target: %s" % (src, target[0]))
+                raise SCons.Errors.UserError(
+                    "Source file: %s is static and is not compatible with shared target: %s" % (src, target[0]))
+
 
 SharedCheck = SCons.Action.Action(SharedFlagChecker, None)
 
@@ -134,7 +133,7 @@ ProgScan = SCons.Tool.ProgramScanner
 # These aren't really tool scanners, so they don't quite belong with
 # the rest of those in Tool/__init__.py, but I'm not sure where else
 # they should go.  Leave them here for now.
-import SCons.Scanner.Dir
+
 DirScanner = SCons.Scanner.Dir.DirScanner()
 DirEntryScanner = SCons.Scanner.Dir.DirEntryScanner()
 
@@ -143,6 +142,9 @@ CAction = SCons.Action.Action("$CCCOM", "$CCCOMSTR")
 ShCAction = SCons.Action.Action("$SHCCCOM", "$SHCCCOMSTR")
 CXXAction = SCons.Action.Action("$CXXCOM", "$CXXCOMSTR")
 ShCXXAction = SCons.Action.Action("$SHCXXCOM", "$SHCXXCOMSTR")
+
+DAction = SCons.Action.Action("$DCOM", "$DCOMSTR")
+ShDAction = SCons.Action.Action("$SHDCOM", "$SHDCOMSTR")
 
 ASAction = SCons.Action.Action("$ASCOM", "$ASCOMSTR")
 ASPPAction = SCons.Action.Action("$ASPPCOM", "$ASPPCOMSTR")
@@ -156,46 +158,180 @@ LdModuleLinkAction = SCons.Action.Action("$LDMODULECOM", "$LDMODULECOMSTR")
 # ways by creating ActionFactory instances.
 ActionFactory = SCons.Action.ActionFactory
 
-def get_paths_str(dest):
-    # If dest is a list, we need to manually call str() on each element
-    if SCons.Util.is_List(dest):
-        elem_strs = []
-        for element in dest:
-            elem_strs.append('"' + str(element) + '"')
-        return '[' + ', '.join(elem_strs) + ']'
+
+def get_paths_str(dest) -> str:
+    """Generates a string from *dest* for use in a strfunction.
+
+    If *dest* is a list, manually converts each elem to a string.
+    """
+    def quote(arg) -> str:
+        return f'"{arg}"'
+
+    if is_List(dest):
+        elem_strs = [quote(d) for d in dest]
+        return f'[{", ".join(elem_strs)}]'
     else:
-        return '"' + str(dest) + '"'
+        return quote(dest)
 
-def chmod_func(dest, mode):
+
+permission_dic = {
+    'u': {
+        'r': stat.S_IRUSR,
+        'w': stat.S_IWUSR,
+        'x': stat.S_IXUSR
+    },
+    'g': {
+        'r': stat.S_IRGRP,
+        'w': stat.S_IWGRP,
+        'x': stat.S_IXGRP
+    },
+    'o': {
+        'r': stat.S_IROTH,
+        'w': stat.S_IWOTH,
+        'x': stat.S_IXOTH
+    }
+}
+
+
+def chmod_func(dest, mode) -> None:
+    """Implementation of the Chmod action function.
+
+    *mode* can be either an integer (normally expressed in octal mode,
+    as in 0o755) or a string following the syntax of the POSIX chmod
+    command (for example "ugo+w"). The latter must be converted, since
+    the underlying Python only takes the numeric form.
+    """
+    from string import digits
     SCons.Node.FS.invalidate_node_memos(dest)
-    if not SCons.Util.is_List(dest):
+    if not is_List(dest):
         dest = [dest]
-    for element in dest:
-        os.chmod(str(element), mode)
+    if is_String(mode) and 0 not in [i in digits for i in mode]:
+        mode = int(mode, 8)
+    if not is_String(mode):
+        for element in dest:
+            os.chmod(str(element), mode)
+    else:
+        mode = str(mode)
+        for operation in mode.split(","):
+            if "=" in operation:
+                operator = "="
+            elif "+" in operation:
+                operator = "+"
+            elif "-" in operation:
+                operator = "-"
+            else:
+                raise SyntaxError("Could not find +, - or =")
+            operation_list = operation.split(operator)
+            if len(operation_list) != 2:
+                raise SyntaxError("More than one operator found")
+            user = operation_list[0].strip().replace("a", "ugo")
+            permission = operation_list[1].strip()
+            new_perm = 0
+            for u in user:
+                for p in permission:
+                    try:
+                        new_perm = new_perm | permission_dic[u][p]
+                    except KeyError:
+                        raise SyntaxError("Unrecognized user or permission format")
+            for element in dest:
+                curr_perm = os.stat(str(element)).st_mode
+                if operator == "=":
+                    os.chmod(str(element), new_perm)
+                elif operator == "+":
+                    os.chmod(str(element), curr_perm | new_perm)
+                elif operator == "-":
+                    os.chmod(str(element), curr_perm & ~new_perm)
 
-def chmod_strfunc(dest, mode):
-    return 'Chmod(%s, 0%o)' % (get_paths_str(dest), mode)
+
+def chmod_strfunc(dest, mode) -> str:
+    """strfunction for the Chmod action function."""
+    if not is_String(mode):
+        return f'Chmod({get_paths_str(dest)}, {mode:#o})'
+    else:
+        return f'Chmod({get_paths_str(dest)}, "{mode}")'
+
+
 
 Chmod = ActionFactory(chmod_func, chmod_strfunc)
 
-def copy_func(dest, src):
+
+
+def copy_func(dest, src, symlinks: bool=True) -> int:
+    """Implementation of the Copy action function.
+
+    Copies *src* to *dest*.  If *src* is a list, *dest* must be
+    a directory, or not exist (will be created).
+
+    Since Python :mod:`shutil` methods, which know nothing about
+    SCons Nodes, will be called to perform the actual copying,
+    args are converted to strings first.
+
+    If *symlinks* evaluates true, then a symbolic link will be
+    shallow copied and recreated as a symbolic link; otherwise, copying
+    a symbolic link will be equivalent to copying the symbolic link's
+    final target regardless of symbolic link depth.
+    """
+
+    dest = str(dest)
+    src = [str(n) for n in src] if is_List(src) else str(src)
+
     SCons.Node.FS.invalidate_node_memos(dest)
-    if SCons.Util.is_List(src) and os.path.isdir(dest):
+    if is_List(src):
+        # this fails only if dest exists and is not a dir
+        try:
+            os.makedirs(dest, exist_ok=True)
+        except FileExistsError:
+            raise SCons.Errors.BuildError(
+                errstr=(
+                    'Error: Copy() called with a list of sources, '
+                    'which requires target to be a directory, '
+                    f'but "{dest}" is not a directory.'
+                )
+            )
         for file in src:
             shutil.copy2(file, dest)
         return 0
+
+    elif os.path.islink(src):
+        if symlinks:
+            try:
+                os.symlink(os.readlink(src), dest)
+            except FileExistsError:
+                raise SCons.Errors.BuildError(
+                    errstr=(
+                        f'Error: Copy() called to create symlink at "{dest}",'
+                        ' but a file already exists at that location.'
+                    )
+                )
+            return 0
+
+        return copy_func(dest, os.path.realpath(src))
+
     elif os.path.isfile(src):
-        return shutil.copy2(src, dest)
+        shutil.copy2(src, dest)
+        return 0
+
     else:
-        return shutil.copytree(src, dest, 1)
+        shutil.copytree(src, dest, symlinks)
+        return 0
 
-Copy = ActionFactory(copy_func,
-                     lambda dest, src: 'Copy("%s", "%s")' % (dest, src),
-                     convert=str)
 
-def delete_func(dest, must_exist=0):
+def copy_strfunc(dest, src, symlinks: bool=True) -> str:
+    """strfunction for the Copy action function."""
+    return f'Copy({get_paths_str(dest)}, {get_paths_str(src)})'
+
+
+Copy = ActionFactory(copy_func, copy_strfunc)
+
+
+def delete_func(dest, must_exist: bool=False) -> None:
+    """Implementation of the Delete action function.
+
+    Lets the Python :func:`os.unlink` raise an error if *dest* does not exist,
+    unless *must_exist* evaluates false (the default).
+    """
     SCons.Node.FS.invalidate_node_memos(dest)
-    if not SCons.Util.is_List(dest):
+    if not is_List(dest):
         dest = [dest]
     for entry in dest:
         entry = str(entry)
@@ -205,46 +341,47 @@ def delete_func(dest, must_exist=0):
             continue
         # os.path.isdir returns True when entry is a link to a dir
         if os.path.isdir(entry) and not os.path.islink(entry):
-            shutil.rmtree(entry, 1)
+            shutil.rmtree(entry, True)
             continue
         os.unlink(entry)
 
-def delete_strfunc(dest, must_exist=0):
-    return 'Delete(%s)' % get_paths_str(dest)
+
+def delete_strfunc(dest, must_exist: bool=False) -> str:
+    """strfunction for the Delete action function."""
+    return f'Delete({get_paths_str(dest)})'
+
 
 Delete = ActionFactory(delete_func, delete_strfunc)
 
-def mkdir_func(dest):
+
+def mkdir_func(dest) -> None:
+    """Implementation of the Mkdir action function."""
     SCons.Node.FS.invalidate_node_memos(dest)
-    if not SCons.Util.is_List(dest):
+    if not is_List(dest):
         dest = [dest]
     for entry in dest:
-        try:
-            os.makedirs(str(entry))
-        except os.error, e:
-            p = str(entry)
-            if (e.args[0] == errno.EEXIST or
-                    (sys.platform=='win32' and e.args[0]==183)) \
-                    and os.path.isdir(str(entry)):
-                pass            # not an error if already exists
-            else:
-                raise
+        os.makedirs(str(entry), exist_ok=True)
 
-Mkdir = ActionFactory(mkdir_func,
-                      lambda dir: 'Mkdir(%s)' % get_paths_str(dir))
 
-def move_func(dest, src):
+Mkdir = ActionFactory(mkdir_func, lambda _dir: f'Mkdir({get_paths_str(_dir)})')
+
+
+def move_func(dest, src) -> None:
+    """Implementation of the Move action function."""
     SCons.Node.FS.invalidate_node_memos(dest)
     SCons.Node.FS.invalidate_node_memos(src)
     shutil.move(src, dest)
 
-Move = ActionFactory(move_func,
-                     lambda dest, src: 'Move("%s", "%s")' % (dest, src),
-                     convert=str)
 
-def touch_func(dest):
+Move = ActionFactory(
+    move_func, lambda dest, src: f'Move("{dest}", "{src}")', convert=str
+)
+
+
+def touch_func(dest) -> None:
+    """Implementation of the Touch action function."""
     SCons.Node.FS.invalidate_node_memos(dest)
-    if not SCons.Util.is_List(dest):
+    if not is_List(dest):
         dest = [dest]
     for file in dest:
         file = str(file)
@@ -252,34 +389,48 @@ def touch_func(dest):
         if os.path.exists(file):
             atime = os.path.getatime(file)
         else:
-            open(file, 'w')
-            atime = mtime
+            with open(file, 'w'):
+                atime = mtime
         os.utime(file, (atime, mtime))
 
-Touch = ActionFactory(touch_func,
-                      lambda file: 'Touch(%s)' % get_paths_str(file))
+
+Touch = ActionFactory(touch_func, lambda file: f'Touch({get_paths_str(file)})')
+
 
 # Internal utility functions
 
-def _concat(prefix, list, suffix, env, f=lambda x: x, target=None, source=None):
+# pylint: disable-msg=too-many-arguments
+def _concat(prefix, items_iter, suffix, env, f=lambda x: x, target=None, source=None, affect_signature: bool=True):
     """
-    Creates a new list from 'list' by first interpolating each element
+    Creates a new list from 'items_iter' by first interpolating each element
     in the list using the 'env' dictionary and then calling f on the
     list, and finally calling _concat_ixes to concatenate 'prefix' and
     'suffix' onto each element of the list.
     """
-    if not list:
-        return list
 
-    l = f(SCons.PathList.PathList(list).subst_path(env, target, source))
+    if not items_iter:
+        return items_iter
+
+    l = f(SCons.PathList.PathList(items_iter).subst_path(env, target, source))
     if l is not None:
-        list = l
+        items_iter = l
 
-    return _concat_ixes(prefix, list, suffix, env)
+    if not affect_signature:
+        value = ['$(']
+    else:
+        value = []
+    value += _concat_ixes(prefix, items_iter, suffix, env)
 
-def _concat_ixes(prefix, list, suffix, env):
+    if not affect_signature:
+        value += ["$)"]
+
+    return value
+# pylint: enable-msg=too-many-arguments
+
+
+def _concat_ixes(prefix, items_iter, suffix, env):
     """
-    Creates a new list from 'list' by concatenating the 'prefix' and
+    Creates a new list from 'items_iter' by concatenating the 'prefix' and
     'suffix' arguments onto each element of the list.  A trailing space
     on 'prefix' or leading space on 'suffix' will cause them to be put
     into separate list elements rather than being concatenated.
@@ -291,7 +442,7 @@ def _concat_ixes(prefix, list, suffix, env):
     prefix = str(env.subst(prefix, SCons.Subst.SUBST_RAW))
     suffix = str(env.subst(suffix, SCons.Subst.SUBST_RAW))
 
-    for x in list:
+    for x in flatten(items_iter):
         if isinstance(x, SCons.Node.FS.File):
             result.append(x)
             continue
@@ -310,20 +461,40 @@ def _concat_ixes(prefix, list, suffix, env):
                 if suffix[0] == ' ':
                     result.append(suffix[1:])
                 elif x[-len(suffix):] != suffix:
-                    result[-1] = result[-1]+suffix
+                    result[-1] = result[-1] + suffix
 
     return result
 
-def _stripixes(prefix, itms, suffix, stripprefixes, stripsuffixes, env, c=None):
+
+def _stripixes(
+    prefix: str,
+    items,
+    suffix: str,
+    stripprefixes: list[str],
+    stripsuffixes: list[str],
+    env,
+    literal_prefix: str = "",
+    c: Callable[[list], list] = None,
+) -> list:
+    """Returns a list with text added to items after first stripping them.
+
+    A companion to :func:`_concat_ixes`, used by tools (like the GNU
+    linker) that need to turn something like ``libfoo.a`` into ``-lfoo``.
+    *stripprefixes* and *stripsuffixes* are stripped from *items*.
+    Calls function *c* to postprocess the result.
+
+    Args:
+        prefix: string to prepend to elements
+        items: string or iterable to transform
+        suffix: string to append to elements
+        stripprefixes: prefix string(s) to strip from elements
+        stripsuffixes: suffix string(s) to strip from elements
+        env: construction environment for variable interpolation
+        c: optional function to perform a transformation on the list.
+           The default is `None`, which will select :func:`_concat_ixes`.
     """
-    This is a wrapper around _concat()/_concat_ixes() that checks for
-    the existence of prefixes or suffixes on list items and strips them
-    where it finds them.  This is used by tools (like the GNU linker)
-    that need to turn something like 'libfoo.a' into '-lfoo'.
-    """
-    
-    if not itms:
-        return itms
+    if not items:
+        return items
 
     if not callable(c):
         env_c = env['_concat']
@@ -335,18 +506,30 @@ def _stripixes(prefix, itms, suffix, stripprefixes, stripsuffixes, env, c=None):
             c = env_c
         else:
             c = _concat_ixes
-    
-    stripprefixes = list(map(env.subst, SCons.Util.flatten(stripprefixes)))
-    stripsuffixes = list(map(env.subst, SCons.Util.flatten(stripsuffixes)))
+
+    stripprefixes = list(map(env.subst, flatten(stripprefixes)))
+    stripsuffixes = list(map(env.subst, flatten(stripsuffixes)))
+
+    # This is a little funky: if literal_prefix is the same as os.pathsep
+    # (e.g. both ':'), the normal conversion to a PathList will drop the
+    # literal_prefix prefix. Tell it not to split in that case, which *should*
+    # be okay because if we come through here, we're normally processing
+    # library names and won't have strings like "path:secondpath:thirdpath"
+    # which is why PathList() otherwise wants to split strings.
+    do_split = not literal_prefix == os.pathsep
 
     stripped = []
-    for l in SCons.PathList.PathList(itms).subst_path(env, None, None):
+    for l in SCons.PathList.PathList(items, do_split).subst_path(env, None, None):
         if isinstance(l, SCons.Node.FS.File):
             stripped.append(l)
             continue
 
-        if not SCons.Util.is_String(l):
+        if not is_String(l):
             l = str(l)
+
+        if literal_prefix and l.startswith(literal_prefix):
+            stripped.append(l)
+            continue
 
         for stripprefix in stripprefixes:
             lsp = len(stripprefix)
@@ -366,90 +549,126 @@ def _stripixes(prefix, itms, suffix, stripprefixes, stripsuffixes, env, c=None):
 
     return c(prefix, stripped, suffix, env)
 
-def processDefines(defs):
-    """process defines, resolving strings, lists, dictionaries, into a list of
-    strings
-    """
-    if SCons.Util.is_List(defs):
-        l = []
-        for d in defs:
-            if d is None:
-                continue
-            elif SCons.Util.is_List(d) or isinstance(d, tuple):
-                if len(d) >= 2:
-                    l.append(str(d[0]) + '=' + str(d[1]))
-                else:
-                    l.append(str(d[0]))
-            elif SCons.Util.is_Dict(d):
-                for macro,value in d.iteritems():
-                    if value is not None:
-                        l.append(str(macro) + '=' + str(value))
-                    else:
-                        l.append(str(macro))
-            elif SCons.Util.is_String(d):
-                l.append(str(d))
-            else:
-                raise SCons.Errors.UserError("DEFINE %s is not a list, dict, string or None."%repr(d))
-    elif SCons.Util.is_Dict(defs):
-        # The items in a dictionary are stored in random order, but
-        # if the order of the command-line options changes from
-        # invocation to invocation, then the signature of the command
-        # line will change and we'll get random unnecessary rebuilds.
-        # Consequently, we have to sort the keys to ensure a
-        # consistent order...
-        l = []
-        for k,v in sorted(defs.items()):
-            if v is None:
-                l.append(str(k))
-            else:
-                l.append(str(k) + '=' + str(v))
-    else:
-        l = [str(defs)]
-    return l
 
-def _defines(prefix, defs, suffix, env, c=_concat_ixes):
-    """A wrapper around _concat_ixes that turns a list or string
+def processDefines(defs) -> list[str]:
+    """Return list of strings for preprocessor defines from *defs*.
+
+    Resolves the different forms ``CPPDEFINES`` can be assembled in:
+    if the Append/Prepend routines are used beyond a initial setting it
+    will be a deque, but if written to only once (Environment initializer,
+    or direct write) it can be a multitude of types.
+
+    Any prefix/suffix is handled elsewhere (usually :func:`_concat_ixes`).
+
+    .. versionchanged:: 4.5.0
+       Bare tuples are now treated the same as tuple-in-sequence, assumed
+       to describe a valued macro. Bare strings are now split on space.
+       A dictionary is no longer sorted before handling.
+    """
+    dlist = []
+    if is_List(defs):
+        for define in defs:
+            if define is None:
+                continue
+            elif is_Sequence(define):
+                if len(define) > 2:
+                    raise SCons.Errors.UserError(
+                        f"Invalid tuple in CPPDEFINES: {define!r}, "
+                        "must be a tuple with only two elements"
+                    )
+                name, *value = define
+                if value and value[0] is not None:
+                    # TODO: do we need to quote value if it contains space?
+                    dlist.append(f"{name}={value[0]}")
+                else:
+                    dlist.append(str(define[0]))
+            elif is_Dict(define):
+                for macro, value in define.items():
+                    if value is not None:
+                        # TODO: do we need to quote value if it contains space?
+                        dlist.append(f"{macro}={value}")
+                    else:
+                        dlist.append(str(macro))
+            elif is_String(define):
+                dlist.append(str(define))
+            else:
+                raise SCons.Errors.UserError(
+                    f"CPPDEFINES entry {define!r} is not a tuple, list, "
+                    "dict, string or None."
+                )
+    elif is_Tuple(defs):
+        if len(defs) > 2:
+            raise SCons.Errors.UserError(
+                f"Invalid tuple in CPPDEFINES: {defs!r}, "
+                "must be a tuple with only two elements"
+            )
+        name, *value = defs
+        if value and value[0] is not None:
+            # TODO: do we need to quote value if it contains space?
+            dlist.append(f"{name}={value[0]}")
+        else:
+            dlist.append(str(defs[0]))
+    elif is_Dict(defs):
+        for macro, value in defs.items():
+            if value is None:
+                dlist.append(str(macro))
+            else:
+                dlist.append(f"{macro}={value}")
+    elif is_String(defs):
+        return defs.split()
+    else:
+        dlist.append(str(defs))
+
+    return dlist
+
+
+def _defines(prefix, defs, suffix, env, target=None, source=None, c=_concat_ixes):
+    """A wrapper around :func:`_concat_ixes` that turns a list or string
     into a list of C preprocessor command-line definitions.
     """
+    return c(prefix, env.subst_list(processDefines(defs), target=target, source=source), suffix, env)
 
-    return c(prefix, env.subst_path(processDefines(defs)), suffix, env)
-    
-class NullCmdGenerator(object):
-    """This is a callable class that can be used in place of other
-    command generators if you don't want them to do anything.
 
-    The __call__ method for this class simply returns the thing
-    you instantiated it with.
+class NullCmdGenerator:
+    """Callable class for use as a no-effect command generator.
 
-    Example usage:
-    env["DO_NOTHING"] = NullCmdGenerator
-    env["LINKCOM"] = "${DO_NOTHING('$LINK $SOURCES $TARGET')}"
+    The ``__call__`` method for this class simply returns the thing
+    you instantiated it with. Example usage::
+
+      env["DO_NOTHING"] = NullCmdGenerator
+      env["LINKCOM"] = "${DO_NOTHING('$LINK $SOURCES $TARGET')}"
     """
 
-    def __init__(self, cmd):
+    def __init__(self, cmd) -> None:
         self.cmd = cmd
 
     def __call__(self, target, source, env, for_signature=None):
         return self.cmd
 
-class Variable_Method_Caller(object):
+
+class Variable_Method_Caller:
     """A class for finding a construction variable on the stack and
     calling one of its methods.
 
-    We use this to support "construction variables" in our string
-    eval()s that actually stand in for methods--specifically, use
-    of "RDirs" in call to _concat that should actually execute the
-    "TARGET.RDirs" method.  (We used to support this by creating a little
-    "build dictionary" that mapped RDirs to the method, but this got in
-    the way of Memoizing construction environments, because we had to
-    create new environment objects to hold the variables.)
+    Used to support "construction variables" appearing in string
+    ``eval``s that actually stand in for methods--specifically, the use
+    of "RDirs" in a call to :func:`_concat` that should actually execute the
+    ``TARGET.RDirs`` method.
+
+    Historical note: This was formerly supported by creating a little
+    "build dictionary" that mapped RDirs to the method, but this got
+    in the way of Memoizing construction environments, because we had to
+    create new environment objects to hold the variables.
     """
-    def __init__(self, variable, method):
+
+    def __init__(self, variable, method) -> None:
         self.variable = variable
         self.method = method
+
     def __call__(self, *args, **kw):
-        try: 1//0
-        except ZeroDivisionError: 
+        try:
+            1 // 0
+        except ZeroDivisionError:
             # Don't start iterating with the current stack-frame to
             # prevent creating reference cycles (f_back is safe).
             frame = sys.exc_info()[2].tb_frame.f_back
@@ -463,32 +682,79 @@ class Variable_Method_Caller(object):
             frame = frame.f_back
         return None
 
-ConstructionEnvironment = {
-    'BUILDERS'      : {},
-    'SCANNERS'      : [],
-    'CONFIGUREDIR'  : '#/.sconf_temp',
-    'CONFIGURELOG'  : '#/config.log',
-    'CPPSUFFIXES'   : SCons.Tool.CSuffixes,
-    'DSUFFIXES'     : SCons.Tool.DSuffixes,
-    'ENV'           : {},
-    'IDLSUFFIXES'   : SCons.Tool.IDLSuffixes,
-#    'LATEXSUFFIXES' : SCons.Tool.LaTeXSuffixes, # moved to the TeX tools generate functions
-    '_concat'       : _concat,
-    '_defines'      : _defines,
-    '_stripixes'    : _stripixes,
-    '_LIBFLAGS'     : '${_concat(LIBLINKPREFIX, LIBS, LIBLINKSUFFIX, __env__)}',
-    '_LIBDIRFLAGS'  : '$( ${_concat(LIBDIRPREFIX, LIBPATH, LIBDIRSUFFIX, __env__, RDirs, TARGET, SOURCE)} $)',
-    '_CPPINCFLAGS'  : '$( ${_concat(INCPREFIX, CPPPATH, INCSUFFIX, __env__, RDirs, TARGET, SOURCE)} $)',
-    '_CPPDEFFLAGS'  : '${_defines(CPPDEFPREFIX, CPPDEFINES, CPPDEFSUFFIX, __env__)}',
-    'TEMPFILE'      : NullCmdGenerator,
-    'Dir'           : Variable_Method_Caller('TARGET', 'Dir'),
-    'Dirs'          : Variable_Method_Caller('TARGET', 'Dirs'),
-    'File'          : Variable_Method_Caller('TARGET', 'File'),
-    'RDirs'         : Variable_Method_Caller('TARGET', 'RDirs'),
-}
 
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:
+def __libversionflags(env, version_var, flags_var):
+    """
+    if version_var is not empty, returns env[flags_var], otherwise returns None
+
+    Args:
+        env:
+        version_var:
+        flags_var:
+
+    Returns:
+    """
+    try:
+        if env.subst('$' + version_var):
+            return env[flags_var]
+    except KeyError:
+        pass
+    return None
+
+
+def __lib_either_version_flag(env, version_var1, version_var2, flags_var):
+    """
+    if $version_var1 or $version_var2 is not empty, returns env[flags_var], otherwise returns None
+
+    Args:
+        env:
+        version_var1:
+        version_var2:
+        flags_var:
+
+    Returns:
+    """
+    try:
+        if env.subst('$' + version_var1) or env.subst('$' + version_var2):
+            return env[flags_var]
+    except KeyError:
+        pass
+    return None
+
+
+
+
+
+ConstructionEnvironment = {
+    'BUILDERS': {},
+    'SCANNERS': [SCons.Tool.SourceFileScanner],
+    'CONFIGUREDIR': '#/.sconf_temp',
+    'CONFIGURELOG': '#/config.log',
+    'CPPSUFFIXES': SCons.Tool.CSuffixes,
+    'DSUFFIXES': SCons.Tool.DSuffixes,
+    'ENV': {},
+    'IDLSUFFIXES': SCons.Tool.IDLSuffixes,
+    '_concat': _concat,
+    '_defines': _defines,
+    '_stripixes': _stripixes,
+    '_LIBFLAGS': '${_concat(LIBLINKPREFIX, LIBS, LIBLINKSUFFIX, __env__)}',
+
+    '_LIBDIRFLAGS': '${_concat(LIBDIRPREFIX, LIBPATH, LIBDIRSUFFIX, __env__, RDirs, TARGET, SOURCE, affect_signature=False)}',
+    '_CPPINCFLAGS': '${_concat(INCPREFIX, CPPPATH, INCSUFFIX, __env__, RDirs, TARGET, SOURCE, affect_signature=False)}',
+
+    '_CPPDEFFLAGS': '${_defines(CPPDEFPREFIX, CPPDEFINES, CPPDEFSUFFIX, __env__, TARGET, SOURCE)}',
+
+    '__libversionflags': __libversionflags,
+    '__SHLIBVERSIONFLAGS': '${__libversionflags(__env__,"SHLIBVERSION","_SHLIBVERSIONFLAGS")}',
+    '__LDMODULEVERSIONFLAGS': '${__libversionflags(__env__,"LDMODULEVERSION","_LDMODULEVERSIONFLAGS")}',
+    '__DSHLIBVERSIONFLAGS': '${__libversionflags(__env__,"DSHLIBVERSION","_DSHLIBVERSIONFLAGS")}',
+    '__lib_either_version_flag': __lib_either_version_flag,
+
+    'TEMPFILE': NullCmdGenerator,
+    'TEMPFILEARGJOIN': ' ',
+    'TEMPFILEARGESCFUNC': SCons.Subst.quote_spaces,
+    'Dir': Variable_Method_Caller('TARGET', 'Dir'),
+    'Dirs': Variable_Method_Caller('TARGET', 'Dirs'),
+    'File': Variable_Method_Caller('TARGET', 'File'),
+    'RDirs': Variable_Method_Caller('TARGET', 'RDirs'),
+}

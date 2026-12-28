@@ -1,5 +1,6 @@
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -20,11 +21,7 @@
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-__revision__ = "src/engine/SCons/Script/Interactive.py  2014/03/02 14:18:15 garyo"
-
-__doc__ = """
-SCons interactive mode
-"""
+"""SCons interactive mode. """
 
 # TODO:
 #
@@ -32,7 +29,7 @@ SCons interactive mode
 # of its own, which might or might not be a good thing.  Nevertheless,
 # here are some enhancements that will probably be requested some day
 # and are worth keeping in mind (assuming this takes off):
-# 
+#
 # - A command to re-read / re-load the SConscript files.  This may
 #   involve allowing people to specify command-line options (e.g. -f,
 #   -I, --no-site-dir) that affect how the SConscript files are read.
@@ -98,17 +95,14 @@ except ImportError:
 
 class SConsInteractiveCmd(cmd.Cmd):
     """\
-    build [TARGETS]         Build the specified TARGETS and their dependencies.
-                            'b' is a synonym.
-    clean [TARGETS]         Clean (remove) the specified TARGETS and their
-                            dependencies.  'c' is a synonym.
-    exit                    Exit SCons interactive mode.
-    help [COMMAND]          Prints help for the specified COMMAND.  'h' and
-                            '?' are synonyms.
-    shell [COMMANDLINE]     Execute COMMANDLINE in a subshell.  'sh' and '!'
-                            are synonyms.
-    version                 Prints SCons version information.
-    """
+
+build [TARGETS]         Build the specified TARGETS and their dependencies. 'b' is a synonym.
+clean [TARGETS]         Clean (remove) the specified TARGETS and their dependencies.  'c' is a synonym.
+exit                    Exit SCons interactive mode.
+help [COMMAND]          Prints help for the specified COMMAND.  'h' and '?' are synonyms.
+shell [COMMANDLINE]     Execute COMMANDLINE in a subshell.  'sh' and '!' are synonyms.
+version                 Prints SCons version information.
+"""
 
     synonyms = {
         'b'     : 'build',
@@ -118,7 +112,7 @@ class SConsInteractiveCmd(cmd.Cmd):
         'sh'    : 'shell',
     }
 
-    def __init__(self, **kw):
+    def __init__(self, **kw) -> None:
         cmd.Cmd.__init__(self)
         for key, val in kw.items():
             setattr(self, key, val)
@@ -128,13 +122,13 @@ class SConsInteractiveCmd(cmd.Cmd):
         else:
             self.shell_variable = 'SHELL'
 
-    def default(self, argv):
-        print "*** Unknown command: %s" % argv[0]
+    def default(self, argv) -> None:
+        print("*** Unknown command: %s" % argv[0])
 
     def onecmd(self, line):
         line = line.strip()
         if not line:
-            print self.lastcmd
+            print(self.lastcmd)
             return self.emptyline()
         self.lastcmd = line
         if line[0] == '!':
@@ -154,7 +148,7 @@ class SConsInteractiveCmd(cmd.Cmd):
                 return self.default(argv)
             return func(argv)
 
-    def do_build(self, argv):
+    def do_build(self, argv) -> None:
         """\
         build [TARGETS]         Build the specified TARGETS and their
                                 dependencies.  'b' is a synonym.
@@ -219,11 +213,11 @@ class SConsInteractiveCmd(cmd.Cmd):
         seen_nodes = {}
 
         def get_unseen_children(node, parent, seen_nodes=seen_nodes):
-            def is_unseen(node, seen_nodes=seen_nodes):
+            def is_unseen(node, seen_nodes=seen_nodes) -> bool:
                 return node not in seen_nodes
-            return list(filter(is_unseen, node.children(scan=1)))
+            return [child for child in node.children(scan=True) if is_unseen(child)]
 
-        def add_to_seen_nodes(node, parent, seen_nodes=seen_nodes):
+        def add_to_seen_nodes(node, parent, seen_nodes=seen_nodes) -> None:
             seen_nodes[node] = 1
 
             # If this file is in a VariantDir and has a
@@ -263,7 +257,12 @@ class SConsInteractiveCmd(cmd.Cmd):
             #    from SCons.Debug import Trace
             #    Trace('node %s, ref_count %s !!!\n' % (node, node.ref_count))
 
-        SCons.SConsign.Reset()
+        # TODO: REMOVE WPD DEBUG 02/14/2022
+        # This call was clearing the list of sconsign files to be written, so it would
+        # only write the results of the first build command. All others wouldn't be written
+        # to .SConsign.
+        # Pretty sure commenting this out is the correct fix.
+        # SCons.SConsign.Reset()
         SCons.Script.Main.progress_display("scons: done clearing node information.")
 
     def do_clean(self, argv):
@@ -273,11 +272,11 @@ class SConsInteractiveCmd(cmd.Cmd):
         """
         return self.do_build(['build', '--clean'] + argv[1:])
 
-    def do_EOF(self, argv):
-        print
+    def do_EOF(self, argv) -> None:
+        print()
         self.do_exit(argv)
 
-    def _do_one_help(self, arg):
+    def _do_one_help(self, arg) -> None:
         try:
             # If help_<arg>() exists, then call it.
             func = getattr(self, 'help_' + arg)
@@ -304,14 +303,8 @@ class SConsInteractiveCmd(cmd.Cmd):
         return self._strip_initial_spaces(doc)
 
     def _strip_initial_spaces(self, s):
-        #lines = s.split('\n')
         lines = s.split('\n')
         spaces = re.match(' *', lines[0]).group(0)
-        #def strip_spaces(l):
-        #    if l.startswith(spaces):
-        #        l = l[len(spaces):]
-        #    return l
-        #return '\n'.join([ strip_spaces(l) for l in lines ])
         def strip_spaces(l, spaces=spaces):
             if l[:len(spaces)] == spaces:
                 l = l[len(spaces):]
@@ -319,13 +312,13 @@ class SConsInteractiveCmd(cmd.Cmd):
         lines = list(map(strip_spaces, lines))
         return '\n'.join(lines)
 
-    def do_exit(self, argv):
+    def do_exit(self, argv) -> None:
         """\
         exit                    Exit SCons interactive mode.
         """
         sys.exit(0)
 
-    def do_help(self, argv):
+    def do_help(self, argv) -> None:
         """\
         help [COMMAND]          Prints help for the specified COMMAND.  'h'
                                 and '?' are synonyms.
@@ -342,7 +335,7 @@ class SConsInteractiveCmd(cmd.Cmd):
                 sys.stdout.write(doc + '\n')
                 sys.stdout.flush()
 
-    def do_shell(self, argv):
+    def do_shell(self, argv) -> None:
         """\
         shell [COMMANDLINE]     Execute COMMANDLINE in a subshell.  'sh' and
                                 '!' are synonyms.
@@ -353,22 +346,22 @@ class SConsInteractiveCmd(cmd.Cmd):
             argv = os.environ[self.shell_variable]
         try:
             # Per "[Python-Dev] subprocess insufficiently platform-independent?"
-            # http://mail.python.org/pipermail/python-dev/2008-August/081979.html "+
+            # https://mail.python.org/pipermail/python-dev/2008-August/081979.html "+
             # Doing the right thing with an argument list currently
             # requires different shell= values on Windows and Linux.
             p = subprocess.Popen(argv, shell=(sys.platform=='win32'))
-        except EnvironmentError, e:
+        except OSError as e:
             sys.stderr.write('scons: %s: %s\n' % (argv[0], e.strerror))
         else:
             p.wait()
 
-    def do_version(self, argv):
+    def do_version(self, argv) -> None:
         """\
         version                 Prints SCons version information.
         """
         sys.stdout.write(self.parser.version + '\n')
 
-def interact(fs, parser, options, targets, target_top):
+def interact(fs, parser, options, targets, target_top) -> None:
     c = SConsInteractiveCmd(prompt = 'scons>>> ',
                             fs = fs,
                             parser = parser,
@@ -376,9 +369,3 @@ def interact(fs, parser, options, targets, target_top):
                             targets = targets,
                             target_top = target_top)
     c.cmdloop()
-
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:

@@ -1,21 +1,6 @@
-"""engine.SCons.Variables.EnumVariable
-
-This file defines the option type for SCons allowing only specified
-input-values.
-
-Usage example:
-
-  opts = Variables()
-  opts.Add(EnumVariable('debug', 'debug output and symbols', 'no',
-                      allowed_values=('yes', 'no', 'full'),
-                      map={}, ignorecase=2))
-  ...
-  if env['debug'] == 'full':
-    ...
-"""
-
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -35,69 +20,123 @@ Usage example:
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-__revision__ = "src/engine/SCons/Variables/EnumVariable.py  2014/03/02 14:18:15 garyo"
+"""Variable type for enumeration Variables.
+
+Enumeration variables allow selection of one from a specified set of values.
+
+Usage example::
+
+    opts = Variables()
+    opts.Add(
+        EnumVariable(
+            'debug',
+            help='debug output and symbols',
+            default='no',
+            allowed_values=('yes', 'no', 'full'),
+            map={},
+            ignorecase=2,
+        )
+    )
+    env = Environment(variables=opts)
+    if env['debug'] == 'full':
+        ...
+"""
+
+from __future__ import annotations
+
+from typing import Callable
+
+import SCons.Errors
 
 __all__ = ['EnumVariable',]
 
 
-import SCons.Errors
+def _validator(key, val, env, vals) -> None:
+    """Validate that val is in vals.
 
-def _validator(key, val, env, vals):
-    if not val in vals:
-        raise SCons.Errors.UserError(
-            'Invalid value for option %s: %s.  Valid values are: %s' % (key, val, vals))
-
-
-def EnumVariable(key, help, default, allowed_values, map={}, ignorecase=0):
+    Usable as the base for :class:`EnumVariable` validators.
     """
-    The input parameters describe a option with only certain values
-    allowed. They are returned with an appropriate converter and
-    validator appended. The result is usable for input to
-    Variables.Add().
+    if val not in vals:
+        msg = (
+            f"Invalid value for enum variable {key!r}: {val!r}. "
+            f"Valid values are: {vals}"
+        )
+        raise SCons.Errors.UserError(msg) from None
 
-    'key' and 'default' are the values to be passed on to Variables.Add().
 
-    'help' will be appended by the allowed values automatically
+# lint: W0622: Redefining built-in 'help' (redefined-builtin)
+# lint:  W0622: Redefining built-in 'map' (redefined-builtin)
+def EnumVariable(
+    key,
+    help: str,
+    default: str,
+    allowed_values: list[str],
+    map: dict | None = None,
+    ignorecase: int = 0,
+) -> tuple[str, str, str, Callable, Callable]:
+    """Return a tuple describing an enumaration SCons Variable.
 
-    'allowed_values' is a list of strings, which are allowed as values
-    for this option.
+    An Enum Variable is an abstraction that allows choosing one
+    value from a provided list of possibilities (*allowed_values*).
+    The value of *ignorecase* defines the behavior of the
+    validator and converter: if ``0``, the validator/converter are
+    case-sensitive; if ``1``, the validator/converter are case-insensitive;
+    if ``2``, the validator/converter are case-insensitive and the
+    converted value will always be lower-case.
 
-    The 'map'-dictionary may be used for converting the input value
-    into canonical values (eg. for aliases).
+    Arguments:
+       key: the name of the variable.
+       default: default value, passed directly through to the return tuple.
+       help: descriptive part of the help text,
+          will have the allowed values automatically appended.
+       allowed_values: the values for the choice.
+       map: optional dictionary which may be used for converting the
+          input value into canonical values (e.g. for aliases).
+       ignorecase: defines the behavior of the validator and converter.
 
-    'ignorecase' defines the behaviour of the validator:
-
-    If ignorecase == 0, the validator/converter are case-sensitive.
-    If ignorecase == 1, the validator/converter are case-insensitive.
-    If ignorecase == 2, the validator/converter is case-insensitive and
-                        the converted value will always be lower-case.
-
-    The 'validator' tests whether the value is in the list of allowed
-    values. The 'converter' converts input values according to the
-    given 'map'-dictionary (unmapped input values are returned
-    unchanged). 
+    Returns:
+       A tuple including an appropriate converter and validator.
+       The result is usable as input to :meth:`~SCons.Variables.Variables.Add`.
+       and :meth:`~SCons.Variables.Variables.AddVariables`.
     """
-    help = '%s (%s)' % (help, '|'.join(allowed_values))
+    # these are all inner functions so they can access EnumVariable locals.
+    def validator_rcase(key, val, env):
+        """Case-respecting validator."""
+        return _validator(key, val, env, allowed_values)
+
+    def validator_icase(key, val, env):
+        """Case-ignoring validator."""
+        return _validator(key, val.lower(), env, allowed_values)
+
+    def converter_rcase(val):
+        """Case-respecting converter."""
+        return map.get(val, val)
+
+    def converter_icase(val):
+        """Case-ignoring converter."""
+        return map.get(val.lower(), val)
+
+    def converter_lcase(val):
+        """Case-lowering converter."""
+        return map.get(val.lower(), val).lower()
+
+    if map is None:
+        map = {}
+    help = f"{help} ({'|'.join(allowed_values)})"
+
     # define validator
-    if ignorecase >= 1:
-        validator = lambda key, val, env: \
-                    _validator(key, val.lower(), env, allowed_values)
+    if ignorecase:
+        validator = validator_icase
     else:
-        validator = lambda key, val, env: \
-                    _validator(key, val, env, allowed_values)
+        validator = validator_rcase
+
     # define converter
     if ignorecase == 2:
-        converter = lambda val: map.get(val.lower(), val).lower()
+        converter = converter_lcase
     elif ignorecase == 1:
-        converter = lambda val: map.get(val.lower(), val)
+        converter = converter_icase
     else:
-        converter = lambda val: map.get(val, val)
-    return (key, help, default, validator, converter)
+        converter = converter_rcase
 
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:
+    return key, help, default, validator, converter

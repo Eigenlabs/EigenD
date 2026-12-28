@@ -1,14 +1,6 @@
-
-"""scons.Node.Alias
-
-Alias nodes.
-
-This creates a hash of global Aliases (dummy targets).
-
-"""
-
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -28,18 +20,27 @@ This creates a hash of global Aliases (dummy targets).
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-__revision__ = "src/engine/SCons/Node/Alias.py  2014/03/02 14:18:15 garyo"
+"""Alias nodes.
+
+This creates a hash of global Aliases (dummy targets).
+"""
+
+from __future__ import annotations
 
 import collections
+from typing import TYPE_CHECKING
 
 import SCons.Errors
 import SCons.Node
 import SCons.Util
+from SCons.Util import hash_signature
+
+if TYPE_CHECKING:
+    from SCons.Node.FS import Dir
 
 class AliasNameSpace(collections.UserDict):
-    def Alias(self, name, **kw):
+    def Alias(self, name: str | Alias, **kw) -> Alias:
         if isinstance(name, SCons.Node.Alias.Alias):
             return name
         try:
@@ -49,55 +50,59 @@ class AliasNameSpace(collections.UserDict):
             self[name] = a
         return a
 
-    def lookup(self, name, **kw):
+    def lookup(self, name: str, **kw) -> Alias | None:
         try:
             return self[name]
         except KeyError:
             return None
 
 class AliasNodeInfo(SCons.Node.NodeInfoBase):
-    current_version_id = 1
+    __slots__ = ('csig',)
+    current_version_id = 2
     field_list = ['csig']
     def str_to_node(self, s):
         return default_ans.Alias(s)
 
 class AliasBuildInfo(SCons.Node.BuildInfoBase):
-    current_version_id = 1
+    __slots__ = ()
+    current_version_id = 2
 
 class Alias(SCons.Node.Node):
 
     NodeInfo = AliasNodeInfo
     BuildInfo = AliasBuildInfo
 
-    def __init__(self, name):
-        SCons.Node.Node.__init__(self)
+    def __init__(self, name: str) -> None:
+        super().__init__()
         self.name = name
+        self.changed_since_last_build = 1
+        self.store_info = 0
 
-    def str_for_display(self):
+    def str_for_display(self) -> str:
         return '"' + self.__str__() + '"'
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.name
 
-    def make_ready(self):
+    def make_ready(self) -> None:
         self.get_csig()
 
     really_build = SCons.Node.Node.build
     is_up_to_date = SCons.Node.Node.children_are_up_to_date
 
-    def is_under(self, dir):
+    def is_under(self, dir: Dir) -> bool:
         # Make Alias nodes get built regardless of
         # what directory scons was run from. Alias nodes
         # are outside the filesystem:
-        return 1
+        return True
 
-    def get_contents(self):
+    def get_contents(self) -> str:
         """The contents of an alias is the concatenation
         of the content signatures of all its sources."""
         childsigs = [n.get_csig() for n in self.children()]
         return ''.join(childsigs)
 
-    def sconsign(self):
+    def sconsign(self) -> None:
         """An Alias is not recorded in .sconsign files"""
         pass
 
@@ -105,24 +110,23 @@ class Alias(SCons.Node.Node):
     #
     #
 
-    def changed_since_last_build(self, target, prev_ni):
-        cur_csig = self.get_csig()
-        try:
-            return cur_csig != prev_ni.csig
-        except AttributeError:
-            return 1
-
-    def build(self):
+    def build(self, **kw) -> None:
         """A "builder" for aliases."""
-        pass
+        if len(self.executor.post_actions) + len(self.executor.pre_actions) > 0:
+            # Only actually call Node's build() if there are any
+            # pre or post actions.
+            # Alias nodes will get 1 action and Alias.build()
+            # This fixes GH Issue #2281
+            return self.really_build(**kw)
 
-    def convert(self):
+
+    def convert(self) -> None:
         try: del self.builder
         except AttributeError: pass
         self.reset_executor()
         self.build = self.really_build
 
-    def get_csig(self):
+    def get_csig(self) -> str:
         """
         Generate a node's content signature, the digested signature
         of its content.
@@ -137,16 +141,10 @@ class Alias(SCons.Node.Node):
             pass
 
         contents = self.get_contents()
-        csig = SCons.Util.MD5signature(contents)
+        csig = hash_signature(contents)
         self.get_ninfo().csig = csig
         return csig
 
 default_ans = AliasNameSpace()
 
 SCons.Node.arg2nodes_lookups.append(default_ans.lookup)
-
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:

@@ -1,14 +1,7 @@
-"""SCons.Tool.mwcc
-
-Tool-specific initialization for the Metrowerks CodeWarrior compiler.
-
-There normally shouldn't be any need to import this module directly.
-It will usually be imported through the generic SCons.Tool.Tool()
-selection method.
-"""
-
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# MIT License
+#
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -28,16 +21,22 @@ selection method.
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-__revision__ = "src/engine/SCons/Tool/mwcc.py  2014/03/02 14:18:15 garyo"
+"""SCons.Tool.mwcc
+
+Tool-specific initialization for the Metrowerks CodeWarrior compiler.
+
+There normally shouldn't be any need to import this module directly.
+It will usually be imported through the generic SCons.Tool.Tool()
+selection method.
+"""
 
 import os
 import os.path
 
 import SCons.Util
 
-def set_vars(env):
+def set_vars(env) -> int:
     """Set MWCW_VERSION, MWCW_VERSIONS, and some codewarrior environment vars
 
     MWCW_VERSIONS is set to a list of objects representing installed versions
@@ -119,8 +118,8 @@ def find_versions():
     return versions
 
 
-class MWVersion(object):
-    def __init__(self, version, path, platform):
+class MWVersion:
+    def __init__(self, version, path, platform) -> None:
         self.version = version
         self.path = path
         self.platform = platform
@@ -144,7 +143,7 @@ class MWVersion(object):
         self.includes = [msl, support]
         self.libs = [msl, support]
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.version
 
 
@@ -152,7 +151,7 @@ CSuffixes = ['.c', '.C']
 CXXSuffixes = ['.cc', '.cpp', '.cxx', '.c++', '.C++']
 
 
-def generate(env):
+def generate(env) -> None:
     """Add Builders and construction variables for the mwcc to an Environment."""
     import SCons.Defaults
     import SCons.Tool
@@ -199,9 +198,3 @@ def generate(env):
 
 def exists(env):
     return set_vars(env)
-
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:
