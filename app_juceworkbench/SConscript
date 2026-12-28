@@ -12,7 +12,7 @@ workbench_files = Split("""
     WireEditor.cpp DuplicatePanel.cpp BrowseEditor.cpp BrowseTreeView.cpp TreeDisplayComponent.cpp
     AboutComponent.cpp DeleteAgentConfirmation.cpp DeleteInstanceConfirmation.cpp DeletePegConfirmation.cpp 
     DeleteTrunkConfirmation.cpp DeleteWireConfirmation.cpp DeleteRouteConfirmation.cpp
-    ejuce.cpp ejuce_laf.cpp PropertySeparator.cpp epython.cpp
+    ejuce.cpp ejuce_laf.cpp PropertySeparator.cpp
     CreateAgentComponent.cpp HelpComponent.cpp HelpViewComponent.cpp PreferenceComponent.cpp
     XYMapComponent.cpp MappingEditor.cpp MusicalMappingComponent.cpp
     MappingPanel.cpp StringMappingPropertyEditor.cpp DeleteMapConfirmation.cpp EditMapConfirmation.cpp
@@ -24,7 +24,8 @@ workbench_files = Split("""
     WBTabbedComponent.cpp
 """)
 
-widget_libs = Split('pic pia piw pie pijuce')
+widget_libs = Split('pic pia piw pie epython pijuce')
+binding_libs = Split('pic pia piw pie')
 env.Append(CPPPATH='.')
 
 if env['IS_WINDOWS']:
@@ -42,5 +43,5 @@ if env['IS_MACOSX']:
     env.Append(PI_HIRES=True)
 
 env.PiGuiProgram('Workbench',workbench_files,libraries=widget_libs,appname='Workbench',package='eigend')
-env.PiPipBinding('workbench_native','workbench.pip',libraries=widget_libs,package='eigend')
+env.PiPipBinding('workbench_native','workbench.pip',libraries=binding_libs,package='eigend')
 env.PiPythonPackage(package='eigend')

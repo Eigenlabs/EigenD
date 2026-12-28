@@ -93,8 +93,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
                 return True
         return False
 
-    # target-native is every library and python binding that can be built
-    # without JUCE, and without the rest of the python code
+    # target-native is everything that can be built without JUCE
     def __native_fixup(self):
         for (nodes,libnames) in self.shared.native:
             if not self.__needs_juce(libnames):
@@ -133,8 +132,11 @@ class PiGenericEnvironment(SCons.Environment.Environment):
             root1 = e2.subst('$HDRSTAGEDIR')
             e2.Install(root1,run_exp)
 
-    def PiSharedLibrary(self,target,sources,libraries={},package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False,native=True):
+    def PiSharedLibrary(self,target,sources,libraries={},package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False,python=None):
+        # python is None, 'use' if the library calls Python, or 'embed' if it starts it
         env = self.Clone()
+        if python != 'embed':
+            env.without_python(uses_python=python=='use')
         env.Append(PILIBS=libraries)
         env.Append(CCFLAGS='-DBUILDING_%s' % target.upper())
         env.Replace(SHLIBNAME=target)
@@ -153,8 +155,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 
         env.addlibuser(bin_library[0],libraries)
         env.addlibname(run_library[0],target,dependencies=libraries)
-        if native:
-            env.add_native(run_library,[target])
+        env.add_native(run_library,[target])
 
         if package:
             env.set_package(package)
@@ -188,7 +189,6 @@ class PiGenericEnvironment(SCons.Environment.Environment):
     def Finalise(self):
         self.__libs_fixup()
         self.__runtime_fixup()
-        self.__native_fixup()
 
         if not self.shared.release:
             raise RuntimeError('PiRelease not called')
@@ -198,16 +198,43 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         for (k,v) in self.shared.agent_groups.items():
             self.__build_manifest(k,v[0],v[1],v[2])
 
+        self.__native_fixup()
+
 
     def __getpython(self):
         status=os.popen('"%s" %s' % (self['PI_PYTHON'],join(os.path.dirname(__file__),'detect.py')),'r').read(1024)
-        (exe,incpath,libpath,libs,linkextra,prefix) = [s.strip() for s in status.split(';')]
+        (exe,incpath,libpath,libs,linkextra,prefix,relocatable) = [s.strip() for s in status.split(';')]
 
+        # the programs link to Python, and the libraries and bindings use the
+        # copy in the program that loads them.  See without_python
         self.Append(CPPPATH=[incpath])
         self.Append(LIBS=libs)
         self.Append(LIBPATH=libpath)
         self.Append(LINKFLAGS=linkextra)
+        self.Replace(PI_PYTHONLIBS=[l for l in (libs,) if l])
+        self.Replace(PI_PYTHONLINK=[l for l in (linkextra,) if l])
         self.Replace(PI_PREFIX=prefix or None)
+        self.Replace(PI_BUNDLEPYTHON=bool(relocatable))
+
+    def without_python(self,uses_python=False):
+        self.Replace(LIBS=[l for l in self.Flatten(self['LIBS']) if l not in self['PI_PYTHONLIBS']])
+        self.Replace(LINKFLAGS=[l for l in self.Flatten(self['LINKFLAGS']) if l not in self['PI_PYTHONLINK']])
+
+    # Put the parts of Python that the programs need next to them, so that they
+    # don't depend on what is installed.  This is only possible for a Python
+    # which can be moved, such as the one from tools/get_python.py
+    def PiBundlePython(self,package):
+        if not self['PI_BUNDLEPYTHON']:
+            return
+
+        env = self.Clone()
+        env.set_package(package)
+        bundler = join(os.path.dirname(os.path.abspath(__file__)),'bundle_python.py')
+        node = env.Command(env.Dir('#tmp/python'),[bundler,env.Value(env['PI_PREFIX'])],'"$PI_PYTHON" "$SOURCE" "$PI_PREFIX" "$TARGET"')
+        env.add_native(node,[])
+        env.add_runtime_files(node)
+        env.Alias('target-default',node)
+        env.Install(env.subst('$RELEASESTAGEDIR'),node)
 
     def libmapper(self,target,source,env,for_signature):
         libs = env['PILIBS']
@@ -272,7 +299,11 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         self.shared.organisation = 'Eigenlabs'
 
         self.Replace(PI_PLATFORM=platform)
-        self.Replace(PI_PYTHON=os.environ.get('PI_PYTHON',python) or sys.executable)
+        # the Python to put in the programs, from tools/get_python.py if it was run
+        runtime = self.File('#python-runtime/bin/python3').abspath
+        if not os.path.exists(runtime): runtime = None
+
+        self.Replace(PI_PYTHON=os.environ.get('PI_PYTHON',python) or runtime or sys.executable)
 
         self.__getpython()
 
@@ -429,6 +460,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
                 continue
 
             pyc_node=self.Command(join(root1,fqd+'c'),fqs,'"$PI_PYTHON" "$PI_COMPILER" $TARGET $SOURCE')
+            self.add_native(pyc_node,[])
             if root2:
                 self.InstallAs(self.File(join(root2,fqd+'c')),pyc_node)
 
@@ -519,6 +551,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         env.set_python_pkg(pypackage)
 
         prod1=env.Command(join(env.subst('$MODRUNDIR'),target),src,builder)
+        env.add_native(prod1,[])
         prod2 = []
 
         if package:
@@ -588,7 +621,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         res=[]
         for f in resources:
             for x in glob.glob(join(me,f)):
-                env.Install(root1,env.File(x))
+                env.add_native(env.Install(root1,env.File(x)),[])
                 if root2:
                     env.Install(root2,env.File(x))
         
@@ -606,7 +639,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
             env.Install(stageroot,res)
 
         runroot = join(env['RESRUNDIR'],section)
-        env.Install(runroot,res)
+        env.add_native(env.Install(runroot,res),[])
 
     def PiRelease(self,collection,release,compatible,organisation=None):
         if self.shared.release:
@@ -750,6 +783,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         bind_env.Prepend(CPPPATH=[me])
         bind_env.Append(PILIBS=libraries)
         bind_env.set_hidden(hidden)
+        bind_env.without_python(uses_python=True)
 
         bind_env.set_agent_group(per_agent)
 
@@ -812,6 +846,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
             if extra: extra=':'+extra
             textnodes.append(env.Value('agent %s:%s:%s:%s%s' % (a[0],a[1],a[2],a[3],extra)))
             vnode = env.Command(join(env.subst("$MODRUNDIR_PLUGIN"),'%s_version.py' % a[0]),[env.Value(a[0]),env.Value(a[2])],build_version)
+            env.add_native(vnode,[])
             if package:
                 env.Install(env.subst("$MODSTAGEDIR_PLUGIN"),vnode)
 
@@ -829,6 +864,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
             outp.close()
 
         mnode = env.Command(join(env.subst("$MODRUNDIR_PLUGIN"),'Manifest'),textnodes,build_manifest)
+        env.add_native(mnode,[])
 
         if package:
             env.Install(env.subst("$MODSTAGEDIR_PLUGIN"),mnode)
@@ -843,7 +879,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 
         run_source = self.File('pystub_%s.cpp' % name);
         run_source_node = self.baker(run_source,self.py_template,main=main,package=pypackage,module=module)
-        run_exe = self.PiProgram(name,run_source_node,package=package,gui=gui)
+        run_exe = self.PiProgram(name,run_source_node,libraries=['epython'],package=package,gui=gui)
         self.Depends(run_exe,self.Dir(pypackage,self.subst('$MODRUNDIR')))
         return run_exe
 
@@ -890,6 +926,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 
         env.add_runtime_user(run_binary)
         env.addlibuser(bld_binary,libraries)
+        env.add_native(run_binary,libraries)
 
         inst_binary = []
 
@@ -906,222 +943,11 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 pip_cmd_files = Split('error.py expand.py lex.py parse.py pip.py process.py template yacc.py')
 
 generic_py_template = """
-#ifdef _WIN32  
-#ifdef _DEBUG
-#define __REDEF_DEBUG__
-#undef _DEBUG
-#endif
-#endif
+#include <lib_juce/epython.h>
 
-#include <Python.h>
-
-#ifdef __REDEF_DEBUG__
-#define _DEBUG
-#undef __REDEF_DEBUG__
-#endif
-
-#include <string.h>
-
-#ifdef _WIN32
-#define UNICODE 1
-#define _UNICODE 1
-#include <windows.h>
-#include <shlobj.h>
-#endif
-
-#ifdef _WIN32
-#define UNICODE 1
-#define _UNICODE 1
-#include <windows.h>
-#include <shlobj.h>
-
-static void get_exe(char *buffer)
+int main(int argc, char **argv)
 {
-    WCHAR dest [MAX_PATH+1];
-    HINSTANCE moduleHandle = GetModuleHandle(0);
-    GetModuleFileName (moduleHandle, dest, MAX_PATH+1);
-    WideCharToMultiByte(CP_UTF8,0,dest,-1,buffer,MAX_PATH+1,0,0);
-}
-
-static void dirname(char *buffer)
-{
-    char *p = strrchr(buffer,'\\\\');
-
-    if(p)
-    {
-        *p = 0;
-    }
-    else
-    {
-        buffer[0] = '\\\\';
-        buffer[1] = 0;
-    }
-}
-
-static void init_pyhome(char *buffer)
-{
-  WCHAR dest [MAX_PATH+1];
-  SHGetSpecialFolderPath (0, dest, CSIDL_PROGRAM_FILES, 0);
-  WideCharToMultiByte(CP_UTF8,0,dest,-1,buffer,MAX_PATH+1,0,0);
-  strcat(buffer,"\\\\Eigenlabs\\\\runtime-1.0.0\\\\Python26");
-}
-
-static void init_release_root(char *buffer)
-{
-    get_exe(buffer);
-    dirname(buffer);
-    dirname(buffer);
-}
-
-static void init_path()
-{
-   char buffer[4096];
-   get_exe(buffer);
-   dirname(buffer);
-   SetDllDirectoryA(buffer);
-}
-
-#endif
-
-#ifdef __APPLE__
-
-#include <dlfcn.h>
-#include <limits.h>
-#include <stdlib.h>
-
-static void get_exe(char *buffer)
-{
-    Dl_info exeInfo;
-    dladdr ((const void*) get_exe, &exeInfo);
-    realpath(exeInfo.dli_fname,buffer);
-}
-
-static void dirname(char *buffer)
-{
-    char *p = strrchr(buffer,'/');
-
-    if(p)
-    {
-        *p = 0;
-    }
-    else
-    {
-        buffer[0] = '/';
-        buffer[1] = 0;
-    }
-}
-static void init_pyhome(char *buffer)
-{
-    strcpy(buffer,PI_PREFIX);
-}
-
-static void init_release_root(char *buffer)
-{
-    get_exe(buffer);
-    dirname(buffer);
-    dirname(buffer);
-}
-
-static void init_path()
-{
-}
-
-#endif
-
-#ifdef __linux__
-
-#include <dlfcn.h>
-#include <limits.h>
-#include <stdlib.h>
-
-static void dirname(char *buffer)
-{
-    char *p = strrchr(buffer,'/');
-
-    if(p)
-    {
-        *p = 0;
-    }
-    else
-    {
-        buffer[0] = '/';
-        buffer[1] = 0;
-    }
-}
-
-static void get_exe(char *buffer)
-{
-    Dl_info exeInfo;
-    dladdr ((const void*) get_exe, &exeInfo);
-    realpath(exeInfo.dli_fname,buffer);
-}
-
-static void init_pyhome(char *buffer)
-{
-    strcpy(buffer,"/usr");
-}
-
-static void init_release_root(char *buffer)
-{
-    get_exe(buffer);
-    dirname(buffer);
-    dirname(buffer);
-}
-
-static void init_path()
-{
-}
-
-#endif
-
-extern int main(int argc, char **argv)
-{
-  char pyhome[4096];
-
-  init_pyhome(pyhome);
-  init_path();
-
-  Py_SetPythonHome(pyhome);
-  Py_Initialize();
-  PySys_SetArgv(argc, argv);
-
-  {
-      char cmdbuffer[4096];
-      char escbuffer[4096];
-
-      init_release_root(cmdbuffer);
-
-      char *q = escbuffer;
-      const char *p = cmdbuffer;
-
-      while(*p)
-      {
-        if(*p=='\\\\')
-        {
-            *q++ = '\\\\';
-        }
-
-        *q++ = *p++;
-      }
-
-      *q = 0;
-
-      sprintf(cmdbuffer,
-         "import sys,os\\n"
-         "if '' in sys.path: sys.path.remove('')\\n"
-         "if os.getcwd() in sys.path: sys.path.remove(os.getcwd())\\n"
-         "sys.path.insert(0,os.path.join('%%s','modules'))\\n"
-         "sys.path.insert(0,os.path.join('%%s','bin'))\\n"
-         "from %(package)s import %(module)s\\n",
-            escbuffer,escbuffer
-      );
-
-      PyRun_SimpleString(cmdbuffer);
-  }
-
-  PyRun_SimpleString("%(module)s.%(main)s()");
-  Py_Finalize();
-  return 0;
+    return epython::run(argc,argv,"%(package)s.%(module)s","%(main)s");
 }
 """
 

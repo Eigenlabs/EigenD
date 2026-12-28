@@ -22,7 +22,7 @@
 
 #include <piw/piw_tsd.h>
 #include "juce.h"
-#include "epython.h"
+#include <lib_juce/epython.h>
 #include "WorkbenchFrame.h"
 #include "ToolManager.h"
 #include "MainComponent.h"

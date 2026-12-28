@@ -47,7 +47,7 @@ pico_packages = ('lib_pico','lib_micro','plg_pkbd','plg_ukbd')
 
 for root,dirs,files in os.walk('.'):
     if root == '.':
-        dirs[:] = sorted(d for d in dirs if d not in ('.git','tmp'))
+        dirs[:] = sorted(d for d in dirs if d not in ('.git','tmp','python-runtime'))
         if not master_env['HAS_PICO']:
             dirs[:] = [d for d in dirs if d not in pico_packages]
 

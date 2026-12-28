@@ -619,6 +619,10 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
         return env.addlibname(run_library1[0],target)
 
 
+    def without_python(self,uses_python=False):
+        # windows can't leave symbols for the program to provide
+        pass
+
     def PiPipBinding(self,module,spec,locked=False,**kwds):
         env = self.Clone()
 
@@ -627,7 +631,7 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
             
         return generic_tools.PiGenericEnvironment.PiPipBinding(env,module,spec,**kwds)
 
-    def PiSharedLibrary(self,target,sources,libraries=[],package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False,native=True):
+    def PiSharedLibrary(self,target,sources,libraries=[],package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False,python=None):
         env = self.Clone()
 
         env.Append(PILIBS=libraries)
@@ -661,8 +665,7 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
 
         env.addlibuser(bin_dll,libraries)
         env.addlibname(run_lib[0],target,dependencies=libraries)
-        if native:
-            env.add_native(run_lib,[target])
+        env.add_native(run_lib,[target])
 
         if package:
             env.set_package(package)

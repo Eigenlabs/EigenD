@@ -29,7 +29,7 @@ def do_win32():
     incpath = sysconfig.get_path('include')
     libpath = os.path.join(sys.base_prefix,'libs')
     library = 'python'+cv['py_version_nodot']
-    return (executable,incpath,libpath,library,'',sys.prefix)
+    return (executable,incpath,libpath,library,'',sys.base_prefix,'')
 
 def do_nonframework():
     executable = sys.executable
@@ -37,7 +37,12 @@ def do_nonframework():
     library = 'python'+cv['LDVERSION']
     # without a shared libpython, the static one lives in LIBPL
     libpath = cv['LIBDIR'] if cv['Py_ENABLE_SHARED'] else cv['LIBPL']
-    return (executable,incpath,libpath,library,'',sys.prefix)
+    relocatable = ''
+    if cv['LIBDIR'] == '/install/lib':
+        # a python-build-standalone Python, which works from any directory
+        libpath = os.path.join(sys.base_prefix,'lib')
+        relocatable = 'relocatable'
+    return (executable,incpath,libpath,library,'',sys.base_prefix,relocatable)
 
 def do_framework():
     executable = sys.executable
@@ -46,7 +51,7 @@ def do_framework():
     library = ''
     libpath = ''
     link = os.path.join(framework,cv['PYTHONFRAMEWORK'])
-    return (executable,incpath,libpath,library,link,sys.prefix)
+    return (executable,incpath,libpath,library,link,sys.base_prefix,'')
 
 def do_detect():
     if sys.platform == 'win32':

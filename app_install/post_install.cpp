@@ -128,6 +128,7 @@ class PostInstallApp : public ejuce::Application, virtual public pic::tracked_t
     private:
         PostInstallWindow *main_window_;
         epython::PythonInterface *python_;
+        epython::PythonBackend *python_backend_;
         pia::context_t context_;
 };
 
@@ -160,7 +161,7 @@ void PostInstallWindow::closeButtonPressed()
     JUCEApplication::quit();
 }
 
-PostInstallApp::PostInstallApp(): main_window_ (0), python_(0)
+PostInstallApp::PostInstallApp(): main_window_ (0), python_(0), python_backend_(0)
 {
 }
 
@@ -184,17 +185,29 @@ void PostInstallApp::initialise (const String& commandLine)
     context_ = scaffold()->context("main",pic::status_t(),logger,"PostInstallApp");
 
     piw::tsd_setcontext(context_.entity());
-    python_->py_startup();
 
-    if(python_->init_python("app_install.post_install","main"))
+    if(!python_->py_startup())
     {
-        post_install::c2p_t *backend = (post_install::c2p_t *)python_->mediator();
+        juce::AlertWindow::showMessageBox(juce::AlertWindow::WarningIcon, "An unexpected error occurred ...", python_->last_error().c_str());
+        return;
+    }
+
+    python_backend_ = new epython::PythonBackend();
+    post_install::c2p_t *backend = 0;
+
+    if(python_backend_->init_python("app_install.post_install","main"))
+    {
+        backend = (post_install::c2p_t *)python_backend_->mediator();
+    }
+
+    if(backend)
+    {
         backend->set_args(commandLine.toUTF8());
         main_window_ = new PostInstallWindow(scaffold(),backend);
     }
     else
     {
-        juce::AlertWindow::showMessageBox(juce::AlertWindow::WarningIcon, "An unexpected error occurred ...", python_->last_error().c_str());
+        juce::AlertWindow::showMessageBox(juce::AlertWindow::WarningIcon, "An unexpected error occurred ...", python_backend_->last_error().c_str());
     }
 }
 

@@ -44,8 +44,11 @@ bld.cmd target-mpkg
 
 
 Any platform:
-to build only the C++ libraries and their python bindings, without JUCE
+to build everything that doesn't need JUCE: the C++ libraries, their python
+bindings, the Python code and the command line programs
 make native   (bld.cmd target-native on windows)
+to run EigenD without its window, audio and MIDI, with a setup if you give one
+tmp/bin/eigend_headless "tmp/resources/state/blank"
 to test the python binding generator
 python3 tools/pip_cmd/pip_test.py
 
@@ -54,10 +57,25 @@ Python 3 port
 =============
 
 This branch is being moved to Python 3 and to 64 bit Macs, and is not finished.
-The build tools, the binding generator, the bindings and the Python code use
-Python 3.  The wx tools have only had their syntax converted.  The code which
-embeds Python in the applications, and JUCE, have not been moved yet, so only
-'make native' is expected to work.
+Everything has been moved to Python 3, but the wx tools (the browser and
+commander) have only had their syntax converted.  JUCE is still 4.1, which
+doesn't build for Apple silicon, so on a Mac only 'make native' is expected to
+work.
+
+The Python in the applications:
+
+    - Normally the applications use the Python that builds them, from where it
+      is installed.  That is enough to work on EigenD, but not to give it to
+      anyone else.
+    - python3 tools/get_python.py downloads a Python which can be moved, into
+      python-runtime.  From then on the build uses it, and puts a copy in
+      tmp/python and in the packages, so EigenD needs no other Python.  Remove
+      tmp when you change from one to the other.  Mac packages can't be built
+      without this.  Delete python-runtime to go back.
+    - The applications ignore PYTHONPATH, PYTHONHOME and the user's own Python
+      packages.  lib_juce/epython.cpp starts Python for all of them.
+    - Only programs link to Python.  A binding, or a library with python='use'
+      in its SConscript, uses the Python in the program that loads it.
 
 When changing the Python code:
 
