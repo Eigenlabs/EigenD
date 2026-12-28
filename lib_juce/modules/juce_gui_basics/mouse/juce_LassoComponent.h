@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_LASSOCOMPONENT_H_INCLUDED
-#define JUCE_LASSOCOMPONENT_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -34,24 +43,26 @@
     and to change the list of selected items.
 
     @see LassoComponent, SelectedItemSet
+
+    @tags{GUI}
 */
 template <class SelectableItemType>
 class LassoSource
 {
 public:
     /** Destructor. */
-    virtual ~LassoSource() {}
+    virtual ~LassoSource() = default;
 
     /** Returns the set of items that lie within a given lassoable region.
 
-        Your implementation of this method must find all the relevent items that lie
+        Your implementation of this method must find all the relevant items that lie
         within the given rectangle. and add them to the itemsFound array.
 
         The coordinates are relative to the top-left of the lasso component's parent
         component. (i.e. they are the same as the size and position of the lasso
         component itself).
     */
-    virtual void findLassoItemsInArea (Array <SelectableItemType>& itemsFound,
+    virtual void findLassoItemsInArea (Array<SelectableItemType>& itemsFound,
                                        const Rectangle<int>& area) = 0;
 
     /** Returns the SelectedItemSet that the lasso should update.
@@ -91,6 +102,8 @@ public:
     xor'ed with any previously selected items.
 
     @see LassoSource, SelectedItemSet
+
+    @tags{GUI}
 */
 template <class SelectableItemType>
 class LassoComponent  : public Component
@@ -98,9 +111,7 @@ class LassoComponent  : public Component
 public:
     //==============================================================================
     /** Creates a Lasso component. */
-    LassoComponent()  : source (nullptr)
-    {
-    }
+    LassoComponent() = default;
 
     //==============================================================================
     /** Call this in your mouseDown event, to initialise a drag.
@@ -157,7 +168,7 @@ public:
             }
             else if (e.mods.isCommandDown() || e.mods.isAltDown())
             {
-                Array<SelectableItemType> originalMinusNew (originalSelection);
+                auto originalMinusNew = originalSelection;
                 originalMinusNew.removeValuesIn (itemsInLasso);
 
                 itemsInLasso.removeValuesIn (originalSelection);
@@ -202,7 +213,7 @@ public:
         getLookAndFeel().drawLasso (g, *this);
 
         // this suggests that you've left a lasso comp lying around after the
-        // mouse drag has finished.. Be careful to call endLasso() when you get a
+        // mouse drag has finished. Be careful to call endLasso() when you get a
         // mouse-up event.
         jassert (isMouseButtonDownAnywhere());
     }
@@ -213,11 +224,10 @@ public:
 private:
     //==============================================================================
     Array<SelectableItemType> originalSelection;
-    LassoSource<SelectableItemType>* source;
+    LassoSource<SelectableItemType>* source = nullptr;
     Point<int> dragStartPos;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LassoComponent)
 };
 
-
-#endif   // JUCE_LASSOCOMPONENT_H_INCLUDED
+} // namespace juce

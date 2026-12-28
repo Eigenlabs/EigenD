@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_TABBEDCOMPONENT_H_INCLUDED
-#define JUCE_TABBEDCOMPONENT_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -35,6 +44,8 @@
     user clicks on a different tab.
 
     @see TabbedButtonBar
+
+    @tags{GUI}
 */
 class JUCE_API  TabbedComponent  : public Component
 {
@@ -46,7 +57,7 @@ public:
     explicit TabbedComponent (TabbedButtonBar::Orientation orientation);
 
     /** Destructor. */
-    ~TabbedComponent();
+    ~TabbedComponent() override;
 
     //==============================================================================
     /** Changes the placement of the tabs.
@@ -116,6 +127,11 @@ public:
     /** Gets rid of one of the tabs. */
     void removeTab (int tabIndex);
 
+    /** Moves a tab to a new index in the list.
+        Pass -1 as the index to move it to the end of the list.
+    */
+    void moveTab (int currentIndex, int newIndex, bool animate = false);
+
     /** Returns the number of tabs in the bar. */
     int getNumTabs() const;
 
@@ -154,7 +170,7 @@ public:
     /** Returns the current component that's filling the panel.
         This will return nullptr if there isn't one.
     */
-    Component* getCurrentContentComponent() const noexcept          { return panelComponent; }
+    Component* getCurrentContentComponent() const noexcept          { return panelComponent.get(); }
 
     //==============================================================================
     /** Callback method to indicate the selected tab has been changed.
@@ -190,6 +206,8 @@ public:
     void resized() override;
     /** @internal */
     void lookAndFeelChanged() override;
+    /** @internal */
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override;
 
 protected:
     //==============================================================================
@@ -201,20 +219,18 @@ protected:
     virtual TabBarButton* createTabButton (const String& tabName, int tabIndex);
 
     /** @internal */
-    ScopedPointer<TabbedButtonBar> tabs;
+    std::unique_ptr<TabbedButtonBar> tabs;
 
 private:
     //==============================================================================
-    Array <WeakReference<Component> > contentComponents;
+    Array<WeakReference<Component>> contentComponents;
     WeakReference<Component> panelComponent;
-    int tabDepth, outlineThickness, edgeIndent;
+    int tabDepth = 30, outlineThickness = 1, edgeIndent = 0;
 
-    class ButtonBar;
-    friend class ButtonBar;
+    struct ButtonBar;
     void changeCallback (int newCurrentTabIndex, const String& newTabName);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TabbedComponent)
 };
 
-
-#endif   // JUCE_TABBEDCOMPONENT_H_INCLUDED
+} // namespace juce

@@ -1,46 +1,63 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#if JUCE_MSVC
- #pragma warning (push)
- #pragma warning (disable : 4127 4389 4018)
-#endif
+namespace juce
+{
+
+#if ! JUCE_WASM
+
+JUCE_BEGIN_IGNORE_WARNINGS_MSVC (4127 4389 4018)
 
 #ifndef AI_NUMERICSERV  // (missing in older Mac SDKs)
  #define AI_NUMERICSERV 0x1000
 #endif
 
 #if JUCE_WINDOWS
- typedef int       juce_socklen_t;
- typedef SOCKET    SocketHandle;
+ using juce_socklen_t       = int;
+ using juce_recvsend_size_t = int;
+ using SocketHandle         = SOCKET;
+ static const SocketHandle invalidSocket = INVALID_SOCKET;
+#elif JUCE_ANDROID
+ using juce_socklen_t       = socklen_t;
+ using juce_recvsend_size_t = size_t;
+ using SocketHandle         = int;
+ static const SocketHandle invalidSocket = -1;
 #else
- typedef socklen_t juce_socklen_t;
- typedef int       SocketHandle;
+ using juce_socklen_t       = socklen_t;
+ using juce_recvsend_size_t = socklen_t;
+ using SocketHandle         = int;
+ static const SocketHandle invalidSocket = -1;
 #endif
 
 //==============================================================================
@@ -53,50 +70,81 @@ namespace SocketHelpers
 
         if (! socketsStarted)
         {
-            socketsStarted = true;
-
             WSADATA wsaData;
             const WORD wVersionRequested = MAKEWORD (1, 1);
-            WSAStartup (wVersionRequested, &wsaData);
+            socketsStarted = WSAStartup (wVersionRequested, &wsaData) == 0;
         }
        #endif
     }
 
+    inline bool isValidPortNumber (int port) noexcept
+    {
+        return isPositiveAndBelow (port, 65536);
+    }
+
     template <typename Type>
-    static bool setOption (const SocketHandle handle, int mode, int property, Type value) noexcept
+    static bool setOption (SocketHandle handle, int mode, int property, Type value) noexcept
     {
         return setsockopt (handle, mode, property, reinterpret_cast<const char*> (&value), sizeof (value)) == 0;
     }
 
     template <typename Type>
-    static bool setOption (const SocketHandle handle, int property, Type value) noexcept
+    static bool setOption (SocketHandle handle, int property, Type value) noexcept
     {
         return setOption (handle, SOL_SOCKET, property, value);
     }
 
-    static bool resetSocketOptions (const SocketHandle handle, const bool isDatagram, const bool allowBroadcast) noexcept
+    static std::optional<int> getBufferSize (SocketHandle handle, int property)
     {
-        return handle > 0
-                && setOption (handle, SO_RCVBUF, (int) 65536)
-                && setOption (handle, SO_SNDBUF, (int) 65536)
+        int result;
+        auto outParamSize = (socklen_t) sizeof (result);
+
+        if (getsockopt (handle, SOL_SOCKET, property, reinterpret_cast<char*> (&result), &outParamSize) != 0
+            || outParamSize != (socklen_t) sizeof (result))
+        {
+            return std::nullopt;
+        }
+
+        return result;
+    }
+
+    static bool resetSocketOptions (SocketHandle handle, bool isDatagram, bool allowBroadcast, const SocketOptions& options) noexcept
+    {
+        auto getCurrentBufferSizeWithMinimum = [handle] (int property)
+        {
+            constexpr auto minBufferSize = 65536;
+
+            if (auto currentBufferSize = getBufferSize (handle, property))
+                return std::max (*currentBufferSize, minBufferSize);
+
+            return minBufferSize;
+        };
+
+        const auto receiveBufferSize = options.getReceiveBufferSize().value_or (getCurrentBufferSizeWithMinimum (SO_RCVBUF));
+        const auto sendBufferSize    = options.getSendBufferSize()   .value_or (getCurrentBufferSizeWithMinimum (SO_SNDBUF));
+
+        return handle != invalidSocket
+                && setOption (handle, SO_RCVBUF, receiveBufferSize)
+                && setOption (handle, SO_SNDBUF, sendBufferSize)
                 && (isDatagram ? ((! allowBroadcast) || setOption (handle, SO_BROADCAST, (int) 1))
                                : setOption (handle, IPPROTO_TCP, TCP_NODELAY, (int) 1));
     }
 
-    static void closeSocket (volatile int& handle, CriticalSection& readLock,
-                             const bool isListener, int portNumber, bool& connected) noexcept
+    static void closeSocket (std::atomic<int>& handle,
+                             [[maybe_unused]] CriticalSection& readLock,
+                             [[maybe_unused]] bool isListener,
+                             [[maybe_unused]] int portNumber,
+                             std::atomic<bool>& connected) noexcept
     {
-        const SocketHandle h = handle;
+        const auto h = (SocketHandle) handle.load();
         handle = -1;
 
        #if JUCE_WINDOWS
-        ignoreUnused (portNumber, isListener, readLock);
-
-        if (h != SOCKET_ERROR || connected)
+        if (h != invalidSocket || connected)
             closesocket (h);
 
         // make sure any read process finishes before we delete the socket
-        CriticalSection::ScopedLockType lock(readLock);
+        CriticalSection::ScopedLockType lock (readLock);
         connected = false;
        #else
         if (connected)
@@ -105,23 +153,24 @@ namespace SocketHelpers
 
             if (isListener)
             {
-                // need to do this to interrupt the accept() function..
+                // need to do this to interrupt the accept() function
                 StreamingSocket temp;
                 temp.connect (IPAddress::local().toString(), portNumber, 1000);
             }
         }
 
-        if (h != -1)
+        if (h >= 0)
         {
             // unblock any pending read requests
             ::shutdown (h, SHUT_RDWR);
+
             {
                 // see man-page of recv on linux about a race condition where the
                 // shutdown command is lost if the receiving thread does not have
                 // a chance to process before close is called. On Mac OS X shutdown
                 // does not unblock a select call, so using a lock here will dead-lock
                 // both threads.
-               #if JUCE_LINUX
+               #if JUCE_LINUX || JUCE_BSD || JUCE_ANDROID
                 CriticalSection::ScopedLockType lock (readLock);
                 ::close (h);
                #else
@@ -133,56 +182,94 @@ namespace SocketHelpers
        #endif
     }
 
-    static bool bindSocket (const SocketHandle handle, const int port, const String& address) noexcept
+    static bool bindSocket (SocketHandle handle, int port, const String& address) noexcept
     {
-        if (handle <= 0 || port < 0)
+        if (handle == invalidSocket || ! isValidPortNumber (port))
             return false;
 
-        struct sockaddr_in servTmpAddr;
-        zerostruct (servTmpAddr); // (can't use "= { 0 }" on this object because it's typedef'ed as a C struct)
-        servTmpAddr.sin_family = PF_INET;
-        servTmpAddr.sin_addr.s_addr = htonl (INADDR_ANY);
-        servTmpAddr.sin_port = htons ((uint16) port);
+        struct sockaddr_in addr;
+        zerostruct (addr); // (can't use "= { 0 }" on this object because it's typedef'ed as a C struct)
 
-       #if JUCE_WINDOWS
-        if (address.isNotEmpty())
-            servTmpAddr.sin_addr.s_addr = ::inet_addr (address.toUTF8());
-       #else
-        ignoreUnused (address);
-       #endif
+        addr.sin_family = PF_INET;
+        addr.sin_port = htons ((uint16) port);
+        addr.sin_addr.s_addr = address.isNotEmpty() ? ::inet_addr (address.toRawUTF8())
+                                                    : htonl (INADDR_ANY);
 
-        return bind (handle, (struct sockaddr*) &servTmpAddr, sizeof (struct sockaddr_in)) >= 0;
+        return ::bind (handle, (struct sockaddr*) &addr, sizeof (addr)) >= 0;
     }
 
-    static int getBoundPort (const SocketHandle handle) noexcept
+    static int getBoundPort (SocketHandle handle) noexcept
     {
-        if (handle <= 0)
-            return -1;
+        if (handle != invalidSocket)
+        {
+            struct sockaddr_in addr;
+            socklen_t len = sizeof (addr);
 
-        struct sockaddr_in sin_addr;
-        socklen_t len = sizeof (sin_addr);
-
-        if (getsockname (handle, (struct sockaddr*) &sin_addr, &len) == 0)
-            return ntohs (sin_addr.sin_port);
+            if (getsockname (handle, (struct sockaddr*) &addr, &len) == 0)
+                return ntohs (addr.sin_port);
+        }
 
         return -1;
     }
 
-    static int readSocket (const SocketHandle handle,
-                           void* const destBuffer, const int maxBytesToRead,
-                           bool volatile& connected,
-                           const bool blockUntilSpecifiedAmountHasArrived,
+    static String getConnectedAddress (SocketHandle handle) noexcept
+    {
+        struct sockaddr_in addr;
+        socklen_t len = sizeof (addr);
+
+        if (getpeername (handle, (struct sockaddr*) &addr, &len) >= 0)
+            return inet_ntoa (addr.sin_addr);
+
+        return "0.0.0.0";
+    }
+
+    static bool setSocketBlockingState (SocketHandle handle, bool shouldBlock) noexcept
+    {
+       #if JUCE_WINDOWS
+        u_long nonBlocking = shouldBlock ? 0 : (u_long) 1;
+        return ioctlsocket (handle, (long) FIONBIO, &nonBlocking) == 0;
+       #else
+        int socketFlags = fcntl (handle, F_GETFL, 0);
+
+        if (socketFlags == -1)
+            return false;
+
+        if (shouldBlock)
+            socketFlags &= ~O_NONBLOCK;
+        else
+            socketFlags |= O_NONBLOCK;
+
+        return fcntl (handle, F_SETFL, socketFlags) == 0;
+       #endif
+    }
+
+   #if ! JUCE_WINDOWS
+    static bool getSocketBlockingState (SocketHandle handle)
+    {
+        return (fcntl (handle, F_GETFL, 0) & O_NONBLOCK) == 0;
+    }
+   #endif
+
+    static int readSocket (SocketHandle handle,
+                           void* destBuffer, int maxBytesToRead,
+                           std::atomic<bool>& connected,
+                           bool blockUntilSpecifiedAmountHasArrived,
                            CriticalSection& readLock,
                            String* senderIP = nullptr,
                            int* senderPort = nullptr) noexcept
     {
+       #if ! JUCE_WINDOWS
+        if (blockUntilSpecifiedAmountHasArrived != getSocketBlockingState (handle))
+       #endif
+            setSocketBlockingState (handle, blockUntilSpecifiedAmountHasArrived);
+
         int bytesRead = 0;
 
         while (bytesRead < maxBytesToRead)
         {
             long bytesThisTime = -1;
-            char* const buffer = static_cast<char*> (destBuffer) + bytesRead;
-            const juce_socklen_t numToRead = (juce_socklen_t) (maxBytesToRead - bytesRead);
+            auto buffer = static_cast<char*> (destBuffer) + bytesRead;
+            auto numToRead = (juce_recvsend_size_t) (maxBytesToRead - bytesRead);
 
             {
                 // avoid race-condition
@@ -215,7 +302,7 @@ namespace SocketHelpers
                 break;
             }
 
-            bytesRead += bytesThisTime;
+            bytesRead = static_cast<int> (bytesRead + bytesThisTime);
 
             if (! blockUntilSpecifiedAmountHasArrived)
                 break;
@@ -224,8 +311,8 @@ namespace SocketHelpers
         return (int) bytesRead;
     }
 
-    static int waitForReadiness (const volatile int& handle, CriticalSection& readLock,
-                                 const bool forReading, const int timeoutMsecs) noexcept
+    static int waitForReadiness (std::atomic<int>& handle, CriticalSection& readLock,
+                                 bool forReading, int timeoutMsecs) noexcept
     {
         // avoid race-condition
         CriticalSection::ScopedTryLockType lock (readLock);
@@ -233,8 +320,25 @@ namespace SocketHelpers
         if (! lock.isLocked())
             return -1;
 
-        int h = handle;
+        auto hasErrorOccurred = [&handle]() -> bool
+        {
+            auto h = (SocketHandle) handle.load();
 
+            if (h == invalidSocket)
+                return true;
+
+            int opt;
+            juce_socklen_t len = sizeof (opt);
+
+            if (getsockopt (h, SOL_SOCKET, SO_ERROR, (char*) &opt, &len) < 0  || opt != 0)
+                return true;
+
+            return false;
+        };
+
+        auto h = handle.load();
+
+       #if JUCE_WINDOWS
         struct timeval timeout;
         struct timeval* timeoutp;
 
@@ -246,71 +350,45 @@ namespace SocketHelpers
         }
         else
         {
-            timeoutp = 0;
+            timeoutp = nullptr;
         }
 
         fd_set rset, wset;
         FD_ZERO (&rset);
-        FD_SET (h, &rset);
+        FD_SET ((SOCKET) h, &rset);
         FD_ZERO (&wset);
-        FD_SET (h, &wset);
+        FD_SET ((SOCKET) h, &wset);
 
-        fd_set* const prset = forReading ? &rset : nullptr;
-        fd_set* const pwset = forReading ? nullptr : &wset;
+        fd_set* prset = forReading ? &rset : nullptr;
+        fd_set* pwset = forReading ? nullptr : &wset;
 
-       #if JUCE_WINDOWS
-        if (select ((int) h + 1, prset, pwset, 0, timeoutp) < 0)
+        // NB - need to use select() here as WSAPoll is broken on Windows
+        if (select ((int) h + 1, prset, pwset, nullptr, timeoutp) < 0 || hasErrorOccurred())
             return -1;
-       #else
-        {
-            int result;
-            while ((result = select (h + 1, prset, pwset, 0, timeoutp)) < 0
-                    && errno == EINTR)
-            {
-            }
-
-            if (result < 0)
-                return -1;
-        }
-       #endif
-
-        // we are closing
-        if (handle < 0)
-            return -1;
-
-        {
-            int opt;
-            juce_socklen_t len = sizeof (opt);
-
-            if (getsockopt (h, SOL_SOCKET, SO_ERROR, (char*) &opt, &len) < 0
-                 || opt != 0)
-                return -1;
-        }
 
         return FD_ISSET (h, forReading ? &rset : &wset) ? 1 : 0;
+      #else
+        short eventsFlag = (forReading ? POLLIN : POLLOUT);
+        pollfd pfd { (SocketHandle) h, eventsFlag, 0 };
+
+        int result = 0;
+
+        for (;;)
+        {
+            result = poll (&pfd, 1, timeoutMsecs);
+
+            if (result >= 0 || errno != EINTR)
+                break;
+        }
+
+        if (result < 0 || hasErrorOccurred())
+            return -1;
+
+        return (pfd.revents & eventsFlag) != 0;
+      #endif
     }
 
-    static bool setSocketBlockingState (const SocketHandle handle, const bool shouldBlock) noexcept
-    {
-       #if JUCE_WINDOWS
-        u_long nonBlocking = shouldBlock ? 0 : (u_long) 1;
-        return ioctlsocket (handle, FIONBIO, &nonBlocking) == 0;
-       #else
-        int socketFlags = fcntl (handle, F_GETFL, 0);
-
-        if (socketFlags == -1)
-            return false;
-
-        if (shouldBlock)
-            socketFlags &= ~O_NONBLOCK;
-        else
-            socketFlags |= O_NONBLOCK;
-
-        return fcntl (handle, F_SETFL, socketFlags) == 0;
-       #endif
-    }
-
-    static addrinfo* getAddressInfo (const bool isDatagram, const String& hostName, int portNumber)
+    static addrinfo* getAddressInfo (bool isDatagram, const String& hostName, int portNumber)
     {
         struct addrinfo hints;
         zerostruct (hints);
@@ -320,62 +398,79 @@ namespace SocketHelpers
         hints.ai_flags = AI_NUMERICSERV;
 
         struct addrinfo* info = nullptr;
-        if (getaddrinfo (hostName.toUTF8(), String (portNumber).toUTF8(), &hints, &info) == 0)
+
+        if (getaddrinfo (hostName.toRawUTF8(), String (portNumber).toRawUTF8(), &hints, &info) == 0)
             return info;
 
         return nullptr;
     }
 
-    static bool connectSocket (int volatile& handle,
+    static bool connectSocket (std::atomic<int>& handle,
                                CriticalSection& readLock,
                                const String& hostName,
-                               const int portNumber,
-                               const int timeOutMillisecs) noexcept
+                               int portNumber,
+                               int timeOutMillisecs,
+                               const SocketOptions& options) noexcept
     {
-        struct addrinfo* info = getAddressInfo (false, hostName, portNumber);
+        bool success = false;
 
-        if (info == nullptr)
-            return false;
-
-        if (handle < 0)
-            handle = (int) socket (info->ai_family, info->ai_socktype, 0);
-
-        if (handle < 0)
+        if (auto* info = getAddressInfo (false, hostName, portNumber))
         {
-            freeaddrinfo (info);
-            return false;
-        }
-
-        setSocketBlockingState (handle, false);
-        const int result = ::connect (handle, info->ai_addr, (socklen_t) info->ai_addrlen);
-        freeaddrinfo (info);
-
-        bool retval = (result >= 0);
-
-        if (result < 0)
-        {
-           #if JUCE_WINDOWS
-            if (result == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK)
-           #else
-            if (errno == EINPROGRESS)
-           #endif
+            for (auto* i = info; i != nullptr; i = i->ai_next)
             {
-                if (waitForReadiness (handle, readLock, false, timeOutMillisecs) == 1)
-                    retval = true;
+                auto newHandle = socket (i->ai_family, i->ai_socktype, 0);
+
+                if (newHandle != invalidSocket)
+                {
+                    setSocketBlockingState (newHandle, false);
+                    auto result = ::connect (newHandle, i->ai_addr, (socklen_t) i->ai_addrlen);
+                    success = (result >= 0);
+
+                    if (! success)
+                    {
+                       #if JUCE_WINDOWS
+                        if (result == SOCKET_ERROR && WSAGetLastError() == WSAEWOULDBLOCK)
+                       #else
+                        if (errno == EINPROGRESS)
+                       #endif
+                        {
+                            std::atomic<int> cvHandle { (int) newHandle };
+
+                            if (waitForReadiness (cvHandle, readLock, false, timeOutMillisecs) == 1)
+                                success = true;
+                        }
+                    }
+
+                    if (success)
+                    {
+                        handle = (int) newHandle;
+                        break;
+                    }
+
+                   #if JUCE_WINDOWS
+                    closesocket (newHandle);
+                   #else
+                    ::close (newHandle);
+                   #endif
+                }
+            }
+
+            freeaddrinfo (info);
+
+            if (success)
+            {
+                auto h = (SocketHandle) handle.load();
+                setSocketBlockingState (h, true);
+                resetSocketOptions (h, false, false, options);
             }
         }
 
-        setSocketBlockingState (handle, true);
-
-        if (retval)
-            resetSocketOptions (handle, false, false);
-
-        return retval;
+        return success;
     }
 
     static void makeReusable (int handle) noexcept
     {
-        setOption (handle, SO_REUSEADDR, (int) 1);
+        setOption ((SocketHandle) handle, SO_REUSEADDR, (int) 1);
     }
 
     static bool multicast (int handle, const String& multicastIPAddress,
@@ -384,13 +479,13 @@ namespace SocketHelpers
         struct ip_mreq mreq;
 
         zerostruct (mreq);
-        mreq.imr_multiaddr.s_addr = inet_addr (multicastIPAddress.toUTF8());
+        mreq.imr_multiaddr.s_addr = inet_addr (multicastIPAddress.toRawUTF8());
         mreq.imr_interface.s_addr = INADDR_ANY;
 
         if (interfaceIPAddress.isNotEmpty())
-            mreq.imr_interface.s_addr = inet_addr (interfaceIPAddress.toUTF8());
+            mreq.imr_interface.s_addr = inet_addr (interfaceIPAddress.toRawUTF8());
 
-        return setsockopt (handle, IPPROTO_IP,
+        return setsockopt ((SocketHandle) handle, IPPROTO_IP,
                            join ? IP_ADD_MEMBERSHIP
                                 : IP_DROP_MEMBERSHIP,
                            (const char*) &mreq, sizeof (mreq)) == 0;
@@ -399,23 +494,21 @@ namespace SocketHelpers
 
 //==============================================================================
 StreamingSocket::StreamingSocket()
-    : portNumber (0),
-      handle (-1),
-      connected (false),
-      isListener (false)
 {
     SocketHelpers::initSockets();
 }
 
-StreamingSocket::StreamingSocket (const String& host, int portNum, int h)
-    : hostName (host),
+StreamingSocket::StreamingSocket (const String& host, int portNum, int h, const SocketOptions& optionsIn)
+    : options (optionsIn),
+      hostName (host),
       portNumber (portNum),
       handle (h),
-      connected (true),
-      isListener (false)
+      connected (true)
 {
+    jassert (SocketHelpers::isValidPortNumber (portNum));
+
     SocketHelpers::initSockets();
-    SocketHelpers::resetSocketOptions (h, false, false);
+    SocketHelpers::resetSocketOptions ((SocketHandle) h, false, false, options);
 }
 
 StreamingSocket::~StreamingSocket()
@@ -424,52 +517,54 @@ StreamingSocket::~StreamingSocket()
 }
 
 //==============================================================================
-int StreamingSocket::read (void* destBuffer, const int maxBytesToRead, bool shouldBlock)
+int StreamingSocket::read (void* destBuffer, int maxBytesToRead, bool shouldBlock)
 {
-    return (connected && ! isListener) ? SocketHelpers::readSocket (handle, destBuffer, maxBytesToRead,
+    return (connected && ! isListener) ? SocketHelpers::readSocket ((SocketHandle) handle.load(), destBuffer,maxBytesToRead,
                                                                     connected, shouldBlock, readLock)
                                        : -1;
 }
 
-int StreamingSocket::write (const void* sourceBuffer, const int numBytesToWrite)
+int StreamingSocket::write (const void* sourceBuffer, int numBytesToWrite)
 {
     if (isListener || ! connected)
         return -1;
 
-    return (int) ::send (handle, (const char*) sourceBuffer, (juce_socklen_t) numBytesToWrite, 0);
+    return (int) ::send ((SocketHandle) handle.load(), (const char*) sourceBuffer, (juce_recvsend_size_t) numBytesToWrite, 0);
 }
 
 //==============================================================================
-int StreamingSocket::waitUntilReady (const bool readyForReading,
-                                     const int timeoutMsecs) const
+int StreamingSocket::waitUntilReady (bool readyForReading, int timeoutMsecs)
 {
     return connected ? SocketHelpers::waitForReadiness (handle, readLock, readyForReading, timeoutMsecs)
                      : -1;
 }
 
 //==============================================================================
-bool StreamingSocket::bindToPort (const int port)
+bool StreamingSocket::bindToPort (int port)
 {
     return bindToPort (port, String());
 }
 
-bool StreamingSocket::bindToPort (const int port, const String& addr)
+bool StreamingSocket::bindToPort (int port, const String& addr)
 {
-    return SocketHelpers::bindSocket (handle, port, addr);
+    jassert (SocketHelpers::isValidPortNumber (port));
+
+    return SocketHelpers::bindSocket ((SocketHandle) handle.load(), port, addr);
 }
 
 int StreamingSocket::getBoundPort() const noexcept
 {
-    return SocketHelpers::getBoundPort (handle);
+    return SocketHelpers::getBoundPort ((SocketHandle) handle.load());
 }
 
-bool StreamingSocket::connect (const String& remoteHostName,
-                               const int remotePortNumber,
-                               const int timeOutMillisecs)
+bool StreamingSocket::connect (const String& remoteHostName, int remotePortNumber, int timeOutMillisecs)
 {
+    jassert (SocketHelpers::isValidPortNumber (remotePortNumber));
+
     if (isListener)
     {
-        jassertfalse;    // a listener socket can't connect to another one!
+        // a listener socket can't connect to another one!
+        jassertfalse;
         return false;
     }
 
@@ -481,9 +576,12 @@ bool StreamingSocket::connect (const String& remoteHostName,
     isListener = false;
 
     connected = SocketHelpers::connectSocket (handle, readLock, remoteHostName,
-                                              remotePortNumber, timeOutMillisecs);
+                                              remotePortNumber, timeOutMillisecs, options);
 
-    if (! (connected && SocketHelpers::resetSocketOptions (handle, false, false)))
+    if (! connected)
+        return false;
+
+    if (! SocketHelpers::resetSocketOptions ((SocketHandle) handle.load(), false, false, options))
     {
         close();
         return false;
@@ -494,7 +592,8 @@ bool StreamingSocket::connect (const String& remoteHostName,
 
 void StreamingSocket::close()
 {
-    SocketHelpers::closeSocket (handle, readLock, isListener, portNumber, connected);
+    if (handle >= 0)
+        SocketHelpers::closeSocket (handle, readLock, isListener, portNumber, connected);
 
     hostName.clear();
     portNumber = 0;
@@ -503,25 +602,16 @@ void StreamingSocket::close()
 }
 
 //==============================================================================
-bool StreamingSocket::createListener (const int newPortNumber, const String& localHostName)
+bool StreamingSocket::createListener (int newPortNumber, const String& localHostName)
 {
+    jassert (SocketHelpers::isValidPortNumber (newPortNumber));
+
     if (connected)
         close();
 
     hostName = "listener";
     portNumber = newPortNumber;
     isListener = true;
-
-    struct sockaddr_in servTmpAddr;
-    zerostruct (servTmpAddr);
-
-    servTmpAddr.sin_family = PF_INET;
-    servTmpAddr.sin_addr.s_addr = htonl (INADDR_ANY);
-
-    if (localHostName.isNotEmpty())
-        servTmpAddr.sin_addr.s_addr = ::inet_addr (localHostName.toUTF8());
-
-    servTmpAddr.sin_port = htons ((uint16) portNumber);
 
     handle = (int) socket (AF_INET, SOCK_STREAM, 0);
 
@@ -532,15 +622,15 @@ bool StreamingSocket::createListener (const int newPortNumber, const String& loc
     SocketHelpers::makeReusable (handle);
    #endif
 
-    if (bind (handle, (struct sockaddr*) &servTmpAddr, sizeof (struct sockaddr_in)) < 0
-         || listen (handle, SOMAXCONN) < 0)
+    if (SocketHelpers::bindSocket ((SocketHandle) handle.load(), portNumber, localHostName)
+         && listen ((SocketHandle) handle.load(), SOMAXCONN) >= 0)
     {
-        close();
-        return false;
+        connected = true;
+        return true;
     }
 
-    connected = true;
-    return true;
+    close();
+    return false;
 }
 
 StreamingSocket* StreamingSocket::waitForNextConnection() const
@@ -553,11 +643,11 @@ StreamingSocket* StreamingSocket::waitForNextConnection() const
     {
         struct sockaddr_storage address;
         juce_socklen_t len = sizeof (address);
-        const int newSocket = (int) accept (handle, (struct sockaddr*) &address, &len);
+        auto newSocket = (int) accept ((SocketHandle) handle.load(), (struct sockaddr*) &address, &len);
 
         if (newSocket >= 0 && connected)
             return new StreamingSocket (inet_ntoa (((struct sockaddr_in*) &address)->sin_addr),
-                                        portNumber, newSocket);
+                                        portNumber, newSocket, options);
     }
 
     return nullptr;
@@ -565,17 +655,23 @@ StreamingSocket* StreamingSocket::waitForNextConnection() const
 
 bool StreamingSocket::isLocal() const noexcept
 {
+    if (! isConnected())
+        return false;
+
+    IPAddress currentIP (SocketHelpers::getConnectedAddress ((SocketHandle) handle.load()));
+
+    for (auto& a : IPAddress::getAllAddresses())
+        if (a == currentIP)
+            return true;
+
     return hostName == "127.0.0.1";
 }
 
 
 //==============================================================================
 //==============================================================================
-DatagramSocket::DatagramSocket (const bool canBroadcast)
-    : handle (-1),
-      isBound (false),
-      lastServerPort (-1),
-      lastServerAddress (nullptr)
+DatagramSocket::DatagramSocket (bool canBroadcast, const SocketOptions& optionsIn)
+    : options { optionsIn }
 {
     SocketHelpers::initSockets();
 
@@ -583,7 +679,7 @@ DatagramSocket::DatagramSocket (const bool canBroadcast)
 
     if (handle >= 0)
     {
-        SocketHelpers::resetSocketOptions (handle, true, canBroadcast);
+        SocketHelpers::resetSocketOptions ((SocketHandle) handle.load(), true, canBroadcast, options);
         SocketHelpers::makeReusable (handle);
     }
 }
@@ -601,27 +697,31 @@ void DatagramSocket::shutdown()
     if (handle < 0)
         return;
 
-    int copyOfHandle = handle;
+    std::atomic<int> handleCopy { handle.load() };
     handle = -1;
-    bool connected = false;
-    SocketHelpers::closeSocket (copyOfHandle, readLock, false, 0, connected);
+
+    std::atomic<bool> connected { false };
+    SocketHelpers::closeSocket (handleCopy, readLock, false, 0, connected);
+
+    isBound = false;
 }
 
-bool DatagramSocket::bindToPort (const int port)
+bool DatagramSocket::bindToPort (int port)
 {
     return bindToPort (port, String());
 }
 
-bool DatagramSocket::bindToPort (const int port, const String& addr)
+bool DatagramSocket::bindToPort (int port, const String& addr)
 {
+    jassert (SocketHelpers::isValidPortNumber (port));
+
     if (handle < 0)
         return false;
 
-    if (SocketHelpers::bindSocket (handle, port, addr))
+    if (SocketHelpers::bindSocket ((SocketHandle) handle.load(), port, addr))
     {
         isBound = true;
         lastBindAddress = addr;
-
         return true;
     }
 
@@ -630,15 +730,11 @@ bool DatagramSocket::bindToPort (const int port, const String& addr)
 
 int DatagramSocket::getBoundPort() const noexcept
 {
-    if (handle < 0)
-        return -1;
-
-    return isBound ? SocketHelpers::getBoundPort (handle) : -1;
+    return (handle >= 0 && isBound) ? SocketHelpers::getBoundPort ((SocketHandle) handle.load()) : -1;
 }
 
 //==============================================================================
-int DatagramSocket::waitUntilReady (const bool readyForReading,
-                                    const int timeoutMsecs) const
+int DatagramSocket::waitUntilReady (bool readyForReading, int timeoutMsecs)
 {
     if (handle < 0)
         return -1;
@@ -651,10 +747,8 @@ int DatagramSocket::read (void* destBuffer, int maxBytesToRead, bool shouldBlock
     if (handle < 0 || ! isBound)
         return -1;
 
-    bool connected = true;
-
-    SocketHelpers::setSocketBlockingState (handle, shouldBlock);
-    return SocketHelpers::readSocket (handle, destBuffer, maxBytesToRead,
+    std::atomic<bool> connected { true };
+    return SocketHelpers::readSocket ((SocketHandle) handle.load(), destBuffer, maxBytesToRead,
                                       connected, shouldBlock, readLock);
 }
 
@@ -663,16 +757,16 @@ int DatagramSocket::read (void* destBuffer, int maxBytesToRead, bool shouldBlock
     if (handle < 0 || ! isBound)
         return -1;
 
-    bool connected = true;
-
-    SocketHelpers::setSocketBlockingState (handle, shouldBlock);
-    return SocketHelpers::readSocket (handle, destBuffer, maxBytesToRead, connected,
+    std::atomic<bool> connected { true };
+    return SocketHelpers::readSocket ((SocketHandle) handle.load(), destBuffer, maxBytesToRead, connected,
                                       shouldBlock, readLock, &senderIPAddress, &senderPort);
 }
 
 int DatagramSocket::write (const String& remoteHostname, int remotePortNumber,
                            const void* sourceBuffer, int numBytesToWrite)
 {
+    jassert (SocketHelpers::isValidPortNumber (remotePortNumber));
+
     if (handle < 0)
         return -1;
 
@@ -691,14 +785,14 @@ int DatagramSocket::write (const String& remoteHostname, int remotePortNumber,
         lastServerPort = remotePortNumber;
     }
 
-    return (int) ::sendto (handle, (const char*) sourceBuffer,
-                           (juce_socklen_t) numBytesToWrite, 0,
+    return (int) ::sendto ((SocketHandle) handle.load(), (const char*) sourceBuffer,
+                           (juce_recvsend_size_t) numBytesToWrite, 0,
                            info->ai_addr, (socklen_t) info->ai_addrlen);
 }
 
 bool DatagramSocket::joinMulticast (const String& multicastIPAddress)
 {
-    if (! isBound || handle < 0)
+    if (handle < 0 || ! isBound)
         return false;
 
     return SocketHelpers::multicast (handle, multicastIPAddress, lastBindAddress, true);
@@ -706,18 +800,26 @@ bool DatagramSocket::joinMulticast (const String& multicastIPAddress)
 
 bool DatagramSocket::leaveMulticast (const String& multicastIPAddress)
 {
-    if (! isBound || handle < 0)
+    if (handle < 0 || ! isBound)
         return false;
 
     return SocketHelpers::multicast (handle, multicastIPAddress, lastBindAddress, false);
 }
 
-bool DatagramSocket::setEnablePortReuse (bool enabled)
+bool DatagramSocket::setMulticastLoopbackEnabled (bool enable)
+{
+    if (handle < 0 || ! isBound)
+        return false;
+
+    return SocketHelpers::setOption<bool> ((SocketHandle) handle.load(), IPPROTO_IP, IP_MULTICAST_LOOP, enable);
+}
+
+bool DatagramSocket::setEnablePortReuse ([[maybe_unused]] bool enabled)
 {
    #if ! JUCE_ANDROID
     if (handle >= 0)
-        return SocketHelpers::setOption (handle,
-                                        #if JUCE_WINDOWS || JUCE_LINUX
+        return SocketHelpers::setOption ((SocketHandle) handle.load(),
+                                        #if JUCE_WINDOWS || JUCE_LINUX || JUCE_BSD
                                          SO_REUSEADDR,  // port re-use is implied by addr re-use on these platforms
                                         #else
                                          SO_REUSEPORT,
@@ -728,6 +830,75 @@ bool DatagramSocket::setEnablePortReuse (bool enabled)
     return false;
 }
 
-#if JUCE_MSVC
- #pragma warning (pop)
+JUCE_END_IGNORE_WARNINGS_MSVC
+
+//==============================================================================
+//==============================================================================
+#if JUCE_UNIT_TESTS
+
+struct SocketTests final : public UnitTest
+{
+    SocketTests()
+        : UnitTest ("Sockets", UnitTestCategories::networking)
+    {
+    }
+
+    void runTest() override
+    {
+        auto localHost = IPAddress::local();
+        int portNum = 12345;
+
+        beginTest ("StreamingSocket");
+        {
+            StreamingSocket socketServer;
+
+            expect (socketServer.isConnected() == false);
+            expect (socketServer.getHostName().isEmpty());
+            expect (socketServer.getBoundPort() == -1);
+            expect (static_cast<SocketHandle> (socketServer.getRawSocketHandle()) == invalidSocket);
+
+            expect (socketServer.createListener (portNum, localHost.toString()));
+
+            StreamingSocket socket;
+
+            expect (socket.connect (localHost.toString(), portNum));
+
+            expect (socket.isConnected() == true);
+            expect (socket.getHostName() == localHost.toString());
+            expect (socket.getBoundPort() != -1);
+            expect (static_cast<SocketHandle> (socket.getRawSocketHandle()) != invalidSocket);
+
+            socket.close();
+
+            expect (socket.isConnected() == false);
+            expect (socket.getHostName().isEmpty());
+            expect (socket.getBoundPort() == -1);
+            expect (static_cast<SocketHandle> (socket.getRawSocketHandle()) == invalidSocket);
+        }
+
+        beginTest ("DatagramSocket");
+        {
+            DatagramSocket socket;
+
+            expect (socket.getBoundPort() == -1);
+            expect (static_cast<SocketHandle> (socket.getRawSocketHandle()) != invalidSocket);
+
+            expect (socket.bindToPort (portNum, localHost.toString()));
+
+            expect (socket.getBoundPort() == portNum);
+            expect (static_cast<SocketHandle> (socket.getRawSocketHandle()) != invalidSocket);
+
+            socket.shutdown();
+
+            expect (socket.getBoundPort() == -1);
+            expect (static_cast<SocketHandle> (socket.getRawSocketHandle()) == invalidSocket);
+        }
+    }
+};
+
+static SocketTests socketTests;
+
 #endif
+#endif
+
+} // namespace juce

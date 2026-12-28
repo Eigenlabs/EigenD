@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_SELECTEDITEMSET_H_INCLUDED
-#define JUCE_SELECTEDITEMSET_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /** Manages a list of selectable items.
@@ -38,21 +47,21 @@
 
     To be informed when items are selected/deselected, register a ChangeListener with
     this object.
+
+    @tags{GUI}
 */
 template <class SelectableItemType>
 class SelectedItemSet   : public ChangeBroadcaster
 {
 public:
     //==============================================================================
-    typedef SelectableItemType ItemType;
-    typedef Array<SelectableItemType> ItemArray;
-    typedef PARAMETER_TYPE (SelectableItemType) ParameterType;
+    using ItemType = SelectableItemType;
+    using ItemArray = Array<SelectableItemType>;
+    using ParameterType = typename TypeHelpers::ParameterType<SelectableItemType>::type;
 
     //==============================================================================
     /** Creates an empty set. */
-    SelectedItemSet()
-    {
-    }
+    SelectedItemSet() = default;
 
     /** Creates a set based on an array of items. */
     explicit SelectedItemSet (const ItemArray& items)
@@ -62,7 +71,7 @@ public:
 
     /** Creates a copy of another set. */
     SelectedItemSet (const SelectedItemSet& other)
-        : selectedItems (other.selectedItems)
+        : ChangeBroadcaster(), selectedItems (other.selectedItems)
     {
     }
 
@@ -75,14 +84,14 @@ public:
 
             for (int i = selectedItems.size(); --i >= 0;)
                 if (! other.isSelected (selectedItems.getReference (i)))
-                    itemDeselected (selectedItems.remove (i));
+                    itemDeselected (selectedItems.removeAndReturn (i));
 
-            for (SelectableItemType* i = other.selectedItems.begin(), *e = other.selectedItems.end(); i != e; ++i)
+            for (auto& i : other.selectedItems)
             {
-                if (! isSelected (*i))
+                if (! isSelected (i))
                 {
-                    selectedItems.add (*i);
-                    itemSelected (*i);
+                    selectedItems.add (i);
+                    itemSelected (i);
                 }
             }
         }
@@ -104,9 +113,9 @@ public:
         {
             for (int i = selectedItems.size(); --i >= 0;)
             {
-                if (selectedItems.getUnchecked(i) != item)
+                if (selectedItems.getUnchecked (i) != item)
                 {
-                    deselect (selectedItems.getUnchecked(i));
+                    deselect (selectedItems.getUnchecked (i));
                     i = jmin (i, selectedItems.size());
                 }
             }
@@ -235,7 +244,7 @@ public:
         if (i >= 0)
         {
             changed();
-            itemDeselected (selectedItems.remove (i));
+            itemDeselected (selectedItems.removeAndReturn (i));
         }
     }
 
@@ -248,7 +257,7 @@ public:
 
             for (int i = selectedItems.size(); --i >= 0;)
             {
-                itemDeselected (selectedItems.remove (i));
+                itemDeselected (selectedItems.removeAndReturn (i));
                 i = jmin (i, selectedItems.size());
             }
         }
@@ -273,10 +282,15 @@ public:
     const ItemArray& getItemArray() const noexcept              { return selectedItems; }
 
     /** Provides iterator access to the array of items. */
-    SelectableItemType* begin() const noexcept                  { return selectedItems.begin(); }
+    SelectableItemType* begin() noexcept                        { return selectedItems.begin(); }
+
+    const SelectableItemType* begin() const noexcept            { return selectedItems.begin(); }
 
     /** Provides iterator access to the array of items. */
-    SelectableItemType* end() const noexcept                    { return selectedItems.end(); }
+    SelectableItemType* end() noexcept                          { return selectedItems.end(); }
+
+    /** Provides iterator access to the array of items. */
+    const SelectableItemType* end() const noexcept              { return selectedItems.end(); }
 
     //==============================================================================
     /** Can be overridden to do special handling when an item is selected.
@@ -319,5 +333,4 @@ private:
     JUCE_LEAK_DETECTOR (SelectedItemSet<SelectableItemType>)
 };
 
-
-#endif   // JUCE_SELECTEDITEMSET_H_INCLUDED
+} // namespace juce

@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_KEYPRESSMAPPINGSET_H_INCLUDED
-#define JUCE_KEYPRESSMAPPINGSET_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -51,7 +60,7 @@
             myCommandManager = new ApplicationCommandManager();
 
             // first, make sure the command manager has registered all the commands that its
-            // targets can perform..
+            // targets can perform
             myCommandManager->registerAllCommandsForTarget (myCommandTarget1);
             myCommandManager->registerAllCommandsForTarget (myCommandTarget2);
 
@@ -80,6 +89,8 @@
     to easily edit the key mappings.
 
     @see Component::addKeyListener(), KeyMappingEditorComponent, ApplicationCommandManager
+
+    @tags{GUI}
 */
 class JUCE_API  KeyPressMappingSet  : public KeyListener,
                                       public ChangeBroadcaster,
@@ -105,7 +116,7 @@ public:
     KeyPressMappingSet (const KeyPressMappingSet&);
 
     /** Destructor. */
-    ~KeyPressMappingSet();
+    ~KeyPressMappingSet() override;
 
     //==============================================================================
     ApplicationCommandManager& getCommandManager() const noexcept       { return commandManager; }
@@ -191,8 +202,6 @@ public:
         This will produce a lump of XML that can be later reloaded using
         restoreFromXml() to recreate the current mapping state.
 
-        The object that is returned must be deleted by the caller.
-
         @param saveDifferencesFromDefaultSet    if this is false, then all keypresses
                             will be saved into the XML. If it's true, then the XML will
                             only store the differences between the current mappings and
@@ -203,7 +212,7 @@ public:
 
         @see restoreFromXml
     */
-    XmlElement* createXml (bool saveDifferencesFromDefaultSet) const;
+    std::unique_ptr<XmlElement> createXml (bool saveDifferencesFromDefaultSet) const;
 
     //==============================================================================
     /** @internal */
@@ -234,12 +243,11 @@ private:
 
     OwnedArray<KeyPressTime> keysDown;
 
-    void invokeCommand (const CommandID, const KeyPress&, const bool isKeyDown,
-                        const int millisecsSinceKeyPressed, Component* originator) const;
+    void invokeCommand (CommandID, const KeyPress&, bool isKeyDown,
+                        int millisecsSinceKeyPressed, Component* originator) const;
 
     KeyPressMappingSet& operator= (const KeyPressMappingSet&);
     JUCE_LEAK_DETECTOR (KeyPressMappingSet)
 };
 
-
-#endif   // JUCE_KEYPRESSMAPPINGSET_H_INCLUDED
+} // namespace juce

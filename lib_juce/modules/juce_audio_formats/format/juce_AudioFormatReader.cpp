@@ -1,35 +1,42 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-AudioFormatReader::AudioFormatReader (InputStream* const in, const String& name)
-    : sampleRate (0),
-      bitsPerSample (0),
-      lengthInSamples (0),
-      numChannels (0),
-      usesFloatingPointData (false),
-      input (in),
-      formatName (name)
+namespace juce
+{
+
+AudioFormatReader::AudioFormatReader (InputStream* in, const String& name)
+    : input (in), formatName (name)
 {
 }
 
@@ -38,24 +45,47 @@ AudioFormatReader::~AudioFormatReader()
     delete input;
 }
 
-bool AudioFormatReader::read (int* const* destSamples,
+static void convertFixedToFloat (int* const* channels, int numChannels, int numSamples)
+{
+    constexpr auto scaleFactor = 1.0f / static_cast<float> (0x7fffffff);
+
+    for (int i = 0; i < numChannels; ++i)
+        if (auto d = channels[i])
+            FloatVectorOperations::convertFixedToFloat (reinterpret_cast<float*> (d), d, scaleFactor, numSamples);
+}
+
+bool AudioFormatReader::read (float* const* destChannels, int numDestChannels,
+                              int64 startSampleInSource, int numSamplesToRead)
+{
+    auto channelsAsInt = reinterpret_cast<int* const*> (destChannels);
+
+    if (! read (channelsAsInt, numDestChannels, startSampleInSource, numSamplesToRead, false))
+        return false;
+
+    if (! usesFloatingPointData)
+        convertFixedToFloat (channelsAsInt, numDestChannels, numSamplesToRead);
+
+    return true;
+}
+
+bool AudioFormatReader::read (int* const* destChannels,
                               int numDestChannels,
                               int64 startSampleInSource,
                               int numSamplesToRead,
-                              const bool fillLeftoverChannelsWithCopies)
+                              bool fillLeftoverChannelsWithCopies)
 {
     jassert (numDestChannels > 0); // you have to actually give this some channels to work with!
 
-    const size_t originalNumSamplesToRead = (size_t) numSamplesToRead;
+    auto originalNumSamplesToRead = (size_t) numSamplesToRead;
     int startOffsetInDestBuffer = 0;
 
     if (startSampleInSource < 0)
     {
-        const int silence = (int) jmin (-startSampleInSource, (int64) numSamplesToRead);
+        auto silence = (int) jmin (-startSampleInSource, (int64) numSamplesToRead);
 
         for (int i = numDestChannels; --i >= 0;)
-            if (destSamples[i] != nullptr)
-                zeromem (destSamples[i], sizeof (int) * (size_t) silence);
+            if (auto d = destChannels[i])
+                zeromem (d, (size_t) silence * sizeof (int));
 
         startOffsetInDestBuffer += silence;
         numSamplesToRead -= silence;
@@ -65,55 +95,63 @@ bool AudioFormatReader::read (int* const* destSamples,
     if (numSamplesToRead <= 0)
         return true;
 
-    if (! readSamples (const_cast<int**> (destSamples),
-                       jmin ((int) numChannels, numDestChannels), startOffsetInDestBuffer,
+    // numChannels is set by the reader subclass, so may hold a value that doesn't fit in an int
+    const auto numSourceChannels = (int) jmin (numChannels, (unsigned int) std::numeric_limits<int>::max());
+
+    if (! readSamples (destChannels,
+                       jmin (numSourceChannels, numDestChannels), startOffsetInDestBuffer,
                        startSampleInSource, numSamplesToRead))
         return false;
 
-    if (numDestChannels > (int) numChannels)
+    if (numSourceChannels < numDestChannels)
     {
         if (fillLeftoverChannelsWithCopies)
         {
-            int* lastFullChannel = destSamples[0];
+            auto lastFullChannel = destChannels[0];
 
-            for (int i = (int) numChannels; --i > 0;)
+            for (int i = numSourceChannels; --i > 0;)
             {
-                if (destSamples[i] != nullptr)
+                if (destChannels[i] != nullptr)
                 {
-                    lastFullChannel = destSamples[i];
+                    lastFullChannel = destChannels[i];
                     break;
                 }
             }
 
             if (lastFullChannel != nullptr)
-                for (int i = (int) numChannels; i < numDestChannels; ++i)
-                    if (destSamples[i] != nullptr)
-                        memcpy (destSamples[i], lastFullChannel, sizeof (int) * originalNumSamplesToRead);
+                for (int i = numSourceChannels; i < numDestChannels; ++i)
+                    if (auto d = destChannels[i])
+                        memcpy (d, lastFullChannel, sizeof (int) * originalNumSamplesToRead);
         }
         else
         {
-            for (int i = (int) numChannels; i < numDestChannels; ++i)
-                if (destSamples[i] != nullptr)
-                    zeromem (destSamples[i], sizeof (int) * originalNumSamplesToRead);
+            for (int i = numSourceChannels; i < numDestChannels; ++i)
+                if (auto d = destChannels[i])
+                    zeromem (d, sizeof (int) * originalNumSamplesToRead);
         }
     }
 
     return true;
 }
 
-static void readChannels (AudioFormatReader& reader,
-                          int** const chans, AudioSampleBuffer* const buffer,
-                          const int startSample, const int numSamples,
-                          const int64 readerStartSample, const int numTargetChannels)
+static bool readChannels (AudioFormatReader& reader, int** chans, AudioBuffer<float>* buffer,
+                          int startSample, int numSamples, int64 readerStartSample, int numTargetChannels,
+                          bool convertToFloat)
 {
     for (int j = 0; j < numTargetChannels; ++j)
         chans[j] = reinterpret_cast<int*> (buffer->getWritePointer (j, startSample));
 
     chans[numTargetChannels] = nullptr;
-    reader.read (chans, numTargetChannels, readerStartSample, numSamples, true);
+
+    const bool success = reader.read (chans, numTargetChannels, readerStartSample, numSamples, true);
+
+    if (convertToFloat)
+        convertFixedToFloat (chans, numTargetChannels, numSamples);
+
+    return success;
 }
 
-void AudioFormatReader::read (AudioSampleBuffer* buffer,
+bool AudioFormatReader::read (AudioBuffer<float>* buffer,
                               int startSample,
                               int numSamples,
                               int64 readerStartSample,
@@ -123,55 +161,61 @@ void AudioFormatReader::read (AudioSampleBuffer* buffer,
     jassert (buffer != nullptr);
     jassert (startSample >= 0 && startSample + numSamples <= buffer->getNumSamples());
 
-    if (numSamples > 0)
+    if (numSamples <= 0)
+        return true;
+
+    auto numTargetChannels = buffer->getNumChannels();
+
+    if (numTargetChannels <= 2)
     {
-        const int numTargetChannels = buffer->getNumChannels();
+        int* dests[2] = { reinterpret_cast<int*> (buffer->getWritePointer (0, startSample)),
+                          reinterpret_cast<int*> (numTargetChannels > 1 ? buffer->getWritePointer (1, startSample) : nullptr) };
+        int* chans[3] = {};
 
-        if (numTargetChannels <= 2)
+        if (useReaderLeftChan == useReaderRightChan)
         {
-            int* const dest0 = reinterpret_cast<int*> (buffer->getWritePointer (0, startSample));
-            int* const dest1 = reinterpret_cast<int*> (numTargetChannels > 1 ? buffer->getWritePointer (1, startSample) : nullptr);
-            int* chans[3];
+            chans[0] = dests[0];
 
-            if (useReaderLeftChan == useReaderRightChan)
-            {
-                chans[0] = dest0;
-                chans[1] = numChannels > 1 ? dest1 : nullptr;
-            }
-            else if (useReaderLeftChan || (numChannels == 1))
-            {
-                chans[0] = dest0;
-                chans[1] = nullptr;
-            }
-            else if (useReaderRightChan)
-            {
-                chans[0] = nullptr;
-                chans[1] = dest0;
-            }
-
-            chans[2] = nullptr;
-            read (chans, 2, readerStartSample, numSamples, true);
-
-            // if the target's stereo and the source is mono, dupe the first channel..
-            if (numTargetChannels > 1 && (chans[0] == nullptr || chans[1] == nullptr))
-                memcpy (dest1, dest0, sizeof (float) * (size_t) numSamples);
+            if (numChannels > 1)
+                chans[1] = dests[1];
         }
-        else if (numTargetChannels <= 64)
+        else if (useReaderLeftChan || (numChannels == 1))
         {
-            int* chans[65];
-            readChannels (*this, chans, buffer, startSample, numSamples, readerStartSample, numTargetChannels);
+            chans[0] = dests[0];
         }
-        else
+        else if (useReaderRightChan)
         {
-            HeapBlock<int*> chans ((size_t) numTargetChannels + 1);
-            readChannels (*this, chans, buffer, startSample, numSamples, readerStartSample, numTargetChannels);
+            chans[1] = dests[0];
+        }
+
+        if (! read (chans, 2, readerStartSample, numSamples, true))
+            return false;
+
+        // if the target's stereo and the source is mono, dupe the first channel
+        if (numTargetChannels > 1
+            && (chans[0] == nullptr || chans[1] == nullptr)
+            && (dests[0] != nullptr && dests[1] != nullptr))
+        {
+            memcpy (dests[1], dests[0], (size_t) numSamples * sizeof (float));
         }
 
         if (! usesFloatingPointData)
-            for (int j = 0; j < numTargetChannels; ++j)
-                if (float* const d = buffer->getWritePointer (j, startSample))
-                    FloatVectorOperations::convertFixedToFloat (d, reinterpret_cast<const int*> (d), 1.0f / 0x7fffffff, numSamples);
+            convertFixedToFloat (dests, 2, numSamples);
+
+        return true;
     }
+
+    if (numTargetChannels <= 64)
+    {
+        int* chans[65];
+        return readChannels (*this, chans, buffer, startSample, numSamples,
+                             readerStartSample, numTargetChannels, ! usesFloatingPointData);
+    }
+
+    HeapBlock<int*> chans (numTargetChannels + 1);
+
+    return readChannels (*this, chans, buffer, startSample, numSamples,
+                         readerStartSample, numTargetChannels, ! usesFloatingPointData);
 }
 
 void AudioFormatReader::readMaxLevels (int64 startSampleInFile, int64 numSamples,
@@ -187,16 +231,17 @@ void AudioFormatReader::readMaxLevels (int64 startSampleInFile, int64 numSamples
         return;
     }
 
-    const int bufferSize = (int) jmin (numSamples, (int64) 4096);
-    AudioSampleBuffer tempSampleBuffer ((int) channelsToRead, bufferSize);
+    auto bufferSize = (int) jmin (numSamples, (int64) 4096);
+    AudioBuffer<float> tempSampleBuffer ((int) channelsToRead, bufferSize);
 
-    float* const* const floatBuffer = tempSampleBuffer.getArrayOfWritePointers();
-    int* const* intBuffer = reinterpret_cast<int* const*> (floatBuffer);
+    auto floatBuffer = tempSampleBuffer.getArrayOfWritePointers();
+    auto intBuffer = reinterpret_cast<int* const*> (floatBuffer);
     bool isFirstBlock = true;
 
     while (numSamples > 0)
     {
-        const int numToDo = (int) jmin (numSamples, (int64) bufferSize);
+        auto numToDo = (int) jmin (numSamples, (int64) bufferSize);
+
         if (! read (intBuffer, channelsToRead, startSampleInFile, numToDo, false))
             break;
 
@@ -210,10 +255,10 @@ void AudioFormatReader::readMaxLevels (int64 startSampleInFile, int64 numSamples
             }
             else
             {
-                Range<int> intRange (Range<int>::findMinAndMax (intBuffer[i], numToDo));
+                auto intRange = Range<int>::findMinAndMax (intBuffer[i], numToDo);
 
-                r = Range<float> (intRange.getStart() / (float) std::numeric_limits<int>::max(),
-                                  intRange.getEnd()   / (float) std::numeric_limits<int>::max());
+                r = Range<float> ((float) intRange.getStart() / (float) std::numeric_limits<int>::max(),
+                                  (float) intRange.getEnd()   / (float) std::numeric_limits<int>::max());
             }
 
             results[i] = isFirstBlock ? r : results[i].getUnionWith (r);
@@ -249,87 +294,69 @@ void AudioFormatReader::readMaxLevels (int64 startSampleInFile, int64 numSamples
 
 int64 AudioFormatReader::searchForLevel (int64 startSample,
                                          int64 numSamplesToSearch,
-                                         const double magnitudeRangeMinimum,
-                                         const double magnitudeRangeMaximum,
-                                         const int minimumConsecutiveSamples)
+                                         double magnitudeRangeMinimum,
+                                         double magnitudeRangeMaximum,
+                                         int minimumConsecutiveSamples)
 {
     if (numSamplesToSearch == 0)
         return -1;
 
     const int bufferSize = 4096;
-    HeapBlock<int> tempSpace (bufferSize * 2 + 64);
+    const size_t channels = numChannels;
+    HeapBlock<int> tempSpace (bufferSize * channels + 64);
+    std::vector<int*> channelPointers (channels);
 
-    int* tempBuffer[3];
-    tempBuffer[0] = tempSpace.getData();
-    tempBuffer[1] = tempSpace.getData() + bufferSize;
-    tempBuffer[2] = 0;
+    for (auto [index, ptr] : enumerate (channelPointers, size_t{}))
+        ptr = tempSpace + (bufferSize * index);
 
     int consecutive = 0;
     int64 firstMatchPos = -1;
 
     jassert (magnitudeRangeMaximum > magnitudeRangeMinimum);
 
-    const double doubleMin = jlimit (0.0, (double) std::numeric_limits<int>::max(), magnitudeRangeMinimum * std::numeric_limits<int>::max());
-    const double doubleMax = jlimit (doubleMin, (double) std::numeric_limits<int>::max(), magnitudeRangeMaximum * std::numeric_limits<int>::max());
-    const int intMagnitudeRangeMinimum = roundToInt (doubleMin);
-    const int intMagnitudeRangeMaximum = roundToInt (doubleMax);
+    auto doubleMin = jlimit (0.0, (double) std::numeric_limits<int>::max(), magnitudeRangeMinimum * std::numeric_limits<int>::max());
+    auto doubleMax = jlimit (doubleMin, (double) std::numeric_limits<int>::max(), magnitudeRangeMaximum * std::numeric_limits<int>::max());
+    auto intMagnitudeRangeMinimum = roundToInt (doubleMin);
+    auto intMagnitudeRangeMaximum = roundToInt (doubleMax);
 
     while (numSamplesToSearch != 0)
     {
-        const int numThisTime = (int) jmin (abs64 (numSamplesToSearch), (int64) bufferSize);
+        auto numThisTime = (int) jmin (std::abs (numSamplesToSearch), (int64) bufferSize);
         int64 bufferStart = startSample;
 
         if (numSamplesToSearch < 0)
             bufferStart -= numThisTime;
 
-        if (bufferStart >= (int) lengthInSamples)
+        if (bufferStart >= lengthInSamples)
             break;
 
-        read (tempBuffer, 2, bufferStart, numThisTime, false);
+        read (channelPointers.data(), (int) channels, bufferStart, numThisTime, false);
+        auto num = numThisTime;
 
-        int num = numThisTime;
         while (--num >= 0)
         {
             if (numSamplesToSearch < 0)
                 --startSample;
 
-            bool matches = false;
-            const int index = (int) (startSample - bufferStart);
+            auto index = (int) (startSample - bufferStart);
 
-            if (usesFloatingPointData)
+            const auto matches = std::invoke ([&]
             {
-                const float sample1 = std::abs (((float*) tempBuffer[0]) [index]);
-
-                if (sample1 >= magnitudeRangeMinimum
-                     && sample1 <= magnitudeRangeMaximum)
+                if (usesFloatingPointData)
                 {
-                    matches = true;
+                    return std::any_of (channelPointers.begin(), channelPointers.end(), [&] (const auto& ptr)
+                    {
+                        const float sample = std::abs (((float*) ptr) [index]);
+                        return magnitudeRangeMinimum <= sample && sample <= magnitudeRangeMaximum;
+                    });
                 }
-                else if (numChannels > 1)
-                {
-                    const float sample2 = std::abs (((float*) tempBuffer[1]) [index]);
 
-                    matches = (sample2 >= magnitudeRangeMinimum
-                                 && sample2 <= magnitudeRangeMaximum);
-                }
-            }
-            else
-            {
-                const int sample1 = abs (tempBuffer[0] [index]);
-
-                if (sample1 >= intMagnitudeRangeMinimum
-                     && sample1 <= intMagnitudeRangeMaximum)
+                return std::any_of (channelPointers.begin(), channelPointers.end(), [&] (const auto& ptr)
                 {
-                    matches = true;
-                }
-                else if (numChannels > 1)
-                {
-                    const int sample2 = abs (tempBuffer[1][index]);
-
-                    matches = (sample2 >= intMagnitudeRangeMinimum
-                                 && sample2 <= intMagnitudeRangeMaximum);
-                }
-            }
+                    const int sample = std::abs (ptr[index]);
+                    return intMagnitudeRangeMinimum <= sample && sample <= intMagnitudeRangeMaximum;
+                });
+            });
 
             if (matches)
             {
@@ -363,6 +390,11 @@ int64 AudioFormatReader::searchForLevel (int64 startSample,
     return -1;
 }
 
+AudioChannelSet AudioFormatReader::getChannelLayout()
+{
+    return AudioChannelSet::canonicalChannelSet (static_cast<int> (numChannels));
+}
+
 //==============================================================================
 MemoryMappedAudioFormatReader::MemoryMappedAudioFormatReader (const File& f, const AudioFormatReader& reader,
                                                               int64 start, int64 length, int frameSize)
@@ -386,15 +418,15 @@ bool MemoryMappedAudioFormatReader::mapSectionOfFile (Range<int64> samplesToMap)
 {
     if (map == nullptr || samplesToMap != mappedSection)
     {
-        map = nullptr;
+        map.reset();
 
         const Range<int64> fileRange (sampleToFilePos (samplesToMap.getStart()),
                                       sampleToFilePos (samplesToMap.getEnd()));
 
-        map = new MemoryMappedFile (file, fileRange, MemoryMappedFile::readOnly);
+        map.reset (new MemoryMappedFile (file, fileRange, MemoryMappedFile::readOnly));
 
         if (map->getData() == nullptr)
-            map = nullptr;
+            map.reset();
         else
             mappedSection = Range<int64> (jmax ((int64) 0, filePosToSample (map->getRange().getStart() + (bytesPerFrame - 1))),
                                           jmin (lengthInSamples, filePosToSample (map->getRange().getEnd())));
@@ -410,5 +442,72 @@ void MemoryMappedAudioFormatReader::touchSample (int64 sample) const noexcept
     if (map != nullptr && mappedSection.contains (sample))
         memoryReadDummyVariable += *(char*) sampleToPointer (sample);
     else
-        jassertfalse; // you must make sure that the window contains all the samples you're going to attempt to read.
+        jassertfalse; // you must make sure that the window contains all the samples you're going to attempt to read
 }
+
+//==============================================================================
+#if JUCE_UNIT_TESTS
+
+struct AudioFormatReaderTests final : public UnitTest
+{
+    AudioFormatReaderTests()  : UnitTest ("AudioFormatReader", UnitTestCategories::audio) {}
+
+    struct TestReader final : public AudioFormatReader
+    {
+        explicit TestReader (int64 lengthInSamplesIn)  : AudioFormatReader (nullptr, "Test")
+        {
+            lengthInSamples = lengthInSamplesIn;
+            numChannels = 1;
+        }
+
+        bool readSamples (int* const* destChannels, int numDestChannels, int startOffsetInDestBuffer,
+                          int64 startSampleInFile, int numSamples) override
+        {
+            clearSamplesBeyondAvailableLength (destChannels, numDestChannels, startOffsetInDestBuffer,
+                                               startSampleInFile, numSamples, lengthInSamples);
+            numSamplesAvailable = numSamples;
+            return true;
+        }
+
+        int numSamplesAvailable = 0;
+    };
+
+    void runTest() override
+    {
+        testCase ("clearSamplesBeyondAvailableLength limits a read to the available samples", [&]
+        {
+            constexpr int64 length = 10;
+            constexpr auto numRequested = 4;
+
+            // The distance from this position back to the end of the file doesn't fit in an int
+            constexpr auto startBeyondIntRange = length - (int64) std::numeric_limits<int>::min() + 1;
+
+            struct TestCase
+            {
+                int64 start;
+                int numSamplesAvailable;
+            };
+
+            for (const auto& tc : { TestCase { 0,                     numRequested },
+                                    TestCase { length - numRequested, numRequested },
+                                    TestCase { length - 1,            1 },
+                                    TestCase { length,                0 },
+                                    TestCase { length + 1,            0 },
+                                    TestCase { startBeyondIntRange,   0 } })
+            {
+                TestReader reader { length };
+                int samples[numRequested]{};
+                int* channels[] { samples };
+
+                expect (reader.read (channels, (int) std::size (channels), tc.start, numRequested, false));
+                expectEquals (reader.numSamplesAvailable, tc.numSamplesAvailable);
+            }
+        });
+    }
+};
+
+static const AudioFormatReaderTests audioFormatReaderTests;
+
+#endif
+
+} // namespace juce

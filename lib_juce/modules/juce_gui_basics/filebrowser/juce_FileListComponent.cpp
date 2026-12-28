@@ -1,42 +1,53 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-Image juce_createIconForFile (const File& file);
-
+namespace juce
+{
 
 //==============================================================================
 FileListComponent::FileListComponent (DirectoryContentsList& listToShow)
-    : ListBox (String::empty, nullptr),
-      DirectoryContentsDisplayComponent (listToShow)
+    : ListBox ({}, this),
+      DirectoryContentsDisplayComponent (listToShow),
+      lastDirectory (listToShow.getDirectory())
 {
-    setModel (this);
-    fileList.addChangeListener (this);
+    setTitle ("Files");
+    directoryContentsList.addChangeListener (this);
 }
 
 FileListComponent::~FileListComponent()
 {
-    fileList.removeChangeListener (this);
+    directoryContentsList.removeChangeListener (this);
 }
 
 int FileListComponent::getNumSelectedFiles() const
@@ -46,7 +57,7 @@ int FileListComponent::getNumSelectedFiles() const
 
 File FileListComponent::getSelectedFile (int index) const
 {
-    return fileList.getFile (getSelectedRow (index));
+    return directoryContentsList.getFile (getSelectedRow (index));
 }
 
 void FileListComponent::deselectAllFiles()
@@ -56,21 +67,30 @@ void FileListComponent::deselectAllFiles()
 
 void FileListComponent::scrollToTop()
 {
-    getVerticalScrollBar()->setCurrentRangeStart (0);
+    getVerticalScrollBar().setCurrentRangeStart (0);
 }
 
 void FileListComponent::setSelectedFile (const File& f)
 {
-    for (int i = fileList.getNumFiles(); --i >= 0;)
+    lastDirectory = directoryContentsList.getDirectory();
+
+    if (! directoryContentsList.isStillLoading())
     {
-        if (fileList.getFile(i) == f)
+        for (int i = directoryContentsList.getNumFiles(); --i >= 0;)
         {
-            selectRow (i);
-            return;
+            if (directoryContentsList.getFile (i) == f)
+            {
+                fileWaitingToBeSelected = File();
+
+                updateContent();
+                selectRow (i);
+                return;
+            }
         }
     }
 
     deselectAllRows();
+    fileWaitingToBeSelected = f;
 }
 
 //==============================================================================
@@ -78,25 +98,30 @@ void FileListComponent::changeListenerCallback (ChangeBroadcaster*)
 {
     updateContent();
 
-    if (lastDirectory != fileList.getDirectory())
+    if (lastDirectory != directoryContentsList.getDirectory())
     {
-        lastDirectory = fileList.getDirectory();
+        fileWaitingToBeSelected = File();
+        lastDirectory = directoryContentsList.getDirectory();
         deselectAllRows();
     }
+
+    if (fileWaitingToBeSelected != File())
+        setSelectedFile (fileWaitingToBeSelected);
 }
 
 //==============================================================================
-class FileListComponent::ItemComponent  : public Component,
-                                          private TimeSliceClient,
-                                          private AsyncUpdater
+class FileListComponent::ItemComponent final : public Component,
+                                               public TooltipClient,
+                                               private TimeSliceClient,
+                                               private AsyncUpdater
 {
 public:
     ItemComponent (FileListComponent& fc, TimeSliceThread& t)
-        : owner (fc), thread (t), index (0), highlighted (false)
+        : owner (fc), thread (t)
     {
     }
 
-    ~ItemComponent()
+    ~ItemComponent() override
     {
         thread.removeTimeSliceClient (this);
     }
@@ -105,7 +130,7 @@ public:
     void paint (Graphics& g) override
     {
         getLookAndFeel().drawFileBrowserRow (g, getWidth(), getHeight(),
-                                             file.getFileName(),
+                                             file, file.getFileName(),
                                              &icon, fileSize, modTime,
                                              isDirectory, highlighted,
                                              index, owner);
@@ -122,17 +147,15 @@ public:
         owner.sendDoubleClickMessage (file);
     }
 
-    void update (const File& root,
-                 const DirectoryContentsList::FileInfo* const fileInfo,
-                 const int index_,
-                 const bool highlighted_)
+    void update (const File& root, const DirectoryContentsList::FileInfo* fileInfo,
+                 int newIndex, bool nowHighlighted)
     {
         thread.removeTimeSliceClient (this);
 
-        if (highlighted_ != highlighted || index_ != index)
+        if (nowHighlighted != highlighted || newIndex != index)
         {
-            index = index_;
-            highlighted = highlighted_;
+            index = newIndex;
+            highlighted = nowHighlighted;
             repaint();
         }
 
@@ -153,13 +176,13 @@ public:
             file = newFile;
             fileSize = newFileSize;
             modTime = newModTime;
-            icon = Image::null;
+            icon = Image();
             isDirectory = fileInfo != nullptr && fileInfo->isDirectory;
 
             repaint();
         }
 
-        if (file != File::nonexistent && icon.isNull() && ! isDirectory)
+        if (file != File() && icon.isNull() && ! isDirectory)
         {
             updateIcon (true);
 
@@ -179,6 +202,11 @@ public:
         repaint();
     }
 
+    String getTooltip() override
+    {
+        return owner.getTooltipForRow (index);
+    }
+
 private:
     //==============================================================================
     FileListComponent& owner;
@@ -186,19 +214,24 @@ private:
     File file;
     String fileSize, modTime;
     Image icon;
-    int index;
-    bool highlighted, isDirectory;
+    int index = 0;
+    bool highlighted = false, isDirectory = false;
+
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return createIgnoredAccessibilityHandler (*this);
+    }
 
     void updateIcon (const bool onlyUpdateIfCached)
     {
         if (icon.isNull())
         {
-            const int hashCode = (file.getFullPathName() + "_iconCacheSalt").hashCode();
-            Image im (ImageCache::getFromHashCode (hashCode));
+            auto hashCode = (file.getFullPathName() + "_iconCacheSalt").hashCode();
+            auto im = ImageCache::getFromHashCode (hashCode);
 
             if (im.isNull() && ! onlyUpdateIfCached)
             {
-                im = juce_createIconForFile (file);
+                im = detail::WindowingHelpers::createIconForFile (file);
 
                 if (im.isValid())
                     ImageCache::addImageToCache (im, hashCode);
@@ -218,7 +251,12 @@ private:
 //==============================================================================
 int FileListComponent::getNumRows()
 {
-    return fileList.getNumFiles();
+    return directoryContentsList.getNumFiles();
+}
+
+String FileListComponent::getNameForRow (int rowNumber)
+{
+    return directoryContentsList.getFile (rowNumber).getFileName();
 }
 
 void FileListComponent::paintListBoxItem (int, Graphics&, int, int, bool)
@@ -229,14 +267,14 @@ Component* FileListComponent::refreshComponentForRow (int row, bool isSelected, 
 {
     jassert (existingComponentToUpdate == nullptr || dynamic_cast<ItemComponent*> (existingComponentToUpdate) != nullptr);
 
-    ItemComponent* comp = static_cast<ItemComponent*> (existingComponentToUpdate);
+    auto comp = static_cast<ItemComponent*> (existingComponentToUpdate);
 
     if (comp == nullptr)
-        comp = new ItemComponent (*this, fileList.getTimeSliceThread());
+        comp = new ItemComponent (*this, directoryContentsList.getTimeSliceThread());
 
     DirectoryContentsList::FileInfo fileInfo;
-    comp->update (fileList.getDirectory(),
-                  fileList.getFileInfo (row, fileInfo) ? &fileInfo : nullptr,
+    comp->update (directoryContentsList.getDirectory(),
+                  directoryContentsList.getFileInfo (row, fileInfo) ? &fileInfo : nullptr,
                   row, isSelected);
 
     return comp;
@@ -253,5 +291,7 @@ void FileListComponent::deleteKeyPressed (int /*currentSelectedRow*/)
 
 void FileListComponent::returnKeyPressed (int currentSelectedRow)
 {
-    sendDoubleClickMessage (fileList.getFile (currentSelectedRow));
+    sendDoubleClickMessage (directoryContentsList.getFile (currentSelectedRow));
 }
+
+} // namespace juce

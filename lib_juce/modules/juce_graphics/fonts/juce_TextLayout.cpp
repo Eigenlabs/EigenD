@@ -1,75 +1,76 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-TextLayout::Glyph::Glyph (const int glyph, Point<float> anch, float w) noexcept
+namespace juce
+{
+
+TextLayout::Glyph::Glyph (int glyph, Point<float> anch, float w) noexcept
     : glyphCode (glyph), anchor (anch), width (w)
 {
 }
 
-TextLayout::Glyph::Glyph (const Glyph& other) noexcept
-    : glyphCode (other.glyphCode), anchor (other.anchor), width (other.width)
-{
-}
-
-TextLayout::Glyph& TextLayout::Glyph::operator= (const Glyph& other) noexcept
-{
-    glyphCode = other.glyphCode;
-    anchor = other.anchor;
-    width = other.width;
-    return *this;
-}
-
-TextLayout::Glyph::~Glyph() noexcept {}
-
 //==============================================================================
-TextLayout::Run::Run() noexcept
-    : colour (0xff000000)
-{
-}
-
-TextLayout::Run::Run (Range<int> range, const int numGlyphsToPreallocate)
-    : colour (0xff000000), stringRange (range)
+TextLayout::Run::Run (Range<int> range, int numGlyphsToPreallocate)
+    : stringRange (range)
 {
     glyphs.ensureStorageAllocated (numGlyphsToPreallocate);
 }
 
-TextLayout::Run::Run (const Run& other)
-    : font (other.font),
-      colour (other.colour),
-      glyphs (other.glyphs),
-      stringRange (other.stringRange)
+Range<float> TextLayout::Run::getRunBoundsX() const noexcept
 {
-}
+    Range<float> range;
+    bool isFirst = true;
 
-TextLayout::Run::~Run() noexcept {}
+    for (auto& glyph : glyphs)
+    {
+        Range<float> r (glyph.anchor.x, glyph.anchor.x + glyph.width);
+
+        if (isFirst)
+        {
+            isFirst = false;
+            range = r;
+        }
+        else
+        {
+            range = range.getUnionWith (r);
+        }
+    }
+
+    return range;
+}
 
 //==============================================================================
-TextLayout::Line::Line() noexcept
-    : ascent (0.0f), descent (0.0f), leading (0.0f)
-{
-}
-
 TextLayout::Line::Line (Range<int> range, Point<float> o, float asc, float desc,
                         float lead, int numRunsToPreallocate)
     : stringRange (range), lineOrigin (o),
@@ -85,8 +86,11 @@ TextLayout::Line::Line (const Line& other)
     runs.addCopiesOf (other.runs);
 }
 
-TextLayout::Line::~Line() noexcept
+TextLayout::Line& TextLayout::Line::operator= (const Line& other)
 {
+    auto copy = other;
+    swap (copy);
+    return *this;
 }
 
 Range<float> TextLayout::Line::getLineBoundsX() const noexcept
@@ -94,32 +98,18 @@ Range<float> TextLayout::Line::getLineBoundsX() const noexcept
     Range<float> range;
     bool isFirst = true;
 
-    for (int i = runs.size(); --i >= 0;)
+    for (auto* run : runs)
     {
-        const Run& run = *runs.getUnchecked(i);
+        auto runRange = run->getRunBoundsX();
 
-        if (run.glyphs.size() > 0)
+        if (isFirst)
         {
-            float minX = run.glyphs.getReference(0).anchor.x;
-            float maxX = minX;
-
-            for (int j = run.glyphs.size(); --j >= 0;)
-            {
-                const Glyph& glyph = run.glyphs.getReference (j);
-                const float x = glyph.anchor.x;
-                minX = jmin (minX, x);
-                maxX = jmax (maxX, x + glyph.width);
-            }
-
-            if (isFirst)
-            {
-                isFirst = false;
-                range = Range<float> (minX, maxX);
-            }
-            else
-            {
-                range = range.getUnionWith (Range<float> (minX, maxX));
-            }
+            isFirst = false;
+            range = runRange;
+        }
+        else
+        {
+            range = range.getUnionWith (runRange);
         }
     }
 
@@ -128,16 +118,26 @@ Range<float> TextLayout::Line::getLineBoundsX() const noexcept
 
 Range<float> TextLayout::Line::getLineBoundsY() const noexcept
 {
-    return Range<float> (lineOrigin.y - ascent,
-                         lineOrigin.y + descent);
+    return { lineOrigin.y - ascent,
+             lineOrigin.y + descent };
 }
 
 Rectangle<float> TextLayout::Line::getLineBounds() const noexcept
 {
-    const Range<float> x (getLineBoundsX()),
-                       y (getLineBoundsY());
+    auto x = getLineBoundsX();
+    auto y = getLineBoundsY();
 
-    return Rectangle<float> (x.getStart(), y.getStart(), x.getLength(), y.getLength());
+    return { x.getStart(), y.getStart(), x.getLength(), y.getLength() };
+}
+
+void TextLayout::Line::swap (Line& other) noexcept
+{
+    std::swap (other.runs,          runs);
+    std::swap (other.stringRange,   stringRange);
+    std::swap (other.lineOrigin,    lineOrigin);
+    std::swap (other.ascent,        ascent);
+    std::swap (other.descent,       descent);
+    std::swap (other.leading,       leading);
 }
 
 //==============================================================================
@@ -153,9 +153,8 @@ TextLayout::TextLayout (const TextLayout& other)
     lines.addCopiesOf (other.lines);
 }
 
-#if JUCE_COMPILER_SUPPORTS_MOVE_SEMANTICS
 TextLayout::TextLayout (TextLayout&& other) noexcept
-    : lines (static_cast<OwnedArray<Line>&&> (other.lines)),
+    : lines (std::move (other.lines)),
       width (other.width), height (other.height),
       justification (other.justification)
 {
@@ -163,13 +162,12 @@ TextLayout::TextLayout (TextLayout&& other) noexcept
 
 TextLayout& TextLayout::operator= (TextLayout&& other) noexcept
 {
-    lines = static_cast<OwnedArray<Line>&&> (other.lines);
+    lines = std::move (other.lines);
     width = other.width;
     height = other.height;
     justification = other.justification;
     return *this;
 }
-#endif
 
 TextLayout& TextLayout::operator= (const TextLayout& other)
 {
@@ -185,7 +183,7 @@ TextLayout::~TextLayout()
 {
 }
 
-TextLayout::Line& TextLayout::getLine (const int index) const
+TextLayout::Line& TextLayout::getLine (int index) const noexcept
 {
     return *lines.getUnchecked (index);
 }
@@ -195,36 +193,72 @@ void TextLayout::ensureStorageAllocated (int numLinesNeeded)
     lines.ensureStorageAllocated (numLinesNeeded);
 }
 
-void TextLayout::addLine (Line* line)
+void TextLayout::addLine (std::unique_ptr<Line> line)
 {
-    lines.add (line);
+    lines.add (line.release());
 }
 
-void TextLayout::draw (Graphics& g, const Rectangle<float>& area) const
+void TextLayout::draw (Graphics& g, Rectangle<float> area) const
 {
-    const Point<float> origin (justification.appliedToRectangle (Rectangle<float> (width, getHeight()), area).getPosition());
+    auto origin = justification.appliedToRectangle (Rectangle<float> (width, getHeight()), area).getPosition();
 
-    LowLevelGraphicsContext& context = g.getInternalContext();
+    auto& context   = g.getInternalContext();
+    context.saveState();
 
-    for (int i = 0; i < lines.size(); ++i)
+    auto clip       = context.getClipBounds();
+    auto clipTop    = (float) clip.getY()      - origin.y;
+    auto clipBottom = (float) clip.getBottom() - origin.y;
+
+    std::vector<uint16_t> glyphNumbers;
+    std::vector<Point<float>> positions;
+
+    for (auto& line : *this)
     {
-        const Line& line = getLine (i);
-        const Point<float> lineOrigin (origin + line.lineOrigin);
+        auto lineRangeY = line.getLineBoundsY();
 
-        for (int j = 0; j < line.runs.size(); ++j)
+        if (lineRangeY.getEnd() < clipTop)
+            continue;
+
+        if (lineRangeY.getStart() > clipBottom)
+            break;
+
+        auto lineOrigin = origin + line.lineOrigin;
+
+        for (auto* run : line.runs)
         {
-            const Run& run = *line.runs.getUnchecked (j);
-            context.setFont (run.font);
-            context.setFill (run.colour);
+            context.setFont (run->font);
+            context.setFill (run->colour);
 
-            for (int k = 0; k < run.glyphs.size(); ++k)
+            const auto& glyphs = run->glyphs;
+
+            glyphNumbers.resize ((size_t) glyphs.size());
+            std::transform (glyphs.begin(), glyphs.end(), glyphNumbers.begin(), [&] (const Glyph& x)
             {
-                const Glyph& glyph = run.glyphs.getReference (k);
-                context.drawGlyph (glyph.glyphCode, AffineTransform::translation (lineOrigin.x + glyph.anchor.x,
-                                                                                  lineOrigin.y + glyph.anchor.y));
+                return (uint16_t) x.glyphCode;
+            });
+
+            positions.resize ((size_t) glyphs.size());
+            std::transform (glyphs.begin(), glyphs.end(), positions.begin(), [&] (const Glyph& x)
+            {
+                return x.anchor;
+            });
+
+            context.drawGlyphs (glyphNumbers, positions, AffineTransform::translation (lineOrigin));
+
+            if (run->font.isUnderlined())
+            {
+                const auto runExtent = run->getRunBoundsX();
+                const auto lineThickness = run->font.getDescent() * 0.3f;
+
+                context.fillRect ({ runExtent.getStart() + lineOrigin.x,
+                                    lineOrigin.y + lineThickness * 2.0f,
+                                    runExtent.getLength(),
+                                    lineThickness });
             }
         }
     }
+
+    context.restoreState();
 }
 
 void TextLayout::createLayout (const AttributedString& text, float maxWidth)
@@ -239,10 +273,9 @@ void TextLayout::createLayout (const AttributedString& text, float maxWidth, flo
     height = maxHeight;
     justification = text.getJustification();
 
-    if (! createNativeLayout (text))
-        createStandardLayout (text);
+    createStandardLayout (text);
 
-    recalculateSize (text);
+    recalculateSize();
 }
 
 void TextLayout::createLayoutWithBalancedLineLengths (const AttributedString& text, float maxWidth)
@@ -250,386 +283,256 @@ void TextLayout::createLayoutWithBalancedLineLengths (const AttributedString& te
     createLayoutWithBalancedLineLengths (text, maxWidth, 1.0e7f);
 }
 
-void TextLayout::createLayoutWithBalancedLineLengths (const AttributedString& text, float maxWidth, float maxHeight)
+void TextLayout::createLayoutWithBalancedLineLengths (const AttributedString& text,
+                                                      float maxWidth,
+                                                      float maxHeight)
 {
-    const float minimumWidth = maxWidth / 2.0f;
-    float bestWidth = maxWidth;
-    float bestLineProportion = 0.0f;
+    auto minimumWidth = maxWidth / 2.0f;
+    auto bestWidth = maxWidth;
+    auto bestScore = std::numeric_limits<float>::max();
+
+    auto widthProbeText = text;
+
+    if (widthProbeText.getWordWrap() == AttributedString::byChar)
+        widthProbeText.setWordWrap (AttributedString::byWord);
+
+    std::optional<float> advanceWidth;
 
     while (maxWidth > minimumWidth)
     {
-        createLayout (text, maxWidth, maxHeight);
+        createLayout (widthProbeText, maxWidth, maxHeight);
 
-        if (getNumLines() < 2)
+        const auto numLines = getNumLines();
+
+        if (numLines < 2)
             return;
 
-        const float line1 = lines.getUnchecked (lines.size() - 1)->getLineBoundsX().getLength();
-        const float line2 = lines.getUnchecked (lines.size() - 2)->getLineBoundsX().getLength();
-        const float shortestLine = jmin (line1, line2);
-        const float prop = (shortestLine > 0) ? jmax (line1, line2) / shortestLine : 1.0f;
+        std::vector<float> lineLengths;
+        lineLengths.reserve ((size_t) numLines);
+        std::transform (lines.begin(),
+                        lines.end(),
+                        std::back_inserter (lineLengths),
+                        [] (const auto& line) { return line->getLineBoundsX().getLength(); });
 
-        if (prop > 0.9f)
-            return;
+        const auto longestLineLength = *std::max_element (lineLengths.begin(), lineLengths.end());
 
-        if (prop > bestLineProportion)
+        auto accumulateScore = [longestLineLength] (auto scoreSum, auto lineLength)
         {
-            bestLineProportion = prop;
+            const auto unusedSpace = 1.0f - (lineLength / longestLineLength);
+            return scoreSum + (unusedSpace * unusedSpace);
+        };
+
+        const auto score = std::accumulate (lineLengths.begin(),
+                                            lineLengths.end(),
+                                            0.0f, accumulateScore) / (float) numLines;
+
+        if (score < bestScore)
+        {
+            bestScore = score;
             bestWidth = maxWidth;
+
+            if (score < 0.4f)
+                break;
         }
 
-        maxWidth -= 10.0f;
+        if (! advanceWidth.has_value())
+        {
+            advanceWidth = std::numeric_limits<float>::max();
+
+            for (const auto& line : lines)
+                for (const auto& run : line->runs)
+                    for (const auto& glyph : run->glyphs)
+                        advanceWidth = jmin (*advanceWidth, jmax (glyph.width, 1.0f));
+        }
+
+        maxWidth -= *advanceWidth;
     }
 
-    if (bestWidth != maxWidth)
-        createLayout (text, bestWidth, maxHeight);
+    createLayout (text, bestWidth, maxHeight);
 }
 
 //==============================================================================
-namespace TextLayoutHelpers
+template <typename T, typename U>
+static auto castTo (const Range<U>& r)
 {
-    struct FontAndColour
-    {
-        FontAndColour (const Font* f) noexcept   : font (f), colour (0xff000000) {}
-
-        const Font* font;
-        Colour colour;
-
-        bool operator!= (const FontAndColour& other) const noexcept
-        {
-            return (font != other.font && *font != *other.font) || colour != other.colour;
-        }
-    };
-
-    struct RunAttribute
-    {
-        RunAttribute (const FontAndColour& fc, const Range<int> r) noexcept
-            : fontAndColour (fc), range (r)
-        {}
-
-        FontAndColour fontAndColour;
-        Range<int> range;
-    };
-
-    struct Token
-    {
-        Token (const String& t, const Font& f, Colour c, const bool whitespace)
-            : text (t), font (f), colour (c),
-              area (font.getStringWidthFloat (t), f.getHeight()),
-              isWhitespace (whitespace),
-              isNewLine (t.containsChar ('\n') || t.containsChar ('\r'))
-        {}
-
-        const String text;
-        const Font font;
-        const Colour colour;
-        Rectangle<float> area;
-        int line;
-        float lineHeight;
-        const bool isWhitespace, isNewLine;
-
-    private:
-        Token& operator= (const Token&);
-    };
-
-    struct TokenList
-    {
-        TokenList() noexcept  : totalLines (0) {}
-
-        void createLayout (const AttributedString& text, TextLayout& layout)
-        {
-            tokens.ensureStorageAllocated (64);
-            layout.ensureStorageAllocated (totalLines);
-
-            addTextRuns (text);
-            layoutRuns (layout.getWidth(), text.getLineSpacing());
-
-            int charPosition = 0;
-            int lineStartPosition = 0;
-            int runStartPosition = 0;
-
-            ScopedPointer<TextLayout::Line> currentLine;
-            ScopedPointer<TextLayout::Run> currentRun;
-
-            bool needToSetLineOrigin = true;
-
-            for (int i = 0; i < tokens.size(); ++i)
-            {
-                const Token& t = *tokens.getUnchecked (i);
-
-                Array<int> newGlyphs;
-                Array<float> xOffsets;
-                t.font.getGlyphPositions (getTrimmedEndIfNotAllWhitespace (t.text), newGlyphs, xOffsets);
-
-                if (currentRun == nullptr)  currentRun  = new TextLayout::Run();
-                if (currentLine == nullptr) currentLine = new TextLayout::Line();
-
-                if (newGlyphs.size() > 0)
-                {
-                    currentRun->glyphs.ensureStorageAllocated (currentRun->glyphs.size() + newGlyphs.size());
-                    const Point<float> tokenOrigin (t.area.getPosition().translated (0, t.font.getAscent()));
-
-                    if (needToSetLineOrigin)
-                    {
-                        needToSetLineOrigin = false;
-                        currentLine->lineOrigin = tokenOrigin;
-                    }
-
-                    const Point<float> glyphOffset (tokenOrigin - currentLine->lineOrigin);
-
-                    for (int j = 0; j < newGlyphs.size(); ++j)
-                    {
-                        const float x = xOffsets.getUnchecked (j);
-                        currentRun->glyphs.add (TextLayout::Glyph (newGlyphs.getUnchecked(j),
-                                                                   glyphOffset.translated (x, 0),
-                                                                   xOffsets.getUnchecked (j + 1) - x));
-                    }
-
-                    charPosition += newGlyphs.size();
-                }
-
-                if (t.isWhitespace || t.isNewLine)
-                    ++charPosition;
-
-                const Token* const nextToken = tokens [i + 1];
-
-                if (nextToken == nullptr) // this is the last token
-                {
-                    addRun (*currentLine, currentRun.release(), t, runStartPosition, charPosition);
-                    currentLine->stringRange = Range<int> (lineStartPosition, charPosition);
-
-                    if (! needToSetLineOrigin)
-                        layout.addLine (currentLine.release());
-
-                    needToSetLineOrigin = true;
-                }
-                else
-                {
-                    if (t.font != nextToken->font || t.colour != nextToken->colour)
-                    {
-                        addRun (*currentLine, currentRun.release(), t, runStartPosition, charPosition);
-                        runStartPosition = charPosition;
-                    }
-
-                    if (t.line != nextToken->line)
-                    {
-                        if (currentRun == nullptr)
-                            currentRun = new TextLayout::Run();
-
-                        addRun (*currentLine, currentRun.release(), t, runStartPosition, charPosition);
-                        currentLine->stringRange = Range<int> (lineStartPosition, charPosition);
-
-                        if (! needToSetLineOrigin)
-                            layout.addLine (currentLine.release());
-
-                        runStartPosition = charPosition;
-                        lineStartPosition = charPosition;
-                        needToSetLineOrigin = true;
-                    }
-                }
-            }
-
-            if ((text.getJustification().getFlags() & (Justification::right | Justification::horizontallyCentred)) != 0)
-            {
-                const float totalW = layout.getWidth();
-                const bool isCentred = (text.getJustification().getFlags() & Justification::horizontallyCentred) != 0;
-
-                for (int i = 0; i < layout.getNumLines(); ++i)
-                {
-                    float dx = totalW - layout.getLine(i).getLineBoundsX().getLength();
-
-                    if (isCentred)
-                        dx /= 2.0f;
-
-                    layout.getLine(i).lineOrigin.x += dx;
-                }
-            }
-        }
-
-    private:
-        static void addRun (TextLayout::Line& glyphLine, TextLayout::Run* glyphRun,
-                            const Token& t, const int start, const int end)
-        {
-            glyphRun->stringRange = Range<int> (start, end);
-            glyphRun->font = t.font;
-            glyphRun->colour = t.colour;
-            glyphLine.ascent  = jmax (glyphLine.ascent,  t.font.getAscent());
-            glyphLine.descent = jmax (glyphLine.descent, t.font.getDescent());
-            glyphLine.runs.add (glyphRun);
-        }
-
-        static int getCharacterType (const juce_wchar c) noexcept
-        {
-            if (c == '\r' || c == '\n')
-                return 0;
-
-            return CharacterFunctions::isWhitespace (c) ? 2 : 1;
-        }
-
-        void appendText (const AttributedString& text, const Range<int> stringRange,
-                         const Font& font, Colour colour)
-        {
-            const String stringText (text.getText().substring (stringRange.getStart(), stringRange.getEnd()));
-            String::CharPointerType t (stringText.getCharPointer());
-            String currentString;
-            int lastCharType = 0;
-
-            for (;;)
-            {
-                const juce_wchar c = t.getAndAdvance();
-                if (c == 0)
-                    break;
-
-                const int charType = getCharacterType (c);
-
-                if (charType == 0 || charType != lastCharType)
-                {
-                    if (currentString.isNotEmpty())
-                        tokens.add (new Token (currentString, font, colour,
-                                               lastCharType == 2 || lastCharType == 0));
-
-                    currentString = String::charToString (c);
-
-                    if (c == '\r' && *t == '\n')
-                        currentString += t.getAndAdvance();
-                }
-                else
-                {
-                    currentString += c;
-                }
-
-                lastCharType = charType;
-            }
-
-            if (currentString.isNotEmpty())
-                tokens.add (new Token (currentString, font, colour, lastCharType == 2));
-        }
-
-        void layoutRuns (const float maxWidth, const float extraLineSpacing)
-        {
-            float x = 0, y = 0, h = 0;
-            int i;
-
-            for (i = 0; i < tokens.size(); ++i)
-            {
-                Token& t = *tokens.getUnchecked(i);
-                t.area.setPosition (x, y);
-                t.line = totalLines;
-                x += t.area.getWidth();
-                h = jmax (h, t.area.getHeight() + extraLineSpacing);
-
-                const Token* const nextTok = tokens[i + 1];
-
-                if (nextTok == nullptr)
-                    break;
-
-                if (t.isNewLine || ((! nextTok->isWhitespace) && x + nextTok->area.getWidth() > maxWidth))
-                {
-                    setLastLineHeight (i + 1, h);
-                    x = 0;
-                    y += h;
-                    h = 0;
-                    ++totalLines;
-                }
-            }
-
-            setLastLineHeight (jmin (i + 1, tokens.size()), h);
-            ++totalLines;
-        }
-
-        void setLastLineHeight (int i, const float height) noexcept
-        {
-            while (--i >= 0)
-            {
-                Token& tok = *tokens.getUnchecked (i);
-
-                if (tok.line == totalLines)
-                    tok.lineHeight = height;
-                else
-                    break;
-            }
-        }
-
-        void addTextRuns (const AttributedString& text)
-        {
-            Font defaultFont;
-            Array<RunAttribute> runAttributes;
-
-            {
-                const int stringLength = text.getText().length();
-                int rangeStart = 0;
-                FontAndColour lastFontAndColour (&defaultFont);
-
-                // Iterate through every character in the string
-                for (int i = 0; i < stringLength; ++i)
-                {
-                    FontAndColour newFontAndColour (&defaultFont);
-                    const int numCharacterAttributes = text.getNumAttributes();
-
-                    for (int j = 0; j < numCharacterAttributes; ++j)
-                    {
-                        const AttributedString::Attribute& attr = *text.getAttribute (j);
-
-                        if (attr.range.contains (i))
-                        {
-                            if (const Font* f = attr.getFont())      newFontAndColour.font   = f;
-                            if (const Colour* c = attr.getColour())  newFontAndColour.colour = *c;
-                        }
-                    }
-
-                    if (i > 0 && newFontAndColour != lastFontAndColour)
-                    {
-                        runAttributes.add (RunAttribute (lastFontAndColour, Range<int> (rangeStart, i)));
-                        rangeStart = i;
-                    }
-
-                    lastFontAndColour = newFontAndColour;
-                }
-
-                if (rangeStart < stringLength)
-                    runAttributes.add (RunAttribute (lastFontAndColour, Range<int> (rangeStart, stringLength)));
-            }
-
-            for (int i = 0; i < runAttributes.size(); ++i)
-            {
-                const RunAttribute& r = runAttributes.getReference(i);
-                appendText (text, r.range, *(r.fontAndColour.font), r.fontAndColour.colour);
-            }
-        }
-
-        static String getTrimmedEndIfNotAllWhitespace (const String& s)
-        {
-            String trimmed (s.trimEnd());
-            if (trimmed.isEmpty() && ! s.isEmpty())
-                trimmed = s.replaceCharacters ("\r\n\t", "   ");
-
-            return trimmed;
-        }
-
-        OwnedArray<Token> tokens;
-        int totalLines;
-
-        JUCE_DECLARE_NON_COPYABLE (TokenList)
-    };
+    return Range<T> (static_cast<T> (r.getStart()), static_cast<T> (r.getEnd()));
 }
 
-//==============================================================================
+static Range<int64> getInputRange (const detail::ShapedText& st, Range<int64> glyphRange)
+{
+    if (glyphRange.isEmpty())
+    {
+        jassertfalse;
+        return {};
+    }
+
+    const auto startInputRange = st.getTextRange (glyphRange.getStart());
+    const auto endInputRange   = st.getTextRange (glyphRange.getEnd() - 1);
+
+    // The glyphRange is always in visual order and could have an opposite direction to the text
+    return { std::min (startInputRange.getStart(), endInputRange.getStart()),
+             std::max (startInputRange.getEnd(), endInputRange.getEnd()) };
+}
+
+static Range<int64> getLineInputRange (const detail::ShapedText& st, int64 lineNumber)
+{
+    using namespace detail;
+
+    return getInputRange (st, st.getSimpleShapedText()
+                                .getLineNumbersForGlyphRanges()
+                                .getItem ((size_t) lineNumber).range);
+}
+
+struct MaxFontAscentAndDescent
+{
+    float ascent{}, descent{};
+};
+
+static MaxFontAscentAndDescent getMaxFontAscentAndDescentInEnclosingLine (const detail::ShapedText& st,
+                                                                          Range<int64> lineChunkRange)
+{
+    const auto sst = st.getSimpleShapedText();
+
+    const auto lineRange = sst.getLineNumbersForGlyphRanges()
+                              .getItemWithEnclosingRange (lineChunkRange.getStart())->range;
+
+    const auto fonts = sst.getResolvedFonts().getIntersectionsWith (lineRange);
+
+    MaxFontAscentAndDescent result;
+
+    for (const auto pair : fonts)
+    {
+        result.ascent = std::max (result.ascent, pair.value.getAscent());
+        result.descent = std::max (result.descent, pair.value.getDescent());
+    }
+
+    return result;
+}
+
+static std::optional<detail::TextDirection> getTextDirection (const AttributedString& text)
+{
+    using namespace detail;
+
+    using ReadingDirection = AttributedString::ReadingDirection;
+
+    const auto dir = text.getReadingDirection();
+
+    if (dir == ReadingDirection::leftToRight)
+        return TextDirection::ltr;
+
+    if (dir == ReadingDirection::rightToLeft)
+        return TextDirection::rtl;
+
+    return std::nullopt;
+}
+
 void TextLayout::createStandardLayout (const AttributedString& text)
 {
-    TextLayoutHelpers::TokenList l;
-    l.createLayout (text, *this);
+    using namespace detail;
+
+    detail::Ranges::Operations ops;
+
+    RangedValues<Font> fonts;
+    RangedValues<Colour> colours;
+
+    for (auto i = 0, iMax = text.getNumAttributes(); i < iMax; ++i)
+    {
+        const auto& attribute = text.getAttribute (i);
+        const auto range = castTo<int64> (attribute.range);
+        fonts.set (range, attribute.font, ops);
+        colours.set (range, attribute.colour, ops);
+        ops.clear();
+    }
+
+    auto shapedTextOptions = ShapedTextOptions{}.withFonts (fonts)
+                                                .withTrailingWhitespacesShouldFit (false)
+                                                .withJustification (justification)
+                                                .withReadingDirection (getTextDirection (text))
+                                                .withAdditiveLineSpacing (text.getLineSpacing());
+
+    if (text.getWordWrap() != AttributedString::none)
+        shapedTextOptions = shapedTextOptions.withWordWrapWidth (width);
+
+    if (text.getWordWrap() == AttributedString::WordWrap::byChar)
+        shapedTextOptions = shapedTextOptions.withAllowBreakingInsideWord (true);
+
+    ShapedText st { text.getText(), shapedTextOptions };
+
+    std::optional<int64> lastLineNumber;
+    std::unique_ptr<Line> line;
+
+    st.accessTogetherWith ([&] (Span<const ShapedGlyph> glyphs,
+                                Span<const Point<float>> positions,
+                                Font font,
+                                Range<int64> glyphRange,
+                                LineMetrics lineMetrics,
+                                Colour colour)
+                           {
+                               if (std::exchange (lastLineNumber, lineMetrics.lineNumber) != lineMetrics.lineNumber)
+                               {
+                                   if (line != nullptr)
+                                       addLine (std::move (line));
+
+                                   const auto ascentAndDescent = getMaxFontAscentAndDescentInEnclosingLine (st,
+                                                                                                            glyphRange);
+
+                                   line = std::make_unique<Line> (castTo<int> (getLineInputRange (st, lineMetrics.lineNumber)),
+                                                                  positions[0],
+                                                                  ascentAndDescent.ascent,
+                                                                  ascentAndDescent.descent,
+                                                                  0.0f,
+                                                                  0);
+                               }
+
+                               auto run = std::make_unique<Run> (castTo<int> (getInputRange (st, glyphRange)), 0);
+
+                               run->font = font;
+                               run->colour = colour;
+
+                               const auto beyondLastNonWhitespace = [&]
+                               {
+                                   auto i = glyphs.size();
+
+                                   for (auto it  = std::reverse_iterator { glyphs.end() },
+                                             end = std::reverse_iterator { glyphs.begin() };
+                                        it != end && it->isWhitespace();
+                                        ++it)
+                                   {
+                                       --i;
+                                   }
+
+                                   return i;
+                               }();
+
+                               for (size_t i = 0; i < beyondLastNonWhitespace; ++i)
+                               {
+                                   if (glyphs[i].isPlaceholderForLigature())
+                                       continue;
+
+                                   run->glyphs.add ({ (int) glyphs[i].glyphId,
+                                                      positions[i] - line->lineOrigin,
+                                                      glyphs[i].advance.x });
+                               }
+
+                               line->runs.add (std::move (run));
+                           },
+                           colours);
+
+    if (line != nullptr)
+        addLine (std::move (line));
 }
 
-void TextLayout::recalculateSize (const AttributedString& text)
+void TextLayout::recalculateSize()
 {
-    if (lines.size() > 0 && text.getReadingDirection() != AttributedString::rightToLeft)
+    if (! lines.isEmpty())
     {
-        Rectangle<float> bounds (lines.getFirst()->getLineBounds());
+        auto bounds = lines.getFirst()->getLineBounds();
 
-        for (int i = lines.size(); --i > 0;)
-            bounds = bounds.getUnion (lines.getUnchecked(i)->getLineBounds());
+        for (auto* line : lines)
+            bounds = bounds.getUnion (line->getLineBounds());
 
-        for (int i = lines.size(); --i >= 0;)
-            lines.getUnchecked(i)->lineOrigin.x -= bounds.getX();
+        for (auto* line : lines)
+            line->lineOrigin.x -= bounds.getX();
 
         width  = bounds.getWidth();
         height = bounds.getHeight();
@@ -640,3 +543,5 @@ void TextLayout::recalculateSize (const AttributedString& text)
         height = 0;
     }
 }
+
+} // namespace juce

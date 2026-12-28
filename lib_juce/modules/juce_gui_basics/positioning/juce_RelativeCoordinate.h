@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_RELATIVECOORDINATE_H_INCLUDED
-#define JUCE_RELATIVECOORDINATE_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -39,7 +48,7 @@
        right of the one called "xyz", you could set your left edge to be "xyz.right + 50".
      - Instead of an [id], you can use the name "parent" to refer to this component's parent. Like
        any other component, these values are relative to their component's parent, so "parent.right" won't be
-       very useful for positioning a component because it refers to a position with the parent's parent.. but
+       very useful for positioning a component because it refers to a position with the parent's parent, but
        "parent.width" can be used for setting positions relative to the parent's size. E.g. to make a 10x10
        component which remains 1 pixel away from its parent's bottom-right, you could use
        "right - 10, bottom - 10, parent.width - 1, parent.height - 1".
@@ -53,7 +62,7 @@
     you could express it as:
     @code myComp.setBounds (RelativeBounds ("parent.width / 2 - 50, parent.height / 2 - 50, left + 100, top + 100"));
     @endcode
-    ..or an alternative way to achieve the same thing:
+    or an alternative way to achieve the same thing:
     @code myComp.setBounds (RelativeBounds ("right - 100, bottom - 100, parent.width / 2 + 50, parent.height / 2 + 50"));
     @endcode
 
@@ -66,6 +75,8 @@
     be thrown!
 
     @see RelativePoint, RelativeRectangle
+
+    @tags{GUI}
 */
 class JUCE_API  RelativeCoordinate
 {
@@ -76,11 +87,8 @@ public:
     RelativeCoordinate (const Expression& expression);
     RelativeCoordinate (const RelativeCoordinate&);
     RelativeCoordinate& operator= (const RelativeCoordinate&);
-
-   #if JUCE_COMPILER_SUPPORTS_MOVE_SEMANTICS
     RelativeCoordinate (RelativeCoordinate&&) noexcept;
     RelativeCoordinate& operator= (RelativeCoordinate&&) noexcept;
-   #endif
 
     /** Creates an absolute position from the parent origin on either the X or Y axis.
 
@@ -160,6 +168,7 @@ public:
         static const String height;         /**< "height" */
     };
 
+    /** @internal */
     struct StandardStrings
     {
         enum Type
@@ -178,5 +187,4 @@ private:
     Expression term;
 };
 
-
-#endif   // JUCE_RELATIVECOORDINATE_H_INCLUDED
+} // namespace juce

@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_LINE_H_INCLUDED
-#define JUCE_LINE_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -39,6 +48,8 @@
     sensible results.
 
     @see Point, Rectangle, Path, Graphics::drawLine
+
+    @tags{Graphics}
 */
 template <typename ValueType>
 class Line
@@ -46,40 +57,28 @@ class Line
 public:
     //==============================================================================
     /** Creates a line, using (0, 0) as its start and end points. */
-    Line() noexcept {}
+    Line() = default;
 
     /** Creates a copy of another line. */
-    Line (const Line& other) noexcept
-        : start (other.start),
-          end (other.end)
-    {
-    }
+    Line (const Line&) = default;
 
     /** Creates a line based on the coordinates of its start and end points. */
     Line (ValueType startX, ValueType startY, ValueType endX, ValueType endY) noexcept
-        : start (startX, startY),
-          end (endX, endY)
+        : start (startX, startY), end (endX, endY)
     {
     }
 
     /** Creates a line from its start and end points. */
-    Line (const Point<ValueType> startPoint,
-          const Point<ValueType> endPoint) noexcept
-        : start (startPoint),
-          end (endPoint)
+    Line (Point<ValueType> startPoint, Point<ValueType> endPoint) noexcept
+        : start (startPoint), end (endPoint)
     {
     }
 
     /** Copies a line from another one. */
-    Line& operator= (const Line& other) noexcept
-    {
-        start = other.start;
-        end = other.end;
-        return *this;
-    }
+    Line& operator= (const Line&) = default;
 
     /** Destructor. */
-    ~Line() noexcept {}
+    ~Line() = default;
 
     //==============================================================================
     /** Returns the x coordinate of the line's start point. */
@@ -113,7 +112,7 @@ public:
     void setEnd (const Point<ValueType> newEnd) noexcept                    { end = newEnd; }
 
     /** Returns a line that is the same as this one, but with the start and end reversed, */
-    const Line reversed() const noexcept                                    { return Line (end, start); }
+    Line reversed() const noexcept                                          { return { end, start }; }
 
     /** Applies an affine transform to the line's start and end points. */
     void applyTransform (const AffineTransform& transform) noexcept
@@ -125,6 +124,9 @@ public:
     //==============================================================================
     /** Returns the length of the line. */
     ValueType getLength() const noexcept                                    { return start.getDistanceFrom (end); }
+
+    /** Returns the length of the line. */
+    ValueType getLengthSquared() const noexcept                             { return start.getDistanceSquaredFrom (end); }
 
     /** Returns true if the line's start and end x coordinates are the same. */
     bool isVertical() const noexcept                                        { return start.x == end.x; }
@@ -139,18 +141,29 @@ public:
     */
     typename Point<ValueType>::FloatType getAngle() const noexcept          { return start.getAngleToPoint (end); }
 
+    /** Creates a line from a start point, length and angle.
+
+        This angle is the number of radians clockwise from the 12 o'clock direction,
+        where the line's start point is considered to be at the centre.
+    */
+    static Line fromStartAndAngle (Point<ValueType> startPoint, ValueType length, ValueType angle) noexcept
+    {
+        return { startPoint, startPoint.getPointOnCircumference (length, angle) };
+    }
+
+    //==============================================================================
     /** Casts this line to float coordinates. */
-    Line<float> toFloat() const noexcept                                    { return Line<float> (start.toFloat(), end.toFloat()); }
+    Line<float> toFloat() const noexcept                                    { return { start.toFloat(), end.toFloat() }; }
 
     /** Casts this line to double coordinates. */
-    Line<double> toDouble() const noexcept                                  { return Line<double> (start.toDouble(), end.toDouble()); }
+    Line<double> toDouble() const noexcept                                  { return { start.toDouble(), end.toDouble() }; }
 
     //==============================================================================
     /** Compares two lines. */
-    bool operator== (const Line& other) const noexcept                      { return start == other.start && end == other.end; }
+    bool operator== (Line other) const noexcept                             { return start == other.start && end == other.end; }
 
     /** Compares two lines. */
-    bool operator!= (const Line& other) const noexcept                      { return start != other.start || end != other.end; }
+    bool operator!= (Line other) const noexcept                             { return start != other.start || end != other.end; }
 
     //==============================================================================
     /** Finds the intersection between two lines.
@@ -158,7 +171,7 @@ public:
         @param line     the line to intersect with
         @returns        the point at which the lines intersect, even if this lies beyond the end of the lines
     */
-    Point<ValueType> getIntersection (const Line& line) const noexcept
+    Point<ValueType> getIntersection (Line line) const noexcept
     {
         Point<ValueType> p;
         findIntersection (start, end, line.start, line.end, p);
@@ -173,17 +186,17 @@ public:
                                 the intersection (if the lines intersect). If the lines
                                 are parallel, this will just be set to the position
                                 of one of the line's endpoints.
-        @returns    true if the line segments intersect; false if they dont. Even if they
+        @returns    true if the line segments intersect; false if they don't. Even if they
                     don't intersect, the intersection coordinates returned will still
                     be valid
     */
-    bool intersects (const Line& line, Point<ValueType>& intersection) const noexcept
+    bool intersects (Line line, Point<ValueType>& intersection) const noexcept
     {
         return findIntersection (start, end, line.start, line.end, intersection);
     }
 
     /** Returns true if this line intersects another. */
-    bool intersects (const Line& other) const noexcept
+    bool intersects (Line other) const noexcept
     {
         Point<ValueType> ignored;
         return findIntersection (start, end, other.start, other.end, ignored);
@@ -199,7 +212,8 @@ public:
     */
     Point<ValueType> getPointAlongLine (ValueType distanceFromStart) const noexcept
     {
-        return start + (end - start) * (distanceFromStart / getLength());
+        const auto length = getLength();
+        return approximatelyEqual (length, (ValueType) 0) ? start : start + (end - start) * (distanceFromStart / length);
     }
 
     /** Returns a point which is a certain distance along and to the side of this line.
@@ -218,14 +232,14 @@ public:
     Point<ValueType> getPointAlongLine (ValueType distanceFromStart,
                                         ValueType perpendicularDistance) const noexcept
     {
-        const Point<ValueType> delta (end - start);
-        const double length = juce_hypot ((double) delta.x,
-                                          (double) delta.y);
+        auto delta = end - start;
+        auto length = juce_hypot ((double) delta.x,
+                                  (double) delta.y);
         if (length <= 0)
             return start;
 
-        return Point<ValueType> (start.x + static_cast<ValueType> ((delta.x * distanceFromStart - delta.y * perpendicularDistance) / length),
-                                 start.y + static_cast<ValueType> ((delta.y * distanceFromStart + delta.x * perpendicularDistance) / length));
+        return { start.x + static_cast<ValueType> ((delta.x * distanceFromStart - delta.y * perpendicularDistance) / length),
+                 start.y + static_cast<ValueType> ((delta.y * distanceFromStart + delta.x * perpendicularDistance) / length) };
     }
 
     /** Returns the location of the point which is a given distance along this line
@@ -238,7 +252,7 @@ public:
                                     can be negative or greater than 1.0).
         @see getPointAlongLine
     */
-    Point<ValueType> getPointAlongLineProportionally (ValueType proportionOfLength) const noexcept
+    Point<ValueType> getPointAlongLineProportionally (typename Point<ValueType>::FloatType proportionOfLength) const noexcept
     {
         return start + (end - start) * proportionOfLength;
     }
@@ -254,37 +268,35 @@ public:
         @returns the point's distance from the line
         @see getPositionAlongLineOfNearestPoint
     */
-    ValueType getDistanceFromPoint (const Point<ValueType> targetPoint,
+    ValueType getDistanceFromPoint (Point<ValueType> targetPoint,
                                     Point<ValueType>& pointOnLine) const noexcept
     {
-        const Point<ValueType> delta (end - start);
-        const double length = delta.x * delta.x + delta.y * delta.y;
+        auto delta = end - start;
+        auto length = delta.x * delta.x + delta.y * delta.y;
 
         if (length > 0)
         {
-            const double prop = ((targetPoint.x - start.x) * delta.x
-                               + (targetPoint.y - start.y) * delta.y) / length;
+            auto prop = ((targetPoint.x - start.x) * delta.x
+                       + (targetPoint.y - start.y) * delta.y) / (double) length;
 
             if (prop >= 0 && prop <= 1.0)
             {
-                pointOnLine = start + delta * static_cast<ValueType> (prop);
+                pointOnLine = start + delta * prop;
                 return targetPoint.getDistanceFrom (pointOnLine);
             }
         }
 
-        const float fromStart = targetPoint.getDistanceFrom (start);
-        const float fromEnd = targetPoint.getDistanceFrom (end);
+        auto fromStart = targetPoint.getDistanceFrom (start);
+        auto fromEnd   = targetPoint.getDistanceFrom (end);
 
         if (fromStart < fromEnd)
         {
             pointOnLine = start;
             return fromStart;
         }
-        else
-        {
-            pointOnLine = end;
-            return fromEnd;
-        }
+
+        pointOnLine = end;
+        return fromEnd;
     }
 
     /** Finds the point on this line which is nearest to a given point, and
@@ -295,10 +307,10 @@ public:
                     turn this number into a position, use getPointAlongLineProportionally().
         @see getDistanceFromPoint, getPointAlongLineProportionally
     */
-    ValueType findNearestProportionalPositionTo (const Point<ValueType> point) const noexcept
+    ValueType findNearestProportionalPositionTo (Point<ValueType> point) const noexcept
     {
-        const Point<ValueType> delta (end - start);
-        const double length = delta.x * delta.x + delta.y * delta.y;
+        auto delta = end - start;
+        auto length = delta.x * delta.x + delta.y * delta.y;
 
         return length <= 0 ? 0
                            : jlimit (ValueType(), static_cast<ValueType> (1),
@@ -309,9 +321,10 @@ public:
     /** Finds the point on this line which is nearest to a given point.
         @see getDistanceFromPoint, findNearestProportionalPositionTo
     */
-    Point<ValueType> findNearestPointTo (const Point<ValueType> point) const noexcept
+    Point<ValueType> findNearestPointTo (Point<ValueType> point) const noexcept
     {
-        return getPointAlongLineProportionally (findNearestProportionalPositionTo (point));
+        using FloatType = typename Point<ValueType>::FloatType;
+        return getPointAlongLineProportionally ((FloatType) findNearestProportionalPositionTo (point));
     }
 
     /** Returns true if the given point lies above this line.
@@ -320,11 +333,20 @@ public:
         coordinate of this line at the given x (assuming the line extends infinitely
         in both directions).
     */
-    bool isPointAbove (const Point<ValueType> point) const noexcept
+    bool isPointAbove (Point<ValueType> point) const noexcept
     {
         return start.x != end.x
-                && point.y < ((end.y - start.y)
-                                    * (point.x - start.x)) / (end.x - start.x) + start.y;
+                && point.y < ((end.y - start.y) * (point.x - start.x)) / (end.x - start.x) + start.y;
+    }
+
+    /** Returns a lengthened copy of this line.
+
+        This will extend the line by a certain amount by moving the start away from the end
+        (leaving the end-point the same), and return the new line.
+    */
+    Line withLengthenedStart (ValueType distanceToLengthenBy) const noexcept
+    {
+        return withShortenedStart (-distanceToLengthenBy);
     }
 
     //==============================================================================
@@ -335,7 +357,17 @@ public:
     */
     Line withShortenedStart (ValueType distanceToShortenBy) const noexcept
     {
-        return Line (getPointAlongLine (jmin (distanceToShortenBy, getLength())), end);
+        return { getPointAlongLine (jmin (distanceToShortenBy, getLength())), end };
+    }
+
+    /** Returns a lengthened copy of this line.
+
+        This will extend the line by a certain amount by moving the end away from the start
+        (leaving the start-point the same), and return the new line.
+    */
+    Line withLengthenedEnd (ValueType distanceToLengthenBy) const noexcept
+    {
+        return withShortenedEnd (-distanceToLengthenBy);
     }
 
     /** Returns a shortened copy of this line.
@@ -345,13 +377,15 @@ public:
     */
     Line withShortenedEnd (ValueType distanceToShortenBy) const noexcept
     {
-        const ValueType length = getLength();
-        return Line (start, getPointAlongLine (length - jmin (distanceToShortenBy, length)));
+        auto length = getLength();
+        return { start, getPointAlongLine (length - jmin (distanceToShortenBy, length)) };
     }
 
 private:
     //==============================================================================
     Point<ValueType> start, end;
+
+    static bool isZeroToOne (ValueType v) noexcept      { return v >= 0 && v <= static_cast<ValueType> (1); }
 
     static bool findIntersection (const Point<ValueType> p1, const Point<ValueType> p2,
                                   const Point<ValueType> p3, const Point<ValueType> p4,
@@ -363,37 +397,42 @@ private:
             return true;
         }
 
-        const Point<ValueType> d1 (p2 - p1);
-        const Point<ValueType> d2 (p4 - p3);
-        const ValueType divisor = d1.x * d2.y - d2.x * d1.y;
+        auto d1 = p2 - p1;
+        auto d2 = p4 - p3;
+        auto divisor = d1.x * d2.y - d2.x * d1.y;
 
-        if (divisor == 0)
+        const auto zero = ValueType{};
+
+        if (approximatelyEqual (divisor, zero))
         {
             if (! (d1.isOrigin() || d2.isOrigin()))
             {
-                if (d1.y == 0 && d2.y != 0)
+                if (approximatelyEqual (d1.y, zero) && ! approximatelyEqual (d2.y, zero))
                 {
-                    const ValueType along = (p1.y - p3.y) / d2.y;
+                    auto along = (p1.y - p3.y) / d2.y;
                     intersection = p1.withX (p3.x + along * d2.x);
-                    return along >= 0 && along <= static_cast<ValueType> (1);
+                    return isZeroToOne (along);
                 }
-                else if (d2.y == 0 && d1.y != 0)
+
+                if (approximatelyEqual (d2.y, zero) && ! approximatelyEqual (d1.y, zero))
                 {
-                    const ValueType along = (p3.y - p1.y) / d1.y;
+                    auto along = (p3.y - p1.y) / d1.y;
                     intersection = p3.withX (p1.x + along * d1.x);
-                    return along >= 0 && along <= static_cast<ValueType> (1);
+                    return isZeroToOne (along);
                 }
-                else if (d1.x == 0 && d2.x != 0)
+
+                if (approximatelyEqual (d1.x, zero) && ! approximatelyEqual (d2.x, zero))
                 {
-                    const ValueType along = (p1.x - p3.x) / d2.x;
+                    auto along = (p1.x - p3.x) / d2.x;
                     intersection = p1.withY (p3.y + along * d2.y);
-                    return along >= 0 && along <= static_cast<ValueType> (1);
+                    return isZeroToOne (along);
                 }
-                else if (d2.x == 0 && d1.x != 0)
+
+                if (approximatelyEqual (d2.x, zero) && ! approximatelyEqual (d1.x, zero))
                 {
-                    const ValueType along = (p3.x - p1.x) / d1.x;
+                    auto along = (p3.x - p1.x) / d1.x;
                     intersection = p3.withY (p1.y + along * d1.y);
-                    return along >= 0 && along <= static_cast<ValueType> (1);
+                    return isZeroToOne (along);
                 }
             }
 
@@ -401,16 +440,15 @@ private:
             return false;
         }
 
-        const ValueType along1 = ((p1.y - p3.y) * d2.x - (p1.x - p3.x) * d2.y) / divisor;
+        auto along1 = ((p1.y - p3.y) * d2.x - (p1.x - p3.x) * d2.y) / divisor;
         intersection = p1 + d1 * along1;
 
-        if (along1 < 0 || along1 > static_cast<ValueType> (1))
+        if (! isZeroToOne (along1))
             return false;
 
-        const ValueType along2 = ((p1.y - p3.y) * d1.x - (p1.x - p3.x) * d1.y) / divisor;
-        return along2 >= 0 && along2 <= static_cast<ValueType> (1);
+        auto along2 = ((p1.y - p3.y) * d1.x - (p1.x - p3.x) * d1.y) / divisor;
+        return isZeroToOne (along2);
     }
 };
 
-
-#endif   // JUCE_LINE_H_INCLUDED
+} // namespace juce

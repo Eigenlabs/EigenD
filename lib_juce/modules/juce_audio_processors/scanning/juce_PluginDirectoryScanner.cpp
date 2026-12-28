@@ -1,26 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
+
+namespace juce
+{
 
 static StringArray readDeadMansPedalFile (const File& file)
 {
@@ -34,31 +47,15 @@ PluginDirectoryScanner::PluginDirectoryScanner (KnownPluginList& listToAddTo,
                                                 AudioPluginFormat& formatToLookFor,
                                                 FileSearchPath directoriesToSearch,
                                                 const bool recursive,
-                                                const File& deadMansPedal)
+                                                const File& deadMansPedal,
+                                                bool allowPluginsWhichRequireAsynchronousInstantiation)
     : list (listToAddTo),
       format (formatToLookFor),
       deadMansPedalFile (deadMansPedal),
-      progress (0)
+      allowAsync (allowPluginsWhichRequireAsynchronousInstantiation)
 {
     directoriesToSearch.removeRedundantPaths();
-
-    filesOrIdentifiersToScan = format.searchPathsForPlugins (directoriesToSearch, recursive);
-
-    // If any plugins have crashed recently when being loaded, move them to the
-    // end of the list to give the others a chance to load correctly..
-    const StringArray crashedPlugins (readDeadMansPedalFile (deadMansPedalFile));
-
-    for (int i = 0; i < crashedPlugins.size(); ++i)
-    {
-        const String f = crashedPlugins[i];
-
-        for (int j = filesOrIdentifiersToScan.size(); --j >= 0;)
-            if (f == filesOrIdentifiersToScan[j])
-                filesOrIdentifiersToScan.move (j, -1);
-    }
-
-    applyBlacklistingsFromDeadMansPedal (listToAddTo, deadMansPedalFile);
-    nextIndex.set (filesOrIdentifiersToScan.size());
+    setFilesOrIdentifiersToScan (format.searchPathsForPlugins (directoriesToSearch, recursive, allowAsync));
 }
 
 PluginDirectoryScanner::~PluginDirectoryScanner()
@@ -67,6 +64,21 @@ PluginDirectoryScanner::~PluginDirectoryScanner()
 }
 
 //==============================================================================
+void PluginDirectoryScanner::setFilesOrIdentifiersToScan (const StringArray& filesOrIdentifiers)
+{
+    filesOrIdentifiersToScan = filesOrIdentifiers;
+
+    // If any plugins have crashed recently when being loaded, move them to the
+    // end of the list to give the others a chance to load correctly.
+    for (auto& crashed : readDeadMansPedalFile (deadMansPedalFile))
+        for (int j = filesOrIdentifiersToScan.size(); --j >= 0;)
+            if (crashed == filesOrIdentifiersToScan[j])
+                filesOrIdentifiersToScan.move (j, -1);
+
+    applyBlacklistingsFromDeadMansPedal (list, deadMansPedalFile);
+    nextIndex.set (filesOrIdentifiersToScan.size());
+}
+
 String PluginDirectoryScanner::getNextPluginFileThatWillBeScanned() const
 {
     return format.getNameOfPluginFromIdentifier (filesOrIdentifiersToScan [nextIndex.get() - 1]);
@@ -74,33 +86,33 @@ String PluginDirectoryScanner::getNextPluginFileThatWillBeScanned() const
 
 void PluginDirectoryScanner::updateProgress()
 {
-    progress = (1.0f - nextIndex.get() / (float) filesOrIdentifiersToScan.size());
+    progress = (1.0f - (float) nextIndex.get() / (float) filesOrIdentifiersToScan.size());
 }
 
-bool PluginDirectoryScanner::scanNextFile (const bool dontRescanIfAlreadyInList,
+bool PluginDirectoryScanner::scanNextFile (bool dontRescanIfAlreadyInList,
                                            String& nameOfPluginBeingScanned)
 {
     const int index = --nextIndex;
 
     if (index >= 0)
     {
-        const String file (filesOrIdentifiersToScan [index]);
+        auto file = filesOrIdentifiersToScan [index];
 
-        if (file.isNotEmpty() && ! list.isListingUpToDate (file, format))
+        if (file.isNotEmpty() && ! (dontRescanIfAlreadyInList && list.isListingUpToDate (file, format)))
         {
             nameOfPluginBeingScanned = format.getNameOfPluginFromIdentifier (file);
 
-            OwnedArray <PluginDescription> typesFound;
+            OwnedArray<PluginDescription> typesFound;
 
             // Add this plugin to the end of the dead-man's pedal list in case it crashes...
-            StringArray crashedPlugins (readDeadMansPedalFile (deadMansPedalFile));
+            auto crashedPlugins = readDeadMansPedalFile (deadMansPedalFile);
             crashedPlugins.removeString (file);
             crashedPlugins.add (file);
             setDeadMansPedalFile (crashedPlugins);
 
             list.scanAndAddFile (file, dontRescanIfAlreadyInList, typesFound, format);
 
-            // Managed to load without crashing, so remove it from the dead-man's-pedal..
+            // Managed to load without crashing, so remove it from the dead-man's-pedal.
             crashedPlugins.removeString (file);
             setDeadMansPedalFile (crashedPlugins);
 
@@ -128,9 +140,9 @@ void PluginDirectoryScanner::setDeadMansPedalFile (const StringArray& newContent
 void PluginDirectoryScanner::applyBlacklistingsFromDeadMansPedal (KnownPluginList& list, const File& file)
 {
     // If any plugins have crashed recently when being loaded, move them to the
-    // end of the list to give the others a chance to load correctly..
-    const StringArray crashedPlugins (readDeadMansPedalFile (file));
-
-    for (int i = 0; i < crashedPlugins.size(); ++i)
-        list.addToBlacklist (crashedPlugins[i]);
+    // end of the list to give the others a chance to load correctly.
+    for (auto& crashedPlugin : readDeadMansPedalFile (file))
+        list.addToBlacklist (crashedPlugin);
 }
+
+} // namespace juce

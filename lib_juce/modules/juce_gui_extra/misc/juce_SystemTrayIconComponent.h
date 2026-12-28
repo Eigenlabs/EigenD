@@ -1,32 +1,41 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_SYSTEMTRAYICONCOMPONENT_H_INCLUDED
-#define JUCE_SYSTEMTRAYICONCOMPONENT_H_INCLUDED
+namespace juce
+{
 
-#if JUCE_WINDOWS || JUCE_LINUX || JUCE_MAC || DOXYGEN
-
+#if JUCE_WINDOWS || JUCE_LINUX || JUCE_BSD || JUCE_MAC || DOXYGEN
 
 //==============================================================================
 /**
@@ -47,19 +56,30 @@
     position will not be valid, you can use this to respond to clicks. Traditionally
     you'd use a left-click to show your application's window, and a right-click
     to show a pop-up menu.
+
+    @tags{GUI}
 */
 class JUCE_API  SystemTrayIconComponent  : public Component
 {
 public:
     //==============================================================================
+    /** Constructor. */
     SystemTrayIconComponent();
 
     /** Destructor. */
-    ~SystemTrayIconComponent();
+    ~SystemTrayIconComponent() override;
 
     //==============================================================================
-    /** Changes the image shown in the taskbar. */
-    void setIconImage (const Image& newImage);
+    /** Changes the image shown in the taskbar.
+
+        On Windows and Linux a full colour Image is used as an icon.
+        On macOS a template image is used, where all non-transparent regions will be
+        rendered in a monochrome colour selected dynamically by the operating system.
+
+        @param colourImage     An colour image to use as an icon on Windows and Linux
+        @param templateImage   A template image to use as an icon on macOS
+    */
+    void setIconImage (const Image& colourImage, const Image& templateImage);
 
     /** Changes the icon's tooltip (if the current OS supports this). */
     void setIconTooltip (const String& tooltip);
@@ -79,7 +99,7 @@ public:
     */
     void* getNativeHandle() const;
 
-   #if JUCE_LINUX
+   #if JUCE_LINUX || JUCE_BSD
     /** @internal */
     void paint (Graphics&) override;
    #endif
@@ -92,11 +112,14 @@ public:
 private:
     //==============================================================================
     JUCE_PUBLIC_IN_DLL_BUILD (class Pimpl)
-    ScopedPointer<Pimpl> pimpl;
+    std::unique_ptr<Pimpl> pimpl;
+
+    [[deprecated ("The new setIconImage function signature requires different images for macOS and the other platforms.")]]
+    void setIconImage (const Image& newImage);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SystemTrayIconComponent)
 };
 
-
 #endif
-#endif   // JUCE_SYSTEMTRAYICONCOMPONENT_H_INCLUDED
+
+} // namespace juce

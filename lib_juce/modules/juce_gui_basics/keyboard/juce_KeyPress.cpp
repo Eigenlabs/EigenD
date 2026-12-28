@@ -1,55 +1,47 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-KeyPress::KeyPress() noexcept
-    : keyCode (0), textCharacter (0)
+namespace juce
 {
-}
 
 KeyPress::KeyPress (int code, ModifierKeys m, juce_wchar textChar) noexcept
     : keyCode (code), mods (m), textCharacter (textChar)
 {
 }
 
-KeyPress::KeyPress (const int code) noexcept
-    : keyCode (code), textCharacter (0)
+KeyPress::KeyPress (const int code) noexcept  : keyCode (code)
 {
-}
-
-KeyPress::KeyPress (const KeyPress& other) noexcept
-    : keyCode (other.keyCode), mods (other.mods),
-      textCharacter (other.textCharacter)
-{
-}
-
-KeyPress& KeyPress::operator= (const KeyPress& other) noexcept
-{
-    keyCode = other.keyCode;
-    mods = other.mods;
-    textCharacter = other.textCharacter;
-
-    return *this;
 }
 
 bool KeyPress::operator== (int otherKeyCode) const noexcept
@@ -70,15 +62,8 @@ bool KeyPress::operator== (const KeyPress& other) const noexcept
                            == CharacterFunctions::toLowerCase ((juce_wchar) other.keyCode)));
 }
 
-bool KeyPress::operator!= (const KeyPress& other) const noexcept
-{
-    return ! operator== (other);
-}
-
-bool KeyPress::operator!= (int otherKeyCode) const noexcept
-{
-    return ! operator== (otherKeyCode);
-}
+bool KeyPress::operator!= (const KeyPress& other) const noexcept    { return ! operator== (other); }
+bool KeyPress::operator!= (int otherKeyCode) const noexcept         { return ! operator== (otherKeyCode); }
 
 bool KeyPress::isCurrentlyDown() const
 {
@@ -144,13 +129,13 @@ namespace KeyPressHelpers
     {
         if (desc.containsIgnoreCase (numberPadPrefix()))
         {
-            const juce_wchar lastChar = desc.trimEnd().getLastCharacter();
+            auto lastChar = desc.trimEnd().getLastCharacter();
 
             switch (lastChar)
             {
                 case '0': case '1': case '2': case '3': case '4':
                 case '5': case '6': case '7': case '8': case '9':
-                    return (int) (KeyPress::numberPad0 + lastChar - '0');
+                    return (int) (KeyPress::numberPad0 + (int) lastChar - '0');
 
                 case '+':   return KeyPress::numberPadAdd;
                 case '-':   return KeyPress::numberPadSubtract;
@@ -169,7 +154,7 @@ namespace KeyPressHelpers
         return 0;
     }
 
-   #if JUCE_MAC
+   #if JUCE_MAC || JUCE_IOS
     struct OSXSymbolReplacement
     {
         const char* text;
@@ -219,18 +204,26 @@ KeyPress KeyPress::createFromDescription (const String& desc)
 
     if (key == 0)
     {
-        // see if it's a function key..
+        // see if it's a function key
         if (! desc.containsChar ('#')) // avoid mistaking hex-codes like "#f1"
-            for (int i = 1; i <= 12; ++i)
+        {
+            for (int i = 1; i <= 35; ++i)
+            {
                 if (desc.containsWholeWordIgnoreCase ("f" + String (i)))
-                    key = F1Key + i - 1;
+                {
+                    if (i <= 16)        key = F1Key + i - 1;
+                    else if (i <= 24)   key = F17Key + i - 17;
+                    else if (i <= 35)   key = F25Key + i - 25;
+                }
+            }
+        }
 
         if (key == 0)
         {
-            // give up and use the hex code..
-            const int hexCode = desc.fromFirstOccurrenceOf ("#", false, false)
-                                    .retainCharacters ("0123456789abcdefABCDEF")
-                                    .getHexValue32();
+            // give up and use the hex code
+            auto hexCode = desc.fromFirstOccurrenceOf ("#", false, false)
+                               .retainCharacters ("0123456789abcdefABCDEF")
+                               .getHexValue32();
 
             if (hexCode > 0)
                 key = hexCode;
@@ -250,13 +243,13 @@ String KeyPress::getTextDescription() const
     {
         // some keyboard layouts use a shift-key to get the slash, but in those cases, we
         // want to store it as being a slash, not shift+whatever.
-        if (textCharacter == '/')
+        if (textCharacter == '/' && keyCode != numberPadDivide)
             return "/";
 
         if (mods.isCtrlDown())      desc << "ctrl + ";
         if (mods.isShiftDown())     desc << "shift + ";
 
-       #if JUCE_MAC
+       #if JUCE_MAC || JUCE_IOS
         if (mods.isAltDown())       desc << "option + ";
         if (mods.isCommandDown())   desc << "command + ";
        #else
@@ -267,7 +260,10 @@ String KeyPress::getTextDescription() const
             if (keyCode == KeyPressHelpers::translations[i].code)
                 return desc + KeyPressHelpers::translations[i].name;
 
-        if (keyCode >= F1Key && keyCode <= F16Key)                  desc << 'F' << (1 + keyCode - F1Key);
+        // not all F keys have consecutive key codes on all platforms
+        if      (keyCode >= F1Key  && keyCode <= F16Key)                  desc << 'F' << (1 + keyCode - F1Key);
+        else if (keyCode >= F17Key && keyCode <= F24Key)                  desc << 'F' << (17 + keyCode - F17Key);
+        else if (keyCode >= F25Key && keyCode <= F35Key)                  desc << 'F' << (25 + keyCode - F25Key);
         else if (keyCode >= numberPad0 && keyCode <= numberPad9)    desc << KeyPressHelpers::numberPadPrefix() << (keyCode - numberPad0);
         else if (keyCode >= 33 && keyCode < 176)        desc += CharacterFunctions::toUpperCase ((juce_wchar) keyCode);
         else if (keyCode == numberPadAdd)               desc << KeyPressHelpers::numberPadPrefix() << '+';
@@ -276,6 +272,7 @@ String KeyPress::getTextDescription() const
         else if (keyCode == numberPadDivide)            desc << KeyPressHelpers::numberPadPrefix() << '/';
         else if (keyCode == numberPadSeparator)         desc << KeyPressHelpers::numberPadPrefix() << "separator";
         else if (keyCode == numberPadDecimalPoint)      desc << KeyPressHelpers::numberPadPrefix() << '.';
+        else if (keyCode == numberPadEquals)            desc << KeyPressHelpers::numberPadPrefix() << '=';
         else if (keyCode == numberPadDelete)            desc << KeyPressHelpers::numberPadPrefix() << "delete";
         else                                            desc << '#' << String::toHexString (keyCode);
     }
@@ -285,8 +282,8 @@ String KeyPress::getTextDescription() const
 
 String KeyPress::getTextDescriptionWithIcons() const
 {
-   #if JUCE_MAC
-    String s (getTextDescription());
+   #if JUCE_MAC || JUCE_IOS
+    auto s = getTextDescription();
 
     for (int i = 0; i < numElementsInArray (KeyPressHelpers::osxSymbols); ++i)
         s = s.replace (KeyPressHelpers::osxSymbols[i].text,
@@ -297,3 +294,5 @@ String KeyPress::getTextDescriptionWithIcons() const
     return getTextDescription();
    #endif
 }
+
+} // namespace juce

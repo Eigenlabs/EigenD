@@ -1,43 +1,65 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_HEAPBLOCK_H_INCLUDED
-#define JUCE_HEAPBLOCK_H_INCLUDED
+namespace juce
+{
 
-#if ! (defined (DOXYGEN) || JUCE_EXCEPTIONS_DISABLED)
+/** @cond */
+namespace detail
+{
+    [[noreturn]] inline void failToAllocate()
+    {
+       #if JUCE_EXCEPTIONS_DISABLED
+        std::terminate();
+       #else
+        throw std::bad_alloc();
+       #endif
+    }
+}
+/** @endcond */
+
+#if ! JUCE_EXCEPTIONS_DISABLED
+/** @cond */
 namespace HeapBlockHelper
 {
     template <bool shouldThrow>
     struct ThrowOnFail          { static void checkPointer (void*) {} };
 
-    template<>
+    template <>
     struct ThrowOnFail<true>    { static void checkPointer (void* data) { if (data == nullptr) throw std::bad_alloc(); } };
 }
+/** @endcond */
 #endif
 
 //==============================================================================
@@ -65,7 +87,7 @@ namespace HeapBlockHelper
         free (temp);
     @endcode
 
-    ..you could just write this:
+    ...you could just write this:
     @code
         HeapBlock<int> temp (1024);
         memcpy (temp, xyz, 1024 * sizeof (int));
@@ -85,10 +107,17 @@ namespace HeapBlockHelper
     that the system's malloc() function doesn't throw).
 
     @see Array, OwnedArray, MemoryBlock
+
+    @tags{Core}
 */
 template <class ElementType, bool throwOnFailure = false>
 class HeapBlock
 {
+private:
+    template <class OtherElementType>
+    using AllowConversion = std::enable_if_t<std::is_base_of_v<std::remove_pointer_t<ElementType>,
+                                                               std::remove_pointer_t<OtherElementType>>>;
+
 public:
     //==============================================================================
     /** Creates a HeapBlock which is initially just a null pointer.
@@ -96,9 +125,7 @@ public:
         After creation, you can resize the array using the malloc(), calloc(),
         or realloc() methods.
     */
-    HeapBlock() noexcept  : data (nullptr)
-    {
-    }
+    HeapBlock() noexcept = default;
 
     /** Creates a HeapBlock containing a number of elements.
 
@@ -108,10 +135,10 @@ public:
         If you want an array of zero values, you can use the calloc() method or the
         other constructor that takes an InitialisationState parameter.
     */
-    explicit HeapBlock (const size_t numElements)
-        : data (static_cast<ElementType*> (std::malloc (numElements * sizeof (ElementType))))
+    template <typename SizeType, std::enable_if_t<std::is_convertible_v<SizeType, int>, int> = 0>
+    explicit HeapBlock (SizeType numElements)
+        : data (mallocWrapper (getNumBytes (static_cast<size_t> (numElements), sizeof (ElementType))))
     {
-        throwOnAllocationFailure();
     }
 
     /** Creates a HeapBlock containing a number of elements.
@@ -119,12 +146,11 @@ public:
         The initialiseToZero parameter determines whether the new memory should be cleared,
         or left uninitialised.
     */
-    HeapBlock (const size_t numElements, const bool initialiseToZero)
-        : data (static_cast<ElementType*> (initialiseToZero
-                                               ? std::calloc (numElements, sizeof (ElementType))
-                                               : std::malloc (numElements * sizeof (ElementType))))
+    template <typename SizeType, std::enable_if_t<std::is_convertible_v<SizeType, int>, int> = 0>
+    HeapBlock (SizeType numElements, bool initialiseToZero)
+        : data (initialiseToZero ? callocWrapper (static_cast<size_t> (numElements), sizeof (ElementType))
+                                 : mallocWrapper (getNumBytes (static_cast<size_t> (numElements), sizeof (ElementType))))
     {
-        throwOnAllocationFailure();
     }
 
     /** Destructor.
@@ -135,74 +161,104 @@ public:
         std::free (data);
     }
 
-   #if JUCE_COMPILER_SUPPORTS_MOVE_SEMANTICS
+    /** Move constructor */
     HeapBlock (HeapBlock&& other) noexcept
         : data (other.data)
     {
         other.data = nullptr;
     }
 
+    /** Move assignment operator */
     HeapBlock& operator= (HeapBlock&& other) noexcept
     {
         std::swap (data, other.data);
         return *this;
     }
-   #endif
+
+    /** Converting move constructor.
+        Only enabled if this is a HeapBlock<Base*> and the other object is a HeapBlock<Derived*>,
+        where std::is_base_of_v<Base, Derived> == true.
+    */
+    template <class OtherElementType, bool otherThrowOnFailure, typename = AllowConversion<OtherElementType>>
+    HeapBlock (HeapBlock<OtherElementType, otherThrowOnFailure>&& other) noexcept
+        : data (reinterpret_cast<ElementType*> (other.data))
+    {
+        other.data = nullptr;
+    }
+
+    /** Converting move assignment operator.
+        Only enabled if this is a HeapBlock<Base*> and the other object is a HeapBlock<Derived*>,
+        where std::is_base_of_v<Base, Derived> == true.
+    */
+    template <class OtherElementType, bool otherThrowOnFailure, typename = AllowConversion<OtherElementType>>
+    HeapBlock& operator= (HeapBlock<OtherElementType, otherThrowOnFailure>&& other) noexcept
+    {
+        free();
+        data = reinterpret_cast<ElementType*> (other.data);
+        other.data = nullptr;
+        return *this;
+    }
 
     //==============================================================================
     /** Returns a raw pointer to the allocated data.
         This may be a null pointer if the data hasn't yet been allocated, or if it has been
         freed by calling the free() method.
     */
-    inline operator ElementType*() const noexcept                           { return data; }
+    inline operator ElementType*() const noexcept                            { return data; }
 
     /** Returns a raw pointer to the allocated data.
         This may be a null pointer if the data hasn't yet been allocated, or if it has been
         freed by calling the free() method.
     */
-    inline ElementType* getData() const noexcept                            { return data; }
+    inline ElementType* get() const noexcept                                 { return data; }
+
+    /** Returns a raw pointer to the allocated data.
+        This may be a null pointer if the data hasn't yet been allocated, or if it has been
+        freed by calling the free() method.
+    */
+    inline ElementType* getData() const noexcept                             { return data; }
 
     /** Returns a void pointer to the allocated data.
         This may be a null pointer if the data hasn't yet been allocated, or if it has been
         freed by calling the free() method.
     */
-    inline operator void*() const noexcept                                  { return static_cast<void*> (data); }
+    inline operator void*() const noexcept                                   { return static_cast<void*> (data); }
 
     /** Returns a void pointer to the allocated data.
         This may be a null pointer if the data hasn't yet been allocated, or if it has been
         freed by calling the free() method.
     */
-    inline operator const void*() const noexcept                            { return static_cast<const void*> (data); }
+    inline operator const void*() const noexcept                             { return static_cast<const void*> (data); }
 
     /** Lets you use indirect calls to the first element in the array.
         Obviously this will cause problems if the array hasn't been initialised, because it'll
         be referencing a null pointer.
     */
-    inline ElementType* operator->() const  noexcept                        { return data; }
+    inline ElementType* operator->() const  noexcept                         { return data; }
 
     /** Returns a reference to one of the data elements.
         Obviously there's no bounds-checking here, as this object is just a dumb pointer and
         has no idea of the size it currently has allocated.
     */
     template <typename IndexType>
-    inline ElementType& operator[] (IndexType index) const noexcept         { return data [index]; }
+    ElementType& operator[] (IndexType index) const noexcept                 { return data [index]; }
 
     /** Returns a pointer to a data element at an offset from the start of the array.
         This is the same as doing pointer arithmetic on the raw pointer itself.
     */
     template <typename IndexType>
-    inline ElementType* operator+ (IndexType index) const noexcept          { return data + index; }
+    ElementType* operator+ (IndexType index) const noexcept                  { return data + index; }
 
     //==============================================================================
     /** Compares the pointer with another pointer.
         This can be handy for checking whether this is a null pointer.
     */
-    inline bool operator== (const ElementType* const otherPointer) const noexcept   { return otherPointer == data; }
+    inline bool operator== (const ElementType* otherPointer) const noexcept  { return otherPointer == data; }
 
     /** Compares the pointer with another pointer.
         This can be handy for checking whether this is a null pointer.
     */
-    inline bool operator!= (const ElementType* const otherPointer) const noexcept   { return otherPointer != data; }
+    inline bool operator!= (const ElementType* otherPointer) const noexcept  { return otherPointer != data; }
 
     //==============================================================================
     /** Allocates a specified amount of memory.
@@ -217,34 +273,33 @@ public:
         The data that is allocated will be freed when this object is deleted, or when you
         call free() or any of the allocation methods.
     */
-    void malloc (const size_t newNumElements, const size_t elementSize = sizeof (ElementType))
+    template <typename SizeType>
+    void malloc (SizeType newNumElements, size_t elementSize = sizeof (ElementType))
     {
-        std::free (data);
-        data = static_cast<ElementType*> (std::malloc (newNumElements * elementSize));
-        throwOnAllocationFailure();
+        std::free (std::exchange (data, nullptr));
+        data = mallocWrapper (getNumBytes (static_cast<size_t> (newNumElements), elementSize));
     }
 
     /** Allocates a specified amount of memory and clears it.
         This does the same job as the malloc() method, but clears the memory that it allocates.
     */
-    void calloc (const size_t newNumElements, const size_t elementSize = sizeof (ElementType))
+    template <typename SizeType>
+    void calloc (SizeType newNumElements, const size_t elementSize = sizeof (ElementType))
     {
-        std::free (data);
-        data = static_cast<ElementType*> (std::calloc (newNumElements, elementSize));
-        throwOnAllocationFailure();
+        std::free (std::exchange (data, nullptr));
+        data = callocWrapper (static_cast<size_t> (newNumElements), elementSize);
     }
 
     /** Allocates a specified amount of memory and optionally clears it.
         This does the same job as either malloc() or calloc(), depending on the
         initialiseToZero parameter.
     */
-    void allocate (const size_t newNumElements, bool initialiseToZero)
+    template <typename SizeType>
+    void allocate (SizeType newNumElements, bool initialiseToZero)
     {
-        std::free (data);
-        data = static_cast<ElementType*> (initialiseToZero
-                                             ? std::calloc (newNumElements, sizeof (ElementType))
-                                             : std::malloc (newNumElements * sizeof (ElementType)));
-        throwOnAllocationFailure();
+        std::free (std::exchange (data, nullptr));
+        data = initialiseToZero ? callocWrapper (static_cast<size_t> (newNumElements), sizeof (ElementType))
+                                : mallocWrapper (getNumBytes (static_cast<size_t> (newNumElements), sizeof (ElementType)));
     }
 
     /** Re-allocates a specified amount of memory.
@@ -252,11 +307,10 @@ public:
         The semantics of this method are the same as malloc() and calloc(), but it
         uses realloc() to keep as much of the existing data as possible.
     */
-    void realloc (const size_t newNumElements, const size_t elementSize = sizeof (ElementType))
+    template <typename SizeType>
+    void realloc (SizeType newNumElements, size_t elementSize = sizeof (ElementType))
     {
-        data = static_cast<ElementType*> (data == nullptr ? std::malloc (newNumElements * elementSize)
-                                                          : std::realloc (data, newNumElements * elementSize));
-        throwOnAllocationFailure();
+        data = reallocWrapper (data, getNumBytes (static_cast<size_t> (newNumElements), elementSize));
     }
 
     /** Frees any currently-allocated data.
@@ -281,26 +335,65 @@ public:
         Since the block has no way of knowing its own size, you must make sure that the number of
         elements you specify doesn't exceed the allocated size.
     */
-    void clear (size_t numElements) noexcept
+    template <typename SizeType>
+    void clear (SizeType numElements) noexcept
     {
-        zeromem (data, sizeof (ElementType) * numElements);
+        zeromem (data, sizeof (ElementType) * static_cast<size_t> (numElements));
     }
 
     /** This typedef can be used to get the type of the heapblock's elements. */
-    typedef ElementType Type;
+    using Type = ElementType;
 
 private:
     //==============================================================================
-    ElementType* data;
+    static constexpr auto unallocatableSize = std::numeric_limits<size_t>::max();
 
-    void throwOnAllocationFailure() const
+    // Calls to malloc, calloc and realloc with zero size have implementation-defined
+    // behaviour where either nullptr or a non-null pointer is returned.
+    template <typename Functor>
+    static ElementType* wrapper (size_t size, Functor&& f)
     {
+        if (size == 0)
+            return nullptr;
+
+        // A number of bytes that doesn't fit in a size_t fails in the same way as an allocation
+        auto* memory = size == unallocatableSize ? nullptr : static_cast<ElementType*> (f());
+
        #if JUCE_EXCEPTIONS_DISABLED
-        jassert (data != nullptr); // without exceptions, you'll need to find a better way to handle this failure case.
+        jassert (memory != nullptr); // without exceptions, you'll need to find a better way to handle this failure case
        #else
-        HeapBlockHelper::ThrowOnFail<throwOnFailure>::checkPointer (data);
+        HeapBlockHelper::ThrowOnFail<throwOnFailure>::checkPointer (memory);
        #endif
+
+        return memory;
     }
+
+    static size_t getNumBytes (size_t numElements, size_t elementSize) noexcept
+    {
+        return elementSize != 0 && unallocatableSize / elementSize < numElements ? unallocatableSize
+                                                                                 : numElements * elementSize;
+    }
+
+    static ElementType* mallocWrapper (size_t size)
+    {
+        return wrapper (size, [size] { return std::malloc (size); });
+    }
+
+    static ElementType* callocWrapper (size_t num, size_t size)
+    {
+        return wrapper (getNumBytes (num, size), [num, size] { return std::calloc (num, size); });
+    }
+
+    static ElementType* reallocWrapper (void* ptr, size_t newSize)
+    {
+        return wrapper (newSize, [ptr, newSize] { return std::realloc (ptr, newSize); });
+    }
+
+    template <class OtherElementType, bool otherThrowOnFailure>
+    friend class HeapBlock;
+
+    //==============================================================================
+    ElementType* data = nullptr;
 
    #if ! (defined (JUCE_DLL) || defined (JUCE_DLL_BUILD))
     JUCE_DECLARE_NON_COPYABLE (HeapBlock)
@@ -308,5 +401,4 @@ private:
    #endif
 };
 
-
-#endif   // JUCE_HEAPBLOCK_H_INCLUDED
+} // namespace juce

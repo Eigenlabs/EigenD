@@ -1,26 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
+
+namespace juce
+{
 
 namespace FloatVectorHelpers
 {
@@ -29,27 +42,16 @@ namespace FloatVectorHelpers
     #define JUCE_INCREMENT_DEST             dest += (16 / sizeof (*dest));
 
    #if JUCE_USE_SSE_INTRINSICS
-    static bool sse2Present = false;
-
-    static bool isSSE2Available() noexcept
-    {
-        if (sse2Present)
-            return true;
-
-        sse2Present = SystemStats::hasSSE2();
-        return sse2Present;
-    }
-
-    inline static bool isAligned (const void* p) noexcept
+    static bool isAligned (const void* p) noexcept
     {
         return (((pointer_sized_int) p) & 15) == 0;
     }
 
     struct BasicOps32
     {
-        typedef float Type;
-        typedef __m128 ParallelType;
-        typedef __m128 IntegerType;
+        using Type = float;
+        using ParallelType = __m128;
+        using IntegerType  = __m128;
         enum { numParallel = 4 };
 
         // Integer and parallel types are the same for SSE. On neon they have different types
@@ -79,9 +81,9 @@ namespace FloatVectorHelpers
 
     struct BasicOps64
     {
-        typedef double Type;
-        typedef __m128d ParallelType;
-        typedef __m128d IntegerType;
+        using Type = double;
+        using ParallelType = __m128d;
+        using IntegerType  = __m128d;
         enum { numParallel = 2 };
 
         // Integer and parallel types are the same for SSE. On neon they have different types
@@ -112,16 +114,15 @@ namespace FloatVectorHelpers
 
 
     #define JUCE_BEGIN_VEC_OP \
-        typedef FloatVectorHelpers::ModeType<sizeof(*dest)>::Mode Mode; \
-        if (FloatVectorHelpers::isSSE2Available()) \
+        using Mode = FloatVectorHelpers::ModeType<sizeof(*dest)>::Mode; \
         { \
-            const int numLongOps = num / Mode::numParallel;
+            const auto numLongOps = num / Mode::numParallel;
 
     #define JUCE_FINISH_VEC_OP(normalOp) \
             num &= (Mode::numParallel - 1); \
             if (num == 0) return; \
         } \
-        for (int i = 0; i < num; ++i) normalOp;
+        for (auto i = (decltype (num)) 0; i < num; ++i) normalOp;
 
     #define JUCE_PERFORM_VEC_OP_DEST(normalOp, vecOp, locals, setupOp) \
         JUCE_BEGIN_VEC_OP \
@@ -213,13 +214,14 @@ namespace FloatVectorHelpers
 
     struct BasicOps32
     {
-        typedef float Type;
-        typedef float32x4_t ParallelType;
-        typedef uint32x4_t IntegerType;
+        using Type = float;
+        using ParallelType = float32x4_t;
+        using IntegerType = uint32x4_t;
+        union signMaskUnion { ParallelType f; IntegerType i; };
         enum { numParallel = 4 };
 
-        static forcedinline IntegerType toint (ParallelType v) noexcept                 { union { ParallelType f; IntegerType i; } u; u.f = v; return u.i; }
-        static forcedinline ParallelType toflt (IntegerType v) noexcept                 { union { ParallelType f; IntegerType i; } u; u.i = v; return u.f; }
+        static forcedinline IntegerType toint (ParallelType v) noexcept                 { signMaskUnion u; u.f = v; return u.i; }
+        static forcedinline ParallelType toflt (IntegerType v) noexcept                 { signMaskUnion u; u.i = v; return u.f; }
 
         static forcedinline ParallelType load1 (Type v) noexcept                        { return vld1q_dup_f32 (&v); }
         static forcedinline ParallelType loadA (const Type* v) noexcept                 { return vld1q_f32 (v); }
@@ -244,13 +246,14 @@ namespace FloatVectorHelpers
 
     struct BasicOps64
     {
-        typedef double Type;
-        typedef double ParallelType;
-        typedef uint64 IntegerType;
+        using Type = double;
+        using ParallelType = double;
+        using IntegerType = uint64;
+        union signMaskUnion { ParallelType f; IntegerType i; };
         enum { numParallel = 1 };
 
-        static forcedinline IntegerType toint (ParallelType v) noexcept                 { union { ParallelType f; IntegerType i; } u; u.f = v; return u.i; }
-        static forcedinline ParallelType toflt (IntegerType v) noexcept                 { union { ParallelType f; IntegerType i; } u; u.i = v; return u.f; }
+        static forcedinline IntegerType toint (ParallelType v) noexcept                 { signMaskUnion u; u.f = v; return u.i; }
+        static forcedinline ParallelType toflt (IntegerType v) noexcept                 { signMaskUnion u; u.i = v; return u.f; }
 
         static forcedinline ParallelType load1 (Type v) noexcept                        { return v; }
         static forcedinline ParallelType loadA (const Type* v) noexcept                 { return *v; }
@@ -274,16 +277,16 @@ namespace FloatVectorHelpers
     };
 
     #define JUCE_BEGIN_VEC_OP \
-        typedef FloatVectorHelpers::ModeType<sizeof(*dest)>::Mode Mode; \
+        using Mode = FloatVectorHelpers::ModeType<sizeof(*dest)>::Mode; \
         if (Mode::numParallel > 1) \
         { \
-            const int numLongOps = num / Mode::numParallel;
+            const auto numLongOps = num / Mode::numParallel;
 
     #define JUCE_FINISH_VEC_OP(normalOp) \
             num &= (Mode::numParallel - 1); \
             if (num == 0) return; \
         } \
-        for (int i = 0; i < num; ++i) normalOp;
+        for (auto i = (decltype (num)) 0; i < num; ++i) normalOp;
 
     #define JUCE_PERFORM_VEC_OP_DEST(normalOp, vecOp, locals, setupOp) \
         JUCE_BEGIN_VEC_OP \
@@ -313,22 +316,22 @@ namespace FloatVectorHelpers
     //==============================================================================
    #else
     #define JUCE_PERFORM_VEC_OP_DEST(normalOp, vecOp, locals, setupOp) \
-        for (int i = 0; i < num; ++i) normalOp;
+        for (auto i = (decltype (num)) 0; i < num; ++i) normalOp;
 
     #define JUCE_PERFORM_VEC_OP_SRC_DEST(normalOp, vecOp, locals, increment, setupOp) \
-        for (int i = 0; i < num; ++i) normalOp;
+        for (auto i = (decltype (num)) 0; i < num; ++i) normalOp;
 
     #define JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST(normalOp, vecOp, locals, increment, setupOp) \
-        for (int i = 0; i < num; ++i) normalOp;
+        for (auto i = (decltype (num)) 0; i < num; ++i) normalOp;
 
     #define JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST_DEST(normalOp, vecOp, locals, increment, setupOp) \
-        for (int i = 0; i < num; ++i) normalOp;
+        for (auto i = (decltype (num)) 0; i < num; ++i) normalOp;
 
    #endif
 
     //==============================================================================
     #define JUCE_VEC_LOOP(vecOp, srcLoad, dstLoad, dstStore, locals, increment) \
-        for (int i = 0; i < numLongOps; ++i) \
+        for (auto i = (decltype (numLongOps)) 0; i < numLongOps; ++i) \
         { \
             locals (srcLoad, dstLoad); \
             dstStore (dest, vecOp); \
@@ -336,7 +339,7 @@ namespace FloatVectorHelpers
         }
 
     #define JUCE_VEC_LOOP_TWO_SOURCES(vecOp, src1Load, src2Load, dstStore, locals, increment) \
-        for (int i = 0; i < numLongOps; ++i) \
+        for (auto i = (decltype (numLongOps)) 0; i < numLongOps; ++i) \
         { \
             locals (src1Load, src2Load); \
             dstStore (dest, vecOp); \
@@ -344,7 +347,7 @@ namespace FloatVectorHelpers
         }
 
     #define JUCE_VEC_LOOP_TWO_SOURCES_WITH_DEST_LOAD(vecOp, src1Load, src2Load, dstLoad, dstStore, locals, increment) \
-        for (int i = 0; i < numLongOps; ++i) \
+        for (auto i = (decltype (numLongOps)) 0; i < numLongOps; ++i) \
         { \
             locals (src1Load, src2Load, dstLoad); \
             dstStore (dest, vecOp); \
@@ -358,25 +361,25 @@ namespace FloatVectorHelpers
     #define JUCE_LOAD_SRC1_SRC2_DEST(src1Load, src2Load, dstLoad)   const Mode::ParallelType d = dstLoad (dest), s1 = src1Load (src1), s2 = src2Load (src2);
     #define JUCE_LOAD_SRC_DEST(srcLoad, dstLoad)                    const Mode::ParallelType d = dstLoad (dest), s = srcLoad (src);
 
+    union signMask32 { float  f; uint32 i; };
+    union signMask64 { double d; uint64 i; };
+
    #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
-    template<int typeSize> struct ModeType    { typedef BasicOps32 Mode; };
-    template<>             struct ModeType<8> { typedef BasicOps64 Mode; };
+    template <int typeSize> struct ModeType    { using Mode = BasicOps32; };
+    template <>             struct ModeType<8> { using Mode = BasicOps64; };
 
     template <typename Mode>
     struct MinMax
     {
-        typedef typename Mode::Type Type;
-        typedef typename Mode::ParallelType ParallelType;
+        using Type = typename Mode::Type;
+        using ParallelType = typename Mode::ParallelType;
 
-        static Type findMinOrMax (const Type* src, int num, const bool isMinimum) noexcept
+        template <typename Size>
+        static Type findMinOrMax (const Type* src, Size num, const bool isMinimum) noexcept
         {
-            int numLongOps = num / Mode::numParallel;
+            auto numLongOps = num / Mode::numParallel;
 
-           #if JUCE_USE_SSE_INTRINSICS
-            if (numLongOps > 1 && isSSE2Available())
-           #else
             if (numLongOps > 1)
-           #endif
             {
                 ParallelType val;
 
@@ -431,26 +434,26 @@ namespace FloatVectorHelpers
                 num &= (Mode::numParallel - 1);
                 src += Mode::numParallel;
 
-                for (int i = 0; i < num; ++i)
+                for (auto i = (decltype (num)) 0; i < num; ++i)
                     result = isMinimum ? jmin (result, src[i])
                                        : jmax (result, src[i]);
 
                 return result;
             }
 
-            return isMinimum ? juce::findMinimum (src, num)
-                             : juce::findMaximum (src, num);
+            if (num <= 0)
+                return 0;
+
+            return isMinimum ? *std::min_element (src, src + num)
+                             : *std::max_element (src, src + num);
         }
 
-        static Range<Type> findMinAndMax (const Type* src, int num) noexcept
+        template <typename Size>
+        static Range<Type> findMinAndMax (const Type* src, Size num) noexcept
         {
-            int numLongOps = num / Mode::numParallel;
+            auto numLongOps = num / Mode::numParallel;
 
-           #if JUCE_USE_SSE_INTRINSICS
-            if (numLongOps > 1 && isSSE2Available())
-           #else
             if (numLongOps > 1)
-           #endif
             {
                 ParallelType mn, mx;
 
@@ -489,7 +492,7 @@ namespace FloatVectorHelpers
                 num &= (Mode::numParallel - 1);
                 src += Mode::numParallel;
 
-                for (int i = 0; i < num; ++i)
+                for (auto i = (decltype (num)) 0; i < num; ++i)
                     result = result.getUnionWith (src[i]);
 
                 return result;
@@ -499,523 +502,1077 @@ namespace FloatVectorHelpers
         }
     };
    #endif
-}
 
 //==============================================================================
-void JUCE_CALLTYPE FloatVectorOperations::clear (float* dest, int num) noexcept
+namespace
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vclr (dest, 1, (size_t) num);
-   #else
-    zeromem (dest, (size_t) num * sizeof (float));
-   #endif
-}
+    template <typename Size>
+    void clear (float* dest, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vclr (dest, 1, (vDSP_Length) num);
+       #else
+        zeromem (dest, (size_t) num * sizeof (float));
+       #endif
+    }
 
-void JUCE_CALLTYPE FloatVectorOperations::clear (double* dest, int num) noexcept
-{
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vclrD (dest, 1, (size_t) num);
-   #else
-    zeromem (dest, (size_t) num * sizeof (double));
-   #endif
-}
+    template <typename Size>
+    void clear (double* dest, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vclrD (dest, 1, (vDSP_Length) num);
+       #else
+        zeromem (dest, (size_t) num * sizeof (double));
+       #endif
+    }
 
-void JUCE_CALLTYPE FloatVectorOperations::fill (float* dest, float valueToFill, int num) noexcept
-{
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vfill (&valueToFill, dest, 1, (size_t) num);
-   #else
-    JUCE_PERFORM_VEC_OP_DEST (dest[i] = valueToFill, val, JUCE_LOAD_NONE,
-                              const Mode::ParallelType val = Mode::load1 (valueToFill);)
-   #endif
-}
+    template <typename Size>
+    void fill (float* dest, float valueToFill, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vfill (&valueToFill, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_DEST (dest[i] = valueToFill,
+                                  val,
+                                  JUCE_LOAD_NONE,
+                                  const Mode::ParallelType val = Mode::load1 (valueToFill);)
+       #endif
+    }
 
-void JUCE_CALLTYPE FloatVectorOperations::fill (double* dest, double valueToFill, int num) noexcept
-{
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vfillD (&valueToFill, dest, 1, (size_t) num);
-   #else
-    JUCE_PERFORM_VEC_OP_DEST (dest[i] = valueToFill, val, JUCE_LOAD_NONE,
-                              const Mode::ParallelType val = Mode::load1 (valueToFill);)
-   #endif
-}
+    template <typename Size>
+    void fill (double* dest, double valueToFill, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vfillD (&valueToFill, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_DEST (dest[i] = valueToFill,
+                                  val,
+                                  JUCE_LOAD_NONE,
+                                  const Mode::ParallelType val = Mode::load1 (valueToFill);)
+       #endif
+    }
 
-void JUCE_CALLTYPE FloatVectorOperations::copy (float* dest, const float* src, int num) noexcept
-{
-    memcpy (dest, src, (size_t) num * sizeof (float));
-}
+    template <typename Size>
+    void copyWithMultiply (float* dest, const float* src, float multiplier, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsmul (src, 1, &multiplier, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] * multiplier,
+                                      Mode::mul (mult, s),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType mult = Mode::load1 (multiplier);)
+       #endif
+    }
 
-void JUCE_CALLTYPE FloatVectorOperations::copy (double* dest, const double* src, int num) noexcept
-{
-    memcpy (dest, src, (size_t) num * sizeof (double));
-}
+    template <typename Size>
+    void copyWithMultiply (double* dest, const double* src, double multiplier, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsmulD (src, 1, &multiplier, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] * multiplier,
+                                      Mode::mul (mult, s),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType mult = Mode::load1 (multiplier);)
+       #endif
+    }
 
-void JUCE_CALLTYPE FloatVectorOperations::copyWithMultiply (float* dest, const float* src, float multiplier, int num) noexcept
-{
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsmul (src, 1, &multiplier, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] * multiplier, Mode::mul (mult, s),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
+    template <typename Size>
+    void add (float* dest, float amount, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsadd (dest, 1, &amount, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_DEST (dest[i] += amount,
+                                  Mode::add (d, amountToAdd),
+                                  JUCE_LOAD_DEST,
+                                  const Mode::ParallelType amountToAdd = Mode::load1 (amount);)
+       #endif
+    }
+
+    template <typename Size>
+    void add (double* dest, double amount, Size num) noexcept
+    {
+        JUCE_PERFORM_VEC_OP_DEST (dest[i] += amount,
+                                  Mode::add (d, amountToAdd),
+                                  JUCE_LOAD_DEST,
+                                  const Mode::ParallelType amountToAdd = Mode::load1 (amount);)
+    }
+
+    template <typename Size>
+    void add (float* dest, const float* src, float amount, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsadd (src, 1, &amount, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] + amount,
+                                      Mode::add (am, s),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType am = Mode::load1 (amount);)
+       #endif
+    }
+
+    template <typename Size>
+    void add (double* dest, const double* src, double amount, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsaddD (src, 1, &amount, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] + amount,
+                                      Mode::add (am, s),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType am = Mode::load1 (amount);)
+       #endif
+    }
+
+    template <typename Size>
+    void add (float* dest, const float* src, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vadd (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] += src[i],
+                                      Mode::add (d, s),
+                                      JUCE_LOAD_SRC_DEST,
+                                      JUCE_INCREMENT_SRC_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void add (double* dest, const double* src, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vaddD (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] += src[i],
+                                      Mode::add (d, s),
+                                      JUCE_LOAD_SRC_DEST,
+                                      JUCE_INCREMENT_SRC_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void add (float* dest, const float* src1, const float* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vadd (src1, 1, src2, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] + src2[i],
+                                            Mode::add (s1, s2),
+                                            JUCE_LOAD_SRC1_SRC2,
+                                            JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void add (double* dest, const double* src1, const double* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vaddD (src1, 1, src2, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] + src2[i],
+                                            Mode::add (s1, s2),
+                                            JUCE_LOAD_SRC1_SRC2,
+                                            JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void subtract (float* dest, const float* src, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsub (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] -= src[i],
+                                      Mode::sub (d, s),
+                                      JUCE_LOAD_SRC_DEST,
+                                      JUCE_INCREMENT_SRC_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void subtract (double* dest, const double* src, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsubD (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] -= src[i],
+                                      Mode::sub (d, s),
+                                      JUCE_LOAD_SRC_DEST,
+                                      JUCE_INCREMENT_SRC_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void subtract (float* dest, const float* src1, const float* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsub (src2, 1, src1, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] - src2[i],
+                                            Mode::sub (s1, s2),
+                                            JUCE_LOAD_SRC1_SRC2,
+                                            JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void subtract (double* dest, const double* src1, const double* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsubD (src2, 1, src1, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] - src2[i],
+                                            Mode::sub (s1, s2),
+                                            JUCE_LOAD_SRC1_SRC2,
+                                            JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void addWithMultiply (float* dest, const float* src, float multiplier, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsma (src, 1, &multiplier, dest, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] += src[i] * multiplier,
+                                      Mode::add (d, Mode::mul (mult, s)),
+                                      JUCE_LOAD_SRC_DEST,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType mult = Mode::load1 (multiplier);)
+       #endif
+    }
+
+    template <typename Size>
+    void addWithMultiply (double* dest, const double* src, double multiplier, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsmaD (src, 1, &multiplier, dest, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] += src[i] * multiplier,
+                                      Mode::add (d, Mode::mul (mult, s)),
+                                      JUCE_LOAD_SRC_DEST,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType mult = Mode::load1 (multiplier);)
+       #endif
+    }
+
+    template <typename Size>
+    void addWithMultiply (float* dest, const float* src1, const float* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vma ((float*) src1, 1, (float*) src2, 1, dest, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST_DEST (dest[i] += src1[i] * src2[i],
+                                                 Mode::add (d, Mode::mul (s1, s2)),
+                                                 JUCE_LOAD_SRC1_SRC2_DEST,
+                                                 JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void addWithMultiply (double* dest, const double* src1, const double* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vmaD ((double*) src1, 1, (double*) src2, 1, dest, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST_DEST (dest[i] += src1[i] * src2[i],
+                                                 Mode::add (d, Mode::mul (s1, s2)),
+                                                 JUCE_LOAD_SRC1_SRC2_DEST,
+                                                 JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void subtractWithMultiply (float* dest, const float* src, float multiplier, Size num) noexcept
+    {
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] -= src[i] * multiplier,
+                                      Mode::sub (d, Mode::mul (mult, s)),
+                                      JUCE_LOAD_SRC_DEST,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType mult = Mode::load1 (multiplier);)
+    }
+
+    template <typename Size>
+    void subtractWithMultiply (double* dest, const double* src, double multiplier, Size num) noexcept
+    {
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] -= src[i] * multiplier,
+                                      Mode::sub (d, Mode::mul (mult, s)),
+                                      JUCE_LOAD_SRC_DEST,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType mult = Mode::load1 (multiplier);)
+    }
+
+    template <typename Size>
+    void subtractWithMultiply (float* dest, const float* src1, const float* src2, Size num) noexcept
+    {
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST_DEST (dest[i] -= src1[i] * src2[i],
+                                                 Mode::sub (d, Mode::mul (s1, s2)),
+                                                 JUCE_LOAD_SRC1_SRC2_DEST,
+                                                 JUCE_INCREMENT_SRC1_SRC2_DEST, )
+    }
+
+    template <typename Size>
+    void subtractWithMultiply (double* dest, const double* src1, const double* src2, Size num) noexcept
+    {
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST_DEST (dest[i] -= src1[i] * src2[i],
+                                                 Mode::sub (d, Mode::mul (s1, s2)),
+                                                 JUCE_LOAD_SRC1_SRC2_DEST,
+                                                 JUCE_INCREMENT_SRC1_SRC2_DEST, )
+    }
+
+    template <typename Size>
+    void multiply (float* dest, const float* src, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vmul (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] *= src[i],
+                                      Mode::mul (d, s),
+                                      JUCE_LOAD_SRC_DEST,
+                                      JUCE_INCREMENT_SRC_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void multiply (double* dest, const double* src, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vmulD (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] *= src[i],
+                                      Mode::mul (d, s),
+                                      JUCE_LOAD_SRC_DEST,
+                                      JUCE_INCREMENT_SRC_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void multiply (float* dest, const float* src1, const float* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vmul (src1, 1, src2, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] * src2[i],
+                                            Mode::mul (s1, s2),
+                                            JUCE_LOAD_SRC1_SRC2,
+                                            JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void multiply (double* dest, const double* src1, const double* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vmulD (src1, 1, src2, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] * src2[i],
+                                            Mode::mul (s1, s2),
+                                            JUCE_LOAD_SRC1_SRC2,
+                                            JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void multiply (float* dest, float multiplier, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsmul (dest, 1, &multiplier, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_DEST (dest[i] *= multiplier,
+                                  Mode::mul (d, mult),
+                                  JUCE_LOAD_DEST,
                                   const Mode::ParallelType mult = Mode::load1 (multiplier);)
-   #endif
-}
+       #endif
+    }
 
-void JUCE_CALLTYPE FloatVectorOperations::copyWithMultiply (double* dest, const double* src, double multiplier, int num) noexcept
-{
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsmulD (src, 1, &multiplier, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] * multiplier, Mode::mul (mult, s),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
+    template <typename Size>
+    void multiply (double* dest, double multiplier, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vsmulD (dest, 1, &multiplier, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_DEST (dest[i] *= multiplier,
+                                  Mode::mul (d, mult),
+                                  JUCE_LOAD_DEST,
                                   const Mode::ParallelType mult = Mode::load1 (multiplier);)
-   #endif
+       #endif
+    }
+
+    template <typename Size>
+    void multiply (float* dest, const float* src, float multiplier, Size num) noexcept
+    {
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] * multiplier,
+                                      Mode::mul (mult, s),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType mult = Mode::load1 (multiplier);)
+    }
+
+    template <typename Size>
+    void multiply (double* dest, const double* src, double multiplier, Size num) noexcept
+    {
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] * multiplier,
+                                      Mode::mul (mult, s),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType mult = Mode::load1 (multiplier);)
+    }
+
+    template <typename Size>
+    void negate (float* dest, const float* src, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vneg ((float*) src, 1, dest, 1, (vDSP_Length) num);
+       #else
+        copyWithMultiply (dest, src, -1.0f, num);
+       #endif
+    }
+
+    template <typename Size>
+    void negate (double* dest, const double* src, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vnegD ((double*) src, 1, dest, 1, (vDSP_Length) num);
+       #else
+        copyWithMultiply (dest, src, -1.0f, num);
+       #endif
+    }
+
+    template <typename Size>
+    void abs (float* dest, const float* src, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vabs ((float*) src, 1, dest, 1, (vDSP_Length) num);
+       #else
+        [[maybe_unused]] FloatVectorHelpers::signMask32 signMask;
+        signMask.i = 0x7fffffffUL;
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = std::abs (src[i]),
+                                      Mode::bit_and (s, mask),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType mask = Mode::load1 (signMask.f);)
+       #endif
+    }
+
+    template <typename Size>
+    void abs (double* dest, const double* src, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vabsD ((double*) src, 1, dest, 1, (vDSP_Length) num);
+       #else
+        [[maybe_unused]] FloatVectorHelpers::signMask64 signMask;
+        signMask.i = 0x7fffffffffffffffULL;
+
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = std::abs (src[i]),
+                                      Mode::bit_and (s, mask),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType mask = Mode::load1 (signMask.d);)
+       #endif
+    }
+
+    template <typename Size>
+    void min (float* dest, const float* src, float comp, Size num) noexcept
+    {
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmin (src[i], comp),
+                                      Mode::min (s, cmp),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType cmp = Mode::load1 (comp);)
+    }
+
+    template <typename Size>
+    void min (double* dest, const double* src, double comp, Size num) noexcept
+    {
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmin (src[i], comp),
+                                      Mode::min (s, cmp),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType cmp = Mode::load1 (comp);)
+    }
+
+    template <typename Size>
+    void min (float* dest, const float* src1, const float* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vmin ((float*) src1, 1, (float*) src2, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = jmin (src1[i], src2[i]),
+                                            Mode::min (s1, s2),
+                                            JUCE_LOAD_SRC1_SRC2,
+                                            JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void min (double* dest, const double* src1, const double* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vminD ((double*) src1, 1, (double*) src2, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = jmin (src1[i], src2[i]),
+                                            Mode::min (s1, s2),
+                                            JUCE_LOAD_SRC1_SRC2,
+                                            JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void max (float* dest, const float* src, float comp, Size num) noexcept
+    {
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmax (src[i], comp),
+                                      Mode::max (s, cmp),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType cmp = Mode::load1 (comp);)
+    }
+
+    template <typename Size>
+    void max (double* dest, const double* src, double comp, Size num) noexcept
+    {
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmax (src[i], comp),
+                                      Mode::max (s, cmp),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType cmp = Mode::load1 (comp);)
+    }
+
+    template <typename Size>
+    void max (float* dest, const float* src1, const float* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vmax ((float*) src1, 1, (float*) src2, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = jmax (src1[i], src2[i]),
+                                            Mode::max (s1, s2),
+                                            JUCE_LOAD_SRC1_SRC2,
+                                            JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void max (double* dest, const double* src1, const double* src2, Size num) noexcept
+    {
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vmaxD ((double*) src1, 1, (double*) src2, 1, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = jmax (src1[i], src2[i]),
+                                            Mode::max (s1, s2),
+                                            JUCE_LOAD_SRC1_SRC2,
+                                            JUCE_INCREMENT_SRC1_SRC2_DEST, )
+       #endif
+    }
+
+    template <typename Size>
+    void clip (float* dest, const float* src, float low, float high, Size num) noexcept
+    {
+        jassert (high >= low);
+
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vclip ((float*) src, 1, &low, &high, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmax (jmin (src[i], high), low),
+                                      Mode::max (Mode::min (s, hi), lo),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType lo = Mode::load1 (low);
+                                      const Mode::ParallelType hi = Mode::load1 (high);)
+       #endif
+    }
+
+    template <typename Size>
+    void clip (double* dest, const double* src, double low, double high, Size num) noexcept
+    {
+        jassert (high >= low);
+
+       #if JUCE_USE_VDSP_FRAMEWORK
+        vDSP_vclipD ((double*) src, 1, &low, &high, dest, 1, (vDSP_Length) num);
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmax (jmin (src[i], high), low),
+                                      Mode::max (Mode::min (s, hi), lo),
+                                      JUCE_LOAD_SRC,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType lo = Mode::load1 (low);
+                                      const Mode::ParallelType hi = Mode::load1 (high);)
+       #endif
+    }
+
+    template <typename Size>
+    Range<float> findMinAndMax (const float* src, Size num) noexcept
+    {
+       #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
+        return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps32>::findMinAndMax (src, num);
+       #else
+        return Range<float>::findMinAndMax (src, num);
+       #endif
+    }
+
+    template <typename Size>
+    Range<double> findMinAndMax (const double* src, Size num) noexcept
+    {
+       #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
+        return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps64>::findMinAndMax (src, num);
+       #else
+        return Range<double>::findMinAndMax (src, num);
+       #endif
+    }
+
+    template <typename Size>
+    float findMinimum (const float* src, Size num) noexcept
+    {
+       #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
+        return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps32>::findMinOrMax (src, num, true);
+       #else
+        return juce::findMinimum (src, num);
+       #endif
+    }
+
+    template <typename Size>
+    double findMinimum (const double* src, Size num) noexcept
+    {
+       #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
+        return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps64>::findMinOrMax (src, num, true);
+       #else
+        return juce::findMinimum (src, num);
+       #endif
+    }
+
+    template <typename Size>
+    float findMaximum (const float* src, Size num) noexcept
+    {
+       #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
+        return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps32>::findMinOrMax (src, num, false);
+       #else
+        return juce::findMaximum (src, num);
+       #endif
+    }
+
+    template <typename Size>
+    double findMaximum (const double* src, Size num) noexcept
+    {
+       #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
+        return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps64>::findMinOrMax (src, num, false);
+       #else
+        return juce::findMaximum (src, num);
+       #endif
+    }
+
+    template <typename Size>
+    void convertFixedToFloat (float* dest, const int* src, float multiplier, Size num) noexcept
+    {
+       #if JUCE_USE_ARM_NEON
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = (float) src[i] * multiplier,
+                                  vmulq_n_f32 (vcvtq_f32_s32 (vld1q_s32 (src)), multiplier),
+                                  JUCE_LOAD_NONE,
+                                  JUCE_INCREMENT_SRC_DEST, )
+       #else
+        JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = (float) src[i] * multiplier,
+                                      Mode::mul (mult, _mm_cvtepi32_ps (_mm_loadu_si128 (reinterpret_cast<const __m128i*> (src)))),
+                                      JUCE_LOAD_NONE,
+                                      JUCE_INCREMENT_SRC_DEST,
+                                      const Mode::ParallelType mult = Mode::load1 (multiplier);)
+       #endif
+    }
+
+} // namespace
+} // namespace FloatVectorHelpers
+
+//==============================================================================
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::clear (FloatType* dest,
+                                                                           CountType numValues) noexcept
+{
+    FloatVectorHelpers::clear (dest, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::add (float* dest, float amount, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::fill (FloatType* dest,
+                                                                          FloatType valueToFill,
+                                                                          CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsadd (dest, 1, &amount, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_DEST (dest[i] += amount, Mode::add (d, amountToAdd), JUCE_LOAD_DEST,
-                              const Mode::ParallelType amountToAdd = Mode::load1 (amount);)
-   #endif
+    FloatVectorHelpers::fill (dest, valueToFill, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::add (double* dest, double amount, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::copy (FloatType* dest,
+                                                                          const FloatType* src,
+                                                                          CountType numValues) noexcept
 {
-    JUCE_PERFORM_VEC_OP_DEST (dest[i] += amount, Mode::add (d, amountToAdd), JUCE_LOAD_DEST,
-                              const Mode::ParallelType amountToAdd = Mode::load1 (amount);)
+    memcpy (dest, src, (size_t) numValues * sizeof (FloatType));
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::add (float* dest, float* src, float amount, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::copyWithMultiply (FloatType* dest,
+                                                                                      const FloatType* src,
+                                                                                      FloatType multiplier,
+                                                                                      CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsadd (src, 1, &amount, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] + amount, Mode::add (am, s),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType am = Mode::load1 (amount);)
-   #endif
+    FloatVectorHelpers::copyWithMultiply (dest, src, multiplier, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::add (double* dest, double* src, double amount, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::add (FloatType* dest,
+                                                                         FloatType amountToAdd,
+                                                                         CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsaddD (src, 1, &amount, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] + amount, Mode::add (am, s),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType am = Mode::load1 (amount);)
-   #endif
+    FloatVectorHelpers::add (dest, amountToAdd, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::add (float* dest, const float* src, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::add (FloatType* dest,
+                                                                         const FloatType* src,
+                                                                         FloatType amount,
+                                                                         CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vadd (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] += src[i], Mode::add (d, s), JUCE_LOAD_SRC_DEST, JUCE_INCREMENT_SRC_DEST, )
-   #endif
+    FloatVectorHelpers::add (dest, src, amount, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::add (double* dest, const double* src, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::add (FloatType* dest,
+                                                                         const FloatType* src,
+                                                                         CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vaddD (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] += src[i], Mode::add (d, s), JUCE_LOAD_SRC_DEST, JUCE_INCREMENT_SRC_DEST, )
-   #endif
+    FloatVectorHelpers::add (dest, src, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::add (float* dest, const float* src1, const float* src2, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::add (FloatType* dest,
+                                                                         const FloatType* src1,
+                                                                         const FloatType* src2,
+                                                                         CountType num) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vadd (src1, 1, src2, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] + src2[i], Mode::add (s1, s2), JUCE_LOAD_SRC1_SRC2, JUCE_INCREMENT_SRC1_SRC2_DEST, )
-   #endif
+    FloatVectorHelpers::add (dest, src1, src2, num);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::add (double* dest, const double* src1, const double* src2, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::subtract (FloatType* dest,
+                                                                              const FloatType* src,
+                                                                              CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vaddD (src1, 1, src2, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] + src2[i], Mode::add (s1, s2), JUCE_LOAD_SRC1_SRC2, JUCE_INCREMENT_SRC1_SRC2_DEST, )
-   #endif
+    FloatVectorHelpers::subtract (dest, src, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::subtract (float* dest, const float* src, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::subtract (FloatType* dest,
+                                                                              const FloatType* src1,
+                                                                              const FloatType* src2,
+                                                                              CountType num) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsub (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] -= src[i], Mode::sub (d, s), JUCE_LOAD_SRC_DEST, JUCE_INCREMENT_SRC_DEST, )
-   #endif
+    FloatVectorHelpers::subtract (dest, src1, src2, num);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::subtract (double* dest, const double* src, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::addWithMultiply (FloatType* dest,
+                                                                                     const FloatType* src,
+                                                                                     FloatType multiplier,
+                                                                                     CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsubD (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] -= src[i], Mode::sub (d, s), JUCE_LOAD_SRC_DEST, JUCE_INCREMENT_SRC_DEST, )
-   #endif
+    FloatVectorHelpers::addWithMultiply (dest, src, multiplier, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::subtract (float* dest, const float* src1, const float* src2, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::addWithMultiply (FloatType* dest,
+                                                                                     const FloatType* src1,
+                                                                                     const FloatType* src2,
+                                                                                     CountType num) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsub (src2, 1, src1, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] - src2[i], Mode::sub (s1, s2), JUCE_LOAD_SRC1_SRC2, JUCE_INCREMENT_SRC1_SRC2_DEST, )
-   #endif
+    FloatVectorHelpers::addWithMultiply (dest, src1, src2, num);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::subtract (double* dest, const double* src1, const double* src2, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::subtractWithMultiply (FloatType* dest,
+                                                                                          const FloatType* src,
+                                                                                          FloatType multiplier,
+                                                                                          CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsubD (src2, 1, src1, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] - src2[i], Mode::sub (s1, s2), JUCE_LOAD_SRC1_SRC2, JUCE_INCREMENT_SRC1_SRC2_DEST, )
-   #endif
+    FloatVectorHelpers::subtractWithMultiply (dest, src, multiplier, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::addWithMultiply (float* dest, const float* src, float multiplier, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::subtractWithMultiply (FloatType* dest,
+                                                                                          const FloatType* src1,
+                                                                                          const FloatType* src2,
+                                                                                          CountType num) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsma (src, 1, &multiplier, dest, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] += src[i] * multiplier, Mode::add (d, Mode::mul (mult, s)),
-                                  JUCE_LOAD_SRC_DEST, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType mult = Mode::load1 (multiplier);)
-   #endif
+    FloatVectorHelpers::subtractWithMultiply (dest, src1, src2, num);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::addWithMultiply (double* dest, const double* src, double multiplier, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::multiply (FloatType* dest,
+                                                                              const FloatType* src,
+                                                                              CountType numValues) noexcept
 {
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] += src[i] * multiplier, Mode::add (d, Mode::mul (mult, s)),
-                                  JUCE_LOAD_SRC_DEST, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType mult = Mode::load1 (multiplier);)
+    FloatVectorHelpers::multiply (dest, src, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::addWithMultiply (float* dest, const float* src1, const float* src2, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::multiply (FloatType* dest,
+                                                                              const FloatType* src1,
+                                                                              const FloatType* src2,
+                                                                              CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vma ((float*) src1, 1, (float*) src2, 1, dest, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST_DEST (dest[i] += src1[i] * src2[i], Mode::add (d, Mode::mul (s1, s2)),
-                                             JUCE_LOAD_SRC1_SRC2_DEST,
-                                             JUCE_INCREMENT_SRC1_SRC2_DEST, )
-   #endif
+    FloatVectorHelpers::multiply (dest, src1, src2, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::addWithMultiply (double* dest, const double* src1, const double* src2, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::multiply (FloatType* dest,
+                                                                              FloatType multiplier,
+                                                                              CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vmaD ((double*) src1, 1, (double*) src2, 1, dest, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST_DEST (dest[i] += src1[i] * src2[i], Mode::add (d, Mode::mul (s1, s2)),
-                                             JUCE_LOAD_SRC1_SRC2_DEST,
-                                             JUCE_INCREMENT_SRC1_SRC2_DEST, )
-   #endif
+    FloatVectorHelpers::multiply (dest, multiplier, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::multiply (float* dest, const float* src, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::multiply (FloatType* dest,
+                                                                              const FloatType* src,
+                                                                              FloatType multiplier,
+                                                                              CountType num) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vmul (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] *= src[i], Mode::mul (d, s), JUCE_LOAD_SRC_DEST, JUCE_INCREMENT_SRC_DEST, )
-   #endif
+    FloatVectorHelpers::multiply (dest, src, multiplier, num);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::multiply (double* dest, const double* src, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::negate (FloatType* dest,
+                                                                            const FloatType* src,
+                                                                            CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vmulD (src, 1, dest, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] *= src[i], Mode::mul (d, s), JUCE_LOAD_SRC_DEST, JUCE_INCREMENT_SRC_DEST, )
-   #endif
+    FloatVectorHelpers::negate (dest, src, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::multiply (float* dest, const float* src1, const float* src2, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::abs (FloatType* dest,
+                                                                         const FloatType* src,
+                                                                         CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vmul (src1, 1, src2, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] * src2[i], Mode::mul (s1, s2), JUCE_LOAD_SRC1_SRC2, JUCE_INCREMENT_SRC1_SRC2_DEST, )
-   #endif
+    FloatVectorHelpers::abs (dest, src, numValues);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::multiply (double* dest, const double* src1, const double* src2, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::min (FloatType* dest,
+                                                                         const FloatType* src,
+                                                                         FloatType comp,
+                                                                         CountType num) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vmulD (src1, 1, src2, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = src1[i] * src2[i], Mode::mul (s1, s2), JUCE_LOAD_SRC1_SRC2, JUCE_INCREMENT_SRC1_SRC2_DEST, )
-   #endif
+    FloatVectorHelpers::min (dest, src, comp, num);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::multiply (float* dest, float multiplier, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::min (FloatType* dest,
+                                                                         const FloatType* src1,
+                                                                         const FloatType* src2,
+                                                                         CountType num) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsmul (dest, 1, &multiplier, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_DEST (dest[i] *= multiplier, Mode::mul (d, mult), JUCE_LOAD_DEST,
-                              const Mode::ParallelType mult = Mode::load1 (multiplier);)
-   #endif
+    FloatVectorHelpers::min (dest, src1, src2, num);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::multiply (double* dest, double multiplier, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::max (FloatType* dest,
+                                                                         const FloatType* src,
+                                                                         FloatType comp,
+                                                                         CountType num) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vsmulD (dest, 1, &multiplier, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_DEST (dest[i] *= multiplier, Mode::mul (d, mult), JUCE_LOAD_DEST,
-                              const Mode::ParallelType mult = Mode::load1 (multiplier);)
-   #endif
+    FloatVectorHelpers::max (dest, src, comp, num);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::multiply (float* dest, const float* src, float multiplier, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::max (FloatType* dest,
+                                                                         const FloatType* src1,
+                                                                         const FloatType* src2,
+                                                                         CountType num) noexcept
 {
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] * multiplier, Mode::mul (mult, s),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType mult = Mode::load1 (multiplier);)
+    FloatVectorHelpers::max (dest, src1, src2, num);
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::multiply (double* dest, const double* src, double multiplier, int num) noexcept
+template <typename FloatType, typename CountType>
+void JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::clip (FloatType* dest,
+                                                                          const FloatType* src,
+                                                                          FloatType low,
+                                                                          FloatType high,
+                                                                          CountType num) noexcept
 {
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] * multiplier, Mode::mul (mult, s),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType mult = Mode::load1 (multiplier);)
+    FloatVectorHelpers::clip (dest, src, low, high, num);
 }
 
-void FloatVectorOperations::negate (float* dest, const float* src, int num) noexcept
+template <typename FloatType, typename CountType>
+Range<FloatType> JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::findMinAndMax (const FloatType* src,
+                                                                                               CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vneg ((float*) src, 1, dest, 1, (vDSP_Length) num);
-   #else
-    copyWithMultiply (dest, src, -1.0f, num);
-   #endif
+    return FloatVectorHelpers::findMinAndMax (src, numValues);
 }
 
-void FloatVectorOperations::negate (double* dest, const double* src, int num) noexcept
+template <typename FloatType, typename CountType>
+FloatType JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::findMinimum (const FloatType* src,
+                                                                                      CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vnegD ((double*) src, 1, dest, 1, (vDSP_Length) num);
-   #else
-    copyWithMultiply (dest, src, -1.0f, num);
-   #endif
+    return FloatVectorHelpers::findMinimum (src, numValues);
 }
 
-void FloatVectorOperations::abs (float* dest, const float* src, int num) noexcept
+template <typename FloatType, typename CountType>
+FloatType JUCE_CALLTYPE FloatVectorOperationsBase<FloatType, CountType>::findMaximum (const FloatType* src,
+                                                                                      CountType numValues) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vabs ((float*) src, 1, dest, 1, (vDSP_Length) num);
-   #else
-    union { float f; uint32 i; } signMask;
-    signMask.i = 0x7fffffffUL;
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = fabsf (src[i]), Mode::bit_and (s, mask),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType mask = Mode::load1 (signMask.f);)
-
-    ignoreUnused (signMask);
-   #endif
+    return FloatVectorHelpers::findMaximum (src, numValues);
 }
 
-void FloatVectorOperations::abs (double* dest, const double* src, int num) noexcept
+template struct FloatVectorOperationsBase<float, int>;
+template struct FloatVectorOperationsBase<float, size_t>;
+template struct FloatVectorOperationsBase<double, int>;
+template struct FloatVectorOperationsBase<double, size_t>;
+
+void JUCE_CALLTYPE FloatVectorOperations::convertFixedToFloat (float* dest, const int* src, float multiplier, size_t num) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vabsD ((double*) src, 1, dest, 1, (vDSP_Length) num);
-   #else
-    union {double d; uint64 i;} signMask;
-    signMask.i = 0x7fffffffffffffffULL;
-
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = fabs (src[i]), Mode::bit_and (s, mask),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType mask = Mode::load1 (signMask.d);)
-
-    ignoreUnused (signMask);
-   #endif
+   FloatVectorHelpers::convertFixedToFloat (dest, src, multiplier, num);
 }
 
 void JUCE_CALLTYPE FloatVectorOperations::convertFixedToFloat (float* dest, const int* src, float multiplier, int num) noexcept
 {
-   #if JUCE_USE_ARM_NEON
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] * multiplier,
-                                  vmulq_n_f32 (vcvtq_f32_s32 (vld1q_s32 (src)), multiplier),
-                                  JUCE_LOAD_NONE, JUCE_INCREMENT_SRC_DEST, )
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = src[i] * multiplier,
-                                  Mode::mul (mult, _mm_cvtepi32_ps (_mm_loadu_si128 ((const __m128i*) src))),
-                                  JUCE_LOAD_NONE, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType mult = Mode::load1 (multiplier);)
+    FloatVectorHelpers::convertFixedToFloat (dest, src, multiplier, num);
+}
+
+intptr_t JUCE_CALLTYPE FloatVectorOperations::getFpStatusRegister() noexcept
+{
+    intptr_t fpsr = 0;
+ #if JUCE_INTEL && JUCE_USE_SSE_INTRINSICS
+    fpsr = static_cast<intptr_t> (_mm_getcsr());
+ #elif (JUCE_64BIT && JUCE_ARM) || JUCE_USE_ARM_NEON
+  #if _MSC_VER
+    // _control87 returns static values for x86 bits that don't exist on arm
+    // to emulate x86 behaviour. We are only ever interested in de-normal bits
+    // so mask out only those.
+    fpsr = (intptr_t) (_control87 (0, 0) & _MCW_DN);
+  #else
+   #if JUCE_64BIT
+    asm volatile("mrs %0, fpcr"
+                 : "=r"(fpsr));
+   #elif JUCE_USE_ARM_NEON
+    asm volatile("vmrs %0, fpscr"
+                 : "=r"(fpsr));
    #endif
+  #endif
+ #else
+  #if ! (defined (JUCE_INTEL) || defined (JUCE_ARM))
+    jassertfalse; // No support for getting the floating point status register for your platform
+  #endif
+ #endif
+
+    return fpsr;
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::min (float* dest, const float* src, float comp, int num) noexcept
+void JUCE_CALLTYPE FloatVectorOperations::setFpStatusRegister ([[maybe_unused]] intptr_t fpsr) noexcept
 {
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmin (src[i], comp), Mode::min (s, cmp),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType cmp = Mode::load1 (comp);)
-}
-
-void JUCE_CALLTYPE FloatVectorOperations::min (double* dest, const double* src, double comp, int num) noexcept
-{
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmin (src[i], comp), Mode::min (s, cmp),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType cmp = Mode::load1 (comp);)
-}
-
-void JUCE_CALLTYPE FloatVectorOperations::min (float* dest, const float* src1, const float* src2, int num) noexcept
-{
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vmin ((float*) src1, 1, (float*) src2, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = jmin (src1[i], src2[i]), Mode::min (s1, s2), JUCE_LOAD_SRC1_SRC2, JUCE_INCREMENT_SRC1_SRC2_DEST, )
+ #if JUCE_INTEL && JUCE_USE_SSE_INTRINSICS
+    // the volatile keyword here is needed to workaround a bug in AppleClang 13.0
+    // which aggressively optimises away the variable otherwise
+    volatile auto fpsr_w = static_cast<uint32_t> (fpsr);
+    _mm_setcsr (fpsr_w);
+ #elif (JUCE_64BIT && JUCE_ARM) || JUCE_USE_ARM_NEON
+  #if _MSC_VER
+    _control87 ((unsigned int) fpsr, _MCW_DN);
+  #else
+   #if JUCE_64BIT
+    asm volatile("msr fpcr, %0"
+                 :
+                 : "ri"(fpsr));
+   #elif JUCE_USE_ARM_NEON
+    asm volatile("vmsr fpscr, %0"
+                 :
+                 : "ri"(fpsr));
    #endif
+  #endif
+ #else
+  #if ! (defined (JUCE_INTEL) || defined (JUCE_ARM))
+    jassertfalse; // No support for getting the floating point status register for your platform
+  #endif
+ #endif
 }
 
-void JUCE_CALLTYPE FloatVectorOperations::min (double* dest, const double* src1, const double* src2, int num) noexcept
+void JUCE_CALLTYPE FloatVectorOperations::enableFlushToZeroMode ([[maybe_unused]] bool shouldEnable) noexcept
 {
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vminD ((double*) src1, 1, (double*) src2, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = jmin (src1[i], src2[i]), Mode::min (s1, s2), JUCE_LOAD_SRC1_SRC2, JUCE_INCREMENT_SRC1_SRC2_DEST, )
-   #endif
-}
-
-void JUCE_CALLTYPE FloatVectorOperations::max (float* dest, const float* src, float comp, int num) noexcept
-{
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmax (src[i], comp), Mode::max (s, cmp),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType cmp = Mode::load1 (comp);)
-}
-
-void JUCE_CALLTYPE FloatVectorOperations::max (double* dest, const double* src, double comp, int num) noexcept
-{
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmax (src[i], comp), Mode::max (s, cmp),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType cmp = Mode::load1 (comp);)
-}
-
-void JUCE_CALLTYPE FloatVectorOperations::max (float* dest, const float* src1, const float* src2, int num) noexcept
-{
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vmax ((float*) src1, 1, (float*) src2, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = jmax (src1[i], src2[i]), Mode::max (s1, s2), JUCE_LOAD_SRC1_SRC2, JUCE_INCREMENT_SRC1_SRC2_DEST, )
-   #endif
-}
-
-void JUCE_CALLTYPE FloatVectorOperations::max (double* dest, const double* src1, const double* src2, int num) noexcept
-{
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vmaxD ((double*) src1, 1, (double*) src2, 1, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC1_SRC2_DEST (dest[i] = jmax (src1[i], src2[i]), Mode::max (s1, s2), JUCE_LOAD_SRC1_SRC2, JUCE_INCREMENT_SRC1_SRC2_DEST, )
-   #endif
-}
-
-void JUCE_CALLTYPE FloatVectorOperations::clip (float* dest, const float* src, float low, float high, int num) noexcept
-{
-    jassert(high >= low);
-
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vclip ((float*) src, 1, &low, &high, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmax (jmin (src[i], high), low), Mode::max (Mode::min (s, hi), lo),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType lo = Mode::load1 (low); const Mode::ParallelType hi = Mode::load1 (high);)
-   #endif
-}
-
-void JUCE_CALLTYPE FloatVectorOperations::clip (double* dest, const double* src, double low, double high, int num) noexcept
-{
-    jassert(high >= low);
-
-   #if JUCE_USE_VDSP_FRAMEWORK
-    vDSP_vclipD ((double*) src, 1, &low, &high, dest, 1, (vDSP_Length) num);
-   #else
-    JUCE_PERFORM_VEC_OP_SRC_DEST (dest[i] = jmax (jmin (src[i], high), low), Mode::max (Mode::min (s, hi), lo),
-                                  JUCE_LOAD_SRC, JUCE_INCREMENT_SRC_DEST,
-                                  const Mode::ParallelType lo = Mode::load1 (low); const Mode::ParallelType hi = Mode::load1 (high);)
-   #endif
-}
-
-Range<float> JUCE_CALLTYPE FloatVectorOperations::findMinAndMax (const float* src, int num) noexcept
-{
-   #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
-    return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps32>::findMinAndMax (src, num);
-   #else
-    return Range<float>::findMinAndMax (src, num);
-   #endif
-}
-
-Range<double> JUCE_CALLTYPE FloatVectorOperations::findMinAndMax (const double* src, int num) noexcept
-{
-   #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
-    return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps64>::findMinAndMax (src, num);
-   #else
-    return Range<double>::findMinAndMax (src, num);
-   #endif
-}
-
-float JUCE_CALLTYPE FloatVectorOperations::findMinimum (const float* src, int num) noexcept
-{
-   #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
-    return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps32>::findMinOrMax (src, num, true);
-   #else
-    return juce::findMinimum (src, num);
-   #endif
-}
-
-double JUCE_CALLTYPE FloatVectorOperations::findMinimum (const double* src, int num) noexcept
-{
-   #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
-    return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps64>::findMinOrMax (src, num, true);
-   #else
-    return juce::findMinimum (src, num);
-   #endif
-}
-
-float JUCE_CALLTYPE FloatVectorOperations::findMaximum (const float* src, int num) noexcept
-{
-   #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
-    return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps32>::findMinOrMax (src, num, false);
-   #else
-    return juce::findMaximum (src, num);
-   #endif
-}
-
-double JUCE_CALLTYPE FloatVectorOperations::findMaximum (const double* src, int num) noexcept
-{
-   #if JUCE_USE_SSE_INTRINSICS || JUCE_USE_ARM_NEON
-    return FloatVectorHelpers::MinMax<FloatVectorHelpers::BasicOps64>::findMinOrMax (src, num, false);
-   #else
-    return juce::findMaximum (src, num);
-   #endif
-}
-
-void JUCE_CALLTYPE FloatVectorOperations::enableFlushToZeroMode (bool shouldEnable) noexcept
-{
+  #if JUCE_USE_SSE_INTRINSICS || (JUCE_USE_ARM_NEON || (JUCE_64BIT && JUCE_ARM))
    #if JUCE_USE_SSE_INTRINSICS
-    if (FloatVectorHelpers::isSSE2Available())
-        _MM_SET_FLUSH_ZERO_MODE (shouldEnable ? _MM_FLUSH_ZERO_ON : _MM_FLUSH_ZERO_OFF);
+    intptr_t mask = _MM_FLUSH_ZERO_MASK;
+   #else /*JUCE_USE_ARM_NEON*/
+    intptr_t mask = (1 << 24 /* FZ */);
    #endif
-    (void) shouldEnable;
+    setFpStatusRegister ((getFpStatusRegister() & (~mask)) | (shouldEnable ? mask : 0));
+  #else
+   #if ! (defined (JUCE_INTEL) || defined (JUCE_ARM))
+    jassertfalse; // No support for flush to zero mode on your platform
+   #endif
+  #endif
 }
+
+void JUCE_CALLTYPE FloatVectorOperations::disableDenormalisedNumberSupport ([[maybe_unused]] bool shouldDisable) noexcept
+{
+  #if JUCE_USE_SSE_INTRINSICS || (JUCE_USE_ARM_NEON || (JUCE_64BIT && JUCE_ARM))
+   #if JUCE_USE_SSE_INTRINSICS
+    intptr_t mask = 0x8040;
+   #else /*JUCE_USE_ARM_NEON*/
+    intptr_t mask = (1 << 24 /* FZ */);
+   #endif
+
+    setFpStatusRegister ((getFpStatusRegister() & (~mask)) | (shouldDisable ? mask : 0));
+  #else
+
+   #if ! (defined (JUCE_INTEL) || defined (JUCE_ARM))
+    jassertfalse; // No support for disable denormals mode on your platform
+   #endif
+  #endif
+}
+
+bool JUCE_CALLTYPE FloatVectorOperations::areDenormalsDisabled() noexcept
+{
+  #if JUCE_USE_SSE_INTRINSICS || (JUCE_USE_ARM_NEON || (JUCE_64BIT && JUCE_ARM))
+   #if JUCE_USE_SSE_INTRINSICS
+    intptr_t mask = 0x8040;
+   #else /*JUCE_USE_ARM_NEON*/
+    intptr_t mask = (1 << 24 /* FZ */);
+   #endif
+
+    return ((getFpStatusRegister() & mask) == mask);
+  #else
+    return false;
+  #endif
+}
+
+ScopedNoDenormals::ScopedNoDenormals() noexcept
+{
+  #if JUCE_USE_SSE_INTRINSICS || (JUCE_USE_ARM_NEON || (JUCE_64BIT && JUCE_ARM))
+   #if JUCE_USE_SSE_INTRINSICS
+    intptr_t mask = 0x8040;
+   #else /*JUCE_USE_ARM_NEON*/
+    intptr_t mask = (1 << 24 /* FZ */);
+   #endif
+
+    fpsr = FloatVectorOperations::getFpStatusRegister();
+    FloatVectorOperations::setFpStatusRegister (fpsr | mask);
+  #endif
+}
+
+ScopedNoDenormals::~ScopedNoDenormals() noexcept
+{
+   #if JUCE_USE_SSE_INTRINSICS || (JUCE_USE_ARM_NEON || (JUCE_64BIT && JUCE_ARM))
+    FloatVectorOperations::setFpStatusRegister (fpsr);
+   #endif
+}
+
 
 //==============================================================================
 //==============================================================================
 #if JUCE_UNIT_TESTS
 
-class FloatVectorOperationsTests  : public UnitTest
+class FloatVectorOperationsTests final : public UnitTest
 {
 public:
-    FloatVectorOperationsTests() : UnitTest ("FloatVectorOperations") {}
+    FloatVectorOperationsTests()
+        : UnitTest ("FloatVectorOperations", UnitTestCategories::audio)
+    {}
 
     template <typename ValueType>
     struct TestRunner
@@ -1025,17 +1582,19 @@ public:
             const int range = random.nextBool() ? 500 : 10;
             const int num = random.nextInt (range) + 1;
 
-            HeapBlock<ValueType> buffer1 ((size_t) num + 16), buffer2 ((size_t) num + 16);
-            HeapBlock<int> buffer3 ((size_t) num + 16);
+            HeapBlock<ValueType> buffer1 (num + 16), buffer2 (num + 16);
+            HeapBlock<int> buffer3 (num + 16, true);
 
            #if JUCE_ARM
             ValueType* const data1 = buffer1;
             ValueType* const data2 = buffer2;
             int* const int1 = buffer3;
            #else
-            ValueType* const data1 = addBytesToPointer (buffer1.getData(), random.nextInt (16));
-            ValueType* const data2 = addBytesToPointer (buffer2.getData(), random.nextInt (16));
-            int* const int1 = addBytesToPointer (buffer3.getData(), random.nextInt (16));
+            // These tests deliberately operate on misaligned memory and will be flagged up by
+            // checks for undefined behavior!
+            ValueType* const data1 = addBytesToPointer (buffer1.get(), random.nextInt (16));
+            ValueType* const data2 = addBytesToPointer (buffer2.get(), random.nextInt (16));
+            int* const int1 = addBytesToPointer (buffer3.get(), random.nextInt (16));
            #endif
 
             fillRandomly (random, data1, num);
@@ -1123,13 +1682,13 @@ public:
         static void convertFixed (float* d, const int* s, ValueType multiplier, int num)
         {
             while (--num >= 0)
-                *d++ = *s++ * multiplier;
+                *d++ = (float) *s++ * multiplier;
         }
 
         static bool areAllValuesEqual (const ValueType* d, int num, ValueType target)
         {
             while (--num >= 0)
-                if (*d++ != target)
+                if (! exactlyEqual (*d++, target))
                     return false;
 
             return true;
@@ -1165,3 +1724,5 @@ public:
 static FloatVectorOperationsTests vectorOpTests;
 
 #endif
+
+} // namespace juce

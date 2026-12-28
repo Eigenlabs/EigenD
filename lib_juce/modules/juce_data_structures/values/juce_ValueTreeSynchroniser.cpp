@@ -1,26 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
+
+namespace juce
+{
 
 namespace ValueTreeSynchroniserHelpers
 {
@@ -30,7 +43,8 @@ namespace ValueTreeSynchroniserHelpers
         fullSync         = 2,
         childAdded       = 3,
         childRemoved     = 4,
-        childMoved       = 5
+        childMoved       = 5,
+        propertyRemoved  = 6
     };
 
     static void getValueTreePath (ValueTree v, const ValueTree& topLevelTree, Array<int>& path)
@@ -63,7 +77,7 @@ namespace ValueTreeSynchroniserHelpers
         stream.writeCompressedInt (path.size());
 
         for (int i = path.size(); --i >= 0;)
-            stream.writeCompressedInt (path.getUnchecked(i));
+            stream.writeCompressedInt (path.getUnchecked (i));
     }
 
     static ValueTree readSubTreeLocation (MemoryInputStream& input, ValueTree v)
@@ -71,14 +85,14 @@ namespace ValueTreeSynchroniserHelpers
         const int numLevels = input.readCompressedInt();
 
         if (! isPositiveAndBelow (numLevels, 65536)) // sanity-check
-            return ValueTree();
+            return {};
 
         for (int i = numLevels; --i >= 0;)
         {
             const int index = input.readCompressedInt();
 
             if (! isPositiveAndBelow (index, v.getNumChildren()))
-                return ValueTree();
+                return {};
 
             v = v.getChild (index);
         }
@@ -108,9 +122,19 @@ void ValueTreeSynchroniser::sendFullSyncCallback()
 void ValueTreeSynchroniser::valueTreePropertyChanged (ValueTree& vt, const Identifier& property)
 {
     MemoryOutputStream m;
-    ValueTreeSynchroniserHelpers::writeHeader (*this, m, ValueTreeSynchroniserHelpers::propertyChanged, vt);
-    m.writeString (property.toString());
-    vt.getProperty (property).writeToStream (m);
+
+    if (auto* value = vt.getPropertyPointer (property))
+    {
+        ValueTreeSynchroniserHelpers::writeHeader (*this, m, ValueTreeSynchroniserHelpers::propertyChanged, vt);
+        m.writeString (property.toString());
+        value->writeToStream (m);
+    }
+    else
+    {
+        ValueTreeSynchroniserHelpers::writeHeader (*this, m, ValueTreeSynchroniserHelpers::propertyRemoved, vt);
+        m.writeString (property.toString());
+    }
+
     stateChanged (m.getData(), m.getDataSize());
 }
 
@@ -143,8 +167,6 @@ void ValueTreeSynchroniser::valueTreeChildOrderChanged (ValueTree& parent, int o
     stateChanged (m.getData(), m.getDataSize());
 }
 
-void ValueTreeSynchroniser::valueTreeParentChanged (ValueTree&)  {} // (No action needed here)
-
 bool ValueTreeSynchroniser::applyChange (ValueTree& root, const void* data, size_t dataSize, UndoManager* undoManager)
 {
     MemoryInputStream input (data, dataSize, false);
@@ -168,6 +190,13 @@ bool ValueTreeSynchroniser::applyChange (ValueTree& root, const void* data, size
         {
             Identifier property (input.readString());
             v.setProperty (property, var::readFromStream (input), undoManager);
+            return true;
+        }
+
+        case ValueTreeSynchroniserHelpers::propertyRemoved:
+        {
+            Identifier property (input.readString());
+            v.removeProperty (property, undoManager);
             return true;
         }
 
@@ -208,6 +237,9 @@ bool ValueTreeSynchroniser::applyChange (ValueTree& root, const void* data, size
             break;
         }
 
+        case ValueTreeSynchroniserHelpers::fullSync:
+            break;
+
         default:
             jassertfalse; // Seem to have received some corrupt data?
             break;
@@ -215,3 +247,5 @@ bool ValueTreeSynchroniser::applyChange (ValueTree& root, const void* data, size
 
     return false;
 }
+
+} // namespace juce

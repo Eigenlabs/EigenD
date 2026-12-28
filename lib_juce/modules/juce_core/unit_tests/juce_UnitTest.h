@@ -1,33 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_UNITTEST_H_INCLUDED
-#define JUCE_UNITTEST_H_INCLUDED
+namespace juce
+{
 
 class UnitTestRunner;
 
@@ -46,17 +52,19 @@ class UnitTestRunner;
 
         void runTest() override
         {
-            beginTest ("Part 1");
+            testCase ("Part 1", [&]
+            {
+                expect (myFoobar.doesSomething());
+                expect (myFoobar.doesSomethingElse());
+            });
 
-            expect (myFoobar.doesSomething());
-            expect (myFoobar.doesSomethingElse());
+            testCase ("Part 2", [&]
+            {
+                expect (myOtherFoobar.doesSomething());
+                expect (myOtherFoobar.doesSomethingElse());
+            });
 
-            beginTest ("Part 2");
-
-            expect (myOtherFoobar.doesSomething());
-            expect (myOtherFoobar.doesSomethingElse());
-
-            ...etc..
+            ...etc...
         }
     };
 
@@ -69,19 +77,24 @@ class UnitTestRunner;
     To run a test, use the UnitTestRunner class.
 
     @see UnitTestRunner
+
+    @tags{Core}
 */
 class JUCE_API  UnitTest
 {
 public:
     //==============================================================================
-    /** Creates a test with the given name. */
-    explicit UnitTest (const String& name);
+    /** Creates a test with the given name and optionally places it in a category. */
+    explicit UnitTest (const String& name, const String& category = String());
 
     /** Destructor. */
     virtual ~UnitTest();
 
     /** Returns the name of the test. */
     const String& getName() const noexcept       { return name; }
+
+    /** Returns the category of the test. */
+    const String& getCategory() const noexcept   { return category; }
 
     /** Runs the test, using the specified UnitTestRunner.
         You shouldn't need to call this method directly - use
@@ -91,6 +104,15 @@ public:
 
     /** Returns the set of all UnitTest objects that currently exist. */
     static Array<UnitTest*>& getAllTests();
+
+    /** Returns the set of UnitTests in a specified category. */
+    static Array<UnitTest*> getTestsInCategory (const String& category);
+
+    /** Returns the set of UnitTests with a specified name. */
+    static Array<UnitTest*> getTestsWithName (const String& name);
+
+    /** Returns a StringArray containing all of the categories of UnitTests that have been registered. */
+    static StringArray getAllCategories();
 
     //==============================================================================
     /** You can optionally implement this method to set up your test.
@@ -105,7 +127,7 @@ public:
 
     /** Implement this method in your subclass to actually run your tests.
 
-        The content of your implementation should call beginTest() and expect()
+        The content of your implementation should call testCase() and expect()
         to perform the tests.
     */
     virtual void runTest() = 0;
@@ -114,8 +136,53 @@ public:
     /** Tells the system that a new subsection of tests is beginning.
         This should be called from your runTest() method, and may be called
         as many times as you like, to demarcate different sets of tests.
+
+        In general prefer using testCase() rather than manually calling
+        beginTest().
+
+        @see testCase
     */
     void beginTest (const String& testName);
+
+    /** Begins running a new subsection of the test.
+
+        Example...
+        @code
+        void runTest() override
+        {
+            testCase ("My first test", [&]
+            {
+                // do something
+                expect (someCondition);
+            });
+
+            testCase ("My second test", [&]
+            {
+                // do something else
+                expect (someOtherCondition);
+            });
+        }
+        @endcode
+    */
+    template <typename Invokable>
+    void testCase (const String& testName, Invokable&& test)
+    {
+        beginTest (testName);
+        const ScopedValueSetter svs { isRunningTestCase, true };
+
+        try
+        {
+            test();
+        }
+        catch (const std::exception& e)
+        {
+            expect (false, "An uncaught exception was thrown: " + String (e.what()));
+        }
+        catch (...)
+        {
+            expect (false, "An uncaught exception was thrown");
+        }
+    }
 
     //==============================================================================
     /** Checks that the result of a test is true, and logs this result.
@@ -126,35 +193,92 @@ public:
         @code
         void runTest()
         {
-            beginTest ("basic tests");
-            expect (x + y == 2);
-            expect (getThing() == someThing);
-            ...etc...
+            testCase ("basic tests", [&]
+            {
+                expect (x + y == 2);
+                expect (getThing() == someThing);
+                ...etc...
+            });
         }
         @endcode
 
         If testResult is true, a pass is logged; if it's false, a failure is logged.
         If the failure message is specified, it will be written to the log if the test fails.
     */
-    void expect (bool testResult, const String& failureMessage = String::empty);
+    void expect (bool testResult, const String& failureMessage = String());
 
-    /** Compares two values, and if they don't match, prints out a message containing the
-        expected and actual result values.
+    //==============================================================================
+    /** Compares a value to an expected value.
+        If they are not equal, prints out a message containing the expected and actual values.
     */
     template <class ValueType>
-    void expectEquals (ValueType actual, ValueType expected, String failureMessage = String::empty)
+    void expectEquals (ValueType actual, ValueType expected, String failureMessage = String())
     {
-        const bool result = (actual == expected);
+        bool result = exactlyEqual (actual, expected);
+        expectResultAndPrint (actual, expected, result, "", failureMessage);
+    }
 
-        if (! result)
-        {
-            if (failureMessage.isNotEmpty())
-                failureMessage << " -- ";
+    /** Checks whether a value is not equal to a comparison value.
+        If this check fails, prints out a message containing the actual and comparison values.
+    */
+    template <class ValueType>
+    void expectNotEquals (ValueType value, ValueType valueToCompareTo, String failureMessage = String())
+    {
+        bool result = ! exactlyEqual (value, valueToCompareTo);
+        expectResultAndPrint (value, valueToCompareTo, result, "unequal to", failureMessage);
+    }
 
-            failureMessage << "Expected value: " << expected << ", Actual value: " << actual;
-        }
+    /** Checks whether a value is greater than a comparison value.
+        If this check fails, prints out a message containing the actual and comparison values.
+    */
+    template <class ValueType>
+    void expectGreaterThan (ValueType value, ValueType valueToCompareTo, String failureMessage = String())
+    {
+        bool result = value > valueToCompareTo;
+        expectResultAndPrint (value, valueToCompareTo, result, "greater than", failureMessage);
+    }
 
-        expect (result, failureMessage);
+    /** Checks whether a value is less than a comparison value.
+        If this check fails, prints out a message containing the actual and comparison values.
+    */
+    template <class ValueType>
+    void expectLessThan (ValueType value, ValueType valueToCompareTo, String failureMessage = String())
+    {
+        bool result = value < valueToCompareTo;
+        expectResultAndPrint (value, valueToCompareTo, result, "less than", failureMessage);
+    }
+
+    /** Checks whether a value is greater or equal to a comparison value.
+        If this check fails, prints out a message containing the actual and comparison values.
+    */
+    template <class ValueType>
+    void expectGreaterOrEqual (ValueType value, ValueType valueToCompareTo, String failureMessage = String())
+    {
+        bool result = value >= valueToCompareTo;
+        expectResultAndPrint (value, valueToCompareTo, result, "greater or equal to", failureMessage);
+    }
+
+    /** Checks whether a value is less or equal to a comparison value.
+        If this check fails, prints out a message containing the actual and comparison values.
+    */
+    template <class ValueType>
+    void expectLessOrEqual (ValueType value, ValueType valueToCompareTo, String failureMessage = String())
+    {
+        bool result = value <= valueToCompareTo;
+        expectResultAndPrint (value, valueToCompareTo, result, "less or equal to", failureMessage);
+    }
+
+    /** Computes the difference between a value and a comparison value, and if it is larger than a
+        specified maximum value, prints out a message containing the actual and comparison values
+        and the maximum allowed error.
+    */
+    template <class ValueType>
+    void expectWithinAbsoluteError (ValueType actual, ValueType expected, ValueType maxAbsoluteError, String failureMessage = String())
+    {
+        const ValueType diff = std::abs (actual - expected);
+        const bool result = diff <= maxAbsoluteError;
+
+        expectResultAndPrint (actual, expected, result, " within " + String (maxAbsoluteError) + " of" , failureMessage);
     }
 
     //==============================================================================
@@ -222,8 +346,27 @@ public:
 
 private:
     //==============================================================================
-    const String name;
-    UnitTestRunner* runner;
+    template <class ValueType>
+    void expectResultAndPrint (ValueType value, ValueType valueToCompareTo, bool result,
+                               String compDescription, String failureMessage)
+    {
+        if (! result)
+        {
+            if (failureMessage.isNotEmpty())
+                failureMessage << " -- ";
+
+            failureMessage << "Expected value" << (compDescription.isEmpty() ? "" : " ")
+                           << compDescription << ": " << valueToCompareTo
+                           << ", Actual value: " << value;
+        }
+
+        expect (result, failureMessage);
+    }
+
+    //==============================================================================
+    const String name, category;
+    UnitTestRunner* runner = nullptr;
+    bool isRunningTestCase{};
 
     JUCE_DECLARE_NON_COPYABLE (UnitTest)
 };
@@ -240,6 +383,8 @@ private:
     perform custom behaviour when each test completes.
 
     @see UnitTest
+
+    @tags{Core}
 */
 class JUCE_API  UnitTestRunner
 {
@@ -269,6 +414,22 @@ public:
     */
     void runAllTests (int64 randomSeed = 0);
 
+    /** Runs all the UnitTest objects within a specified category.
+        This calls runTests() for all the objects listed in UnitTest::getTestsInCategory().
+
+        If you want to run the tests with a predetermined seed, you can pass that into
+        the randomSeed argument, or pass 0 to have a randomly-generated seed chosen.
+    */
+    void runTestsInCategory (const String& category, int64 randomSeed = 0);
+
+    /** Runs all the UnitTest objects with a specified name.
+        This calls runTests() for all the objects listed in UnitTest::getTestsWithName().
+
+        If you want to run the tests with a predetermined seed, you can pass that into
+        the randomSeed argument, or pass 0 to have a randomly-generated seed chosen.
+    */
+    void runTestsWithName (const String& name, int64 randomSeed = 0);
+
     /** Sets a flag to indicate whether an assertion should be triggered if a test fails.
         This is true by default.
     */
@@ -288,18 +449,31 @@ public:
     */
     struct TestResult
     {
+        TestResult() = default;
+
+        explicit TestResult (const String& name, const String& subCategory)
+             : unitTestName (name),
+               subcategoryName (subCategory)
+        {
+        }
+
         /** The main name of this test (i.e. the name of the UnitTest object being run). */
         String unitTestName;
         /** The name of the current subcategory (i.e. the name that was set when UnitTest::beginTest() was called). */
         String subcategoryName;
 
         /** The number of UnitTest::expect() calls that succeeded. */
-        int passes;
+        int passes = 0;
         /** The number of UnitTest::expect() calls that failed. */
-        int failures;
+        int failures = 0;
 
         /** A list of messages describing the failed tests. */
         StringArray messages;
+
+        /** The time at which this test was started. */
+        Time startTime = Time::getCurrentTime();
+        /** The time at which this test ended. */
+        Time endTime;
     };
 
     /** Returns the number of TestResult objects that have been performed.
@@ -333,10 +507,10 @@ private:
     //==============================================================================
     friend class UnitTest;
 
-    UnitTest* currentTest;
+    UnitTest* currentTest = nullptr;
     String currentSubCategory;
-    OwnedArray <TestResult, CriticalSection> results;
-    bool assertOnFailure, logPasses;
+    OwnedArray<TestResult, CriticalSection> results;
+    bool assertOnFailure = true, logPasses = false;
     Random randomForTest;
 
     void beginNewTest (UnitTest* test, const String& subCategory);
@@ -348,5 +522,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE (UnitTestRunner)
 };
 
-
-#endif   // JUCE_UNITTEST_H_INCLUDED
+} // namespace juce

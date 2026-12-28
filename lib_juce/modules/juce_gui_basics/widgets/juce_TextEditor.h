@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_TEXTEDITOR_H_INCLUDED
-#define JUCE_TEXTEDITOR_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -34,9 +43,11 @@
     fonts and colours.
 
     @see TextEditor::Listener, Label
+
+    @tags{GUI}
 */
-class JUCE_API  TextEditor  : public Component,
-                              public TextInputTarget,
+class JUCE_API  TextEditor  : public TextInputTarget,
+                              public Component,
                               public SettableTooltipClient
 {
 public:
@@ -55,7 +66,7 @@ public:
                          juce_wchar passwordCharacter = 0);
 
     /** Destructor. */
-    ~TextEditor();
+    ~TextEditor() override;
 
     //==============================================================================
     /** Puts the editor into either multi- or single-line mode.
@@ -66,7 +77,12 @@ public:
         See also the setReturnKeyStartsNewLine() method, which will also need to be turned
         on if you want a multi-line editor with line-breaks.
 
-        @see isMultiLine, setReturnKeyStartsNewLine
+        @param shouldBeMultiLine whether the editor should be multi- or single-line.
+        @param shouldWordWrap    sets whether long lines should be broken up in multi-line editors.
+                                 If this is false and scrollbars are enabled a horizontal scrollbar
+                                 will be shown.
+
+        @see isMultiLine, setReturnKeyStartsNewLine, setScrollbarsShown
     */
     void setMultiLine (bool shouldBeMultiLine,
                        bool shouldWordWrap = true);
@@ -138,13 +154,13 @@ public:
     bool isCaretVisible() const noexcept                            { return caretVisible && ! isReadOnly(); }
 
     //==============================================================================
-    /** Enables/disables a vertical scrollbar.
+    /** Enables or disables scrollbars (this only applies when in multi-line mode).
 
-        (This only applies when in multi-line mode). When the text gets too long to fit
-        in the component, a scrollbar can appear to allow it to be scrolled. Even when
-        this is enabled, the scrollbar will be hidden unless it's needed.
+        When the text gets too long to fit in the component, a scrollbar can appear to
+        allow it to be scrolled. Even when this is enabled, the scrollbar will be hidden
+        unless it's needed.
 
-        By default the scrollbar is enabled.
+        By default scrollbars are enabled.
     */
     void setScrollbarsShown (bool shouldBeEnabled);
 
@@ -152,7 +168,6 @@ public:
         @see setScrollbarsShown
     */
     bool areScrollbarsShown() const noexcept                        { return scrollbarVisible; }
-
 
     /** Changes the password character used to disguise the text.
 
@@ -169,7 +184,6 @@ public:
         @see setPasswordCharacter
     */
     juce_wchar getPasswordCharacter() const noexcept                { return passwordCharacter; }
-
 
     //==============================================================================
     /** Allows a right-click menu to appear for the editor.
@@ -206,8 +220,8 @@ public:
 
         textColourId             = 0x1000201, /**< The colour that will be used when text is added to the editor. Note
                                                    that because the editor can contain multiple colours, calling this
-                                                   method won't change the colour of existing text - to do that, call
-                                                   applyFontToAllText() after calling this method.*/
+                                                   method won't change the colour of existing text - to do that, use
+                                                   the applyColourToAllText() method */
 
         highlightColourId        = 0x1000202, /**< The colour with which to fill the background of highlighted sections of
                                                    the text - this can be transparent if you don't want to show any
@@ -237,15 +251,41 @@ public:
     void setFont (const Font& newFont);
 
     /** Applies a font to all the text in the editor.
-        This will also set the current font to use for any new text that's added.
+
+        This function also calls
+        applyColourToAllText (findColour (TextEditor::ColourIds::textColourId), false);
+
+        If the changeCurrentFont argument is true then this will also set the
+        new font as the font to be used for any new text that's added.
+
         @see setFont
     */
-    void applyFontToAllText (const Font& newFont);
+    void applyFontToAllText (const Font& newFont, bool changeCurrentFont = true);
 
     /** Returns the font that's currently being used for new text.
+
         @see setFont
     */
-    const Font& getFont() const noexcept            { return currentFont; }
+    const Font& getFont() const noexcept  { return currentFont; }
+
+    /** Applies a colour to all the text in the editor.
+
+        If the changeCurrentTextColour argument is true then this will also set the
+        new colour as the colour to be used for any new text that's added.
+    */
+    void applyColourToAllText (const Colour& newColour, bool changeCurrentTextColour = true);
+
+    /** Sets whether whitespace should be underlined when the editor font is underlined.
+
+        @see isWhitespaceUnderlined
+    */
+    void setWhitespaceUnderlined (bool shouldUnderlineWhitespace) noexcept  { underlineWhitespace = shouldUnderlineWhitespace; }
+
+    /** Returns true if whitespace is underlined for underlined fonts.
+
+        @see setWhitespaceIsUnderlined
+    */
+    bool isWhitespaceUnderlined() const noexcept                            { return underlineWhitespace; }
 
     //==============================================================================
     /** If set to true, focusing on the editor will highlight all its text.
@@ -265,6 +305,12 @@ public:
     */
     void setTextToShowWhenEmpty (const String& text, Colour colourToUse);
 
+    /** Returns the text that will be shown when the text editor is empty.
+
+        @see setTextToShowWhenEmpty
+    */
+    String getTextToShowWhenEmpty() const noexcept    { return textToShowWhenEmpty; }
+
     //==============================================================================
     /** Changes the size of the scrollbars that are used.
         Handy if you need smaller scrollbars for a small text box.
@@ -281,7 +327,7 @@ public:
     {
     public:
         /** Destructor. */
-        virtual ~Listener()  {}
+        virtual ~Listener() = default;
 
         /** Called when the user changes the text in some way. */
         virtual void textEditorTextChanged (TextEditor&) {}
@@ -305,6 +351,19 @@ public:
         @see addListener
     */
     void removeListener (Listener* listenerToRemove);
+
+    //==============================================================================
+    /** You can assign a lambda to this callback object to have it called when the text is changed. */
+    std::function<void()> onTextChange;
+
+    /** You can assign a lambda to this callback object to have it called when the return key is pressed. */
+    std::function<void()> onReturnKey;
+
+    /** You can assign a lambda to this callback object to have it called when the escape key is pressed. */
+    std::function<void()> onEscapeKey;
+
+    /** You can assign a lambda to this callback object to have it called when the editor loses key focus. */
+    std::function<void()> onFocusLost;
 
     //==============================================================================
     /** Returns the entire contents of the editor. */
@@ -376,7 +435,7 @@ public:
     /** Returns the current index of the caret.
         @see setCaretPosition
     */
-    int getCaretPosition() const;
+    int getCaretPosition() const override;
 
     /** Moves the caret to be in front of a given character.
         @see getCaretPosition, moveCaretToEnd
@@ -396,12 +455,11 @@ public:
     */
     void scrollEditorToPositionCaret (int desiredCaretX, int desiredCaretY);
 
-    /** Get the graphical position of the caret.
+    /** Get the graphical position of the caret for a particular index in the text.
 
         The rectangle returned is relative to the component's top-left corner.
-        @see scrollEditorToPositionCaret
     */
-    Rectangle<int> getCaretRectangle() override;
+    Rectangle<int> getCaretRectangleForCharIndex (int index) const override;
 
     /** Selects a section of the text. */
     void setHighlightedRegion (const Range<int>& newSelection) override;
@@ -418,14 +476,24 @@ public:
     /** Finds the index of the character at a given position.
         The coordinates are relative to the component's top-left.
     */
-    int getTextIndexAt (int x, int y);
+    int getTextIndexAt (int x, int y) const;
+
+    /** Finds the index of the character at a given position.
+        The coordinates are relative to the component's top-left.
+    */
+    int getTextIndexAt (Point<int>) const;
+
+    /** Like getTextIndexAt, but doesn't snap to the beginning/end of the range for
+        points vertically outside the text.
+    */
+    int getCharIndexForPoint (Point<int> point) const override;
 
     /** Counts the number of characters in the text.
 
         This is quicker than getting the text as a string if you just need to know
         the length.
     */
-    int getTotalNumChars() const;
+    int getTotalNumChars() const override;
 
     /** Returns the total width of the text, as it is currently laid-out.
 
@@ -446,10 +514,20 @@ public:
     */
     void setIndents (int newLeftIndent, int newTopIndent);
 
+    /** Returns the gap at the top edge of the editor.
+        @see setIndents
+    */
+    int getTopIndent() const noexcept   { return topIndent; }
+
+    /** Returns the gap at the left edge of the editor.
+        @see setIndents
+    */
+    int getLeftIndent() const noexcept  { return leftIndent; }
+
     /** Changes the size of border left around the edge of the component.
         @see getBorder
     */
-    void setBorder (const BorderSize<int>& border);
+    void setBorder (BorderSize<int> border);
 
     /** Returns the size of border around the edge of the component.
         @see setBorder
@@ -462,6 +540,29 @@ public:
         set to false, it won't.
     */
     void setScrollToShowCursor (bool shouldScrollToShowCaret);
+
+    /** Modifies the justification of the text within the editor window. */
+    void setJustification (Justification newJustification);
+
+    /** Returns the type of justification, as set in setJustification(). */
+    Justification getJustificationType() const noexcept             { return justification; }
+
+    /** Sets the line spacing of the TextEditor.
+        The default (and minimum) value is 1.0 and values > 1.0 will increase the line spacing as a
+        multiple of the line height e.g. for double-spacing call this method with an argument of 2.0.
+    */
+    void setLineSpacing (float newLineSpacing) noexcept;
+
+    /** Returns the current line spacing of the TextEditor. */
+    float getLineSpacing() const noexcept                           { return lineSpacing; }
+
+    /** Returns the bounding box for a range of text in the editor. As the range may span
+        multiple lines, this method returns a RectangleList.
+
+        The bounds are relative to the component's top-left and may extend beyond the bounds
+        of the component if the text is long and word wrapping is disabled.
+    */
+    RectangleList<int> getTextBounds (Range<int> textRange) const override;
 
     //==============================================================================
     void moveCaretToEnd();
@@ -530,11 +631,11 @@ public:
     class JUCE_API  InputFilter
     {
     public:
-        InputFilter() {}
-        virtual ~InputFilter() {}
+        InputFilter() = default;
+        virtual ~InputFilter() = default;
 
         /** This method is called whenever text is entered into the editor.
-            An implementation of this class should should check the input string,
+            An implementation of this class should check the input string,
             and return an edited version of it that should be used.
         */
         virtual String filterNewText (TextEditor&, const String& newInput) = 0;
@@ -554,11 +655,11 @@ public:
         */
         LengthAndCharacterRestriction (int maxNumChars, const String& allowedCharacters);
 
+        String filterNewText (TextEditor&, const String&) override;
+
     private:
         String allowedCharacters;
         int maxLength;
-
-        String filterNewText (TextEditor&, const String&) override;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LengthAndCharacterRestriction)
     };
@@ -585,7 +686,23 @@ public:
     void setInputRestrictions (int maxTextLength,
                                const String& allowedCharacters = String());
 
+    /** Sets the type of virtual keyboard that should be displayed when this editor has
+        focus.
+    */
     void setKeyboardType (VirtualKeyboardType type) noexcept    { keyboardType = type; }
+
+    /** Sets the behaviour of mouse/touch interactions outside this component.
+
+        If true, then presses outside of the TextEditor will dismiss the virtual keyboard.
+        If false, then the virtual keyboard will remain onscreen for as long as the TextEditor has
+        keyboard focus.
+    */
+    void setClicksOutsideDismissVirtualKeyboard (bool);
+
+    /** Returns true if the editor is configured to hide the virtual keyboard when the mouse is
+        pressed on another component.
+    */
+    bool getClicksOutsideDismissVirtualKeyboard() const     { return clicksOutsideDismissVirtualKeyboard; }
 
     //==============================================================================
     /** This abstract base class is implemented by LookAndFeel classes to provide
@@ -593,7 +710,7 @@ public:
     */
     struct JUCE_API  LookAndFeelMethods
     {
-        virtual ~LookAndFeelMethods() {}
+        virtual ~LookAndFeelMethods() = default;
 
         virtual void fillTextEditorBackground (Graphics&, int width, int height, TextEditor&) = 0;
         virtual void drawTextEditorOutline (Graphics&, int width, int height, TextEditor&) = 0;
@@ -629,15 +746,17 @@ public:
     /** @internal */
     void enablementChanged() override;
     /** @internal */
-    void colourChanged() override;
-    /** @internal */
     void lookAndFeelChanged() override;
+    /** @internal */
+    void parentHierarchyChanged() override;
     /** @internal */
     bool isTextInputActive() const override;
     /** @internal */
-    void setTemporaryUnderlining (const Array<Range<int> >&) override;
+    void setTemporaryUnderlining (const Array<Range<int>>&) override;
     /** @internal */
-    VirtualKeyboardType getKeyboardType() override    { return keyboardType; }
+    VirtualKeyboardType getKeyboardType() override;
+    /** @internal */
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override;
 
 protected:
     //==============================================================================
@@ -658,93 +777,188 @@ protected:
 
 private:
     //==============================================================================
-    class Iterator;
-    JUCE_PUBLIC_IN_DLL_BUILD (class UniformTextSection)
-    class TextHolderComponent;
-    class InsertAction;
-    class RemoveAction;
-    friend class InsertAction;
-    friend class RemoveAction;
+    struct TextHolderComponent;
+    struct TextEditorViewport;
+    struct InsertAction;
+    struct RemoveAction;
+    class EditorAccessibilityHandler;
 
-    ScopedPointer<Viewport> viewport;
+    class GlobalMouseListener : private MouseListener
+    {
+    public:
+        explicit GlobalMouseListener (Component& e) : editor (e) { Desktop::getInstance().addGlobalMouseListener    (this); }
+
+        ~GlobalMouseListener() override
+        {
+            if (auto* desktop = Desktop::getInstanceWithoutCreating())
+                desktop->removeGlobalMouseListener (this);
+        }
+
+        bool lastMouseDownInEditor() const { return mouseDownInEditor; }
+
+    private:
+        void mouseDown (const MouseEvent& event) override { mouseDownInEditor = event.originalComponent == &editor; }
+
+        Component& editor;
+        bool mouseDownInEditor = false;
+    };
+
+    std::unique_ptr<Viewport> viewport;
     TextHolderComponent* textHolder;
-    BorderSize<int> borderSize;
+    BorderSize<int> borderSize { 1, 1, 1, 3 };
+    Justification justification { Justification::topLeft };
+    const GlobalMouseListener globalMouseListener { *this };
 
-    bool readOnly;
-    bool caretVisible;
-    bool multiline;
-    bool wordWrap;
-    bool returnKeyStartsNewLine;
-    bool popupMenuEnabled;
-    bool selectAllTextWhenFocused;
-    bool scrollbarVisible;
-    bool wasFocused;
-    bool keepCaretOnScreen;
-    bool tabKeyUsed;
-    bool menuActive;
-    bool valueTextNeedsUpdating;
-    bool consumeEscAndReturnKeys;
+    bool readOnly = false;
+    bool caretVisible = true;
+    bool multiline = false;
+    bool wordWrap = false;
+    bool returnKeyStartsNewLine = false;
+    bool popupMenuEnabled = true;
+    bool selectAllTextWhenFocused = false;
+    bool scrollbarVisible = true;
+    bool wasFocused = false;
+    bool keepCaretOnScreen = true;
+    bool tabKeyUsed = false;
+    bool menuActive = false;
+    bool valueTextNeedsUpdating = false;
+    bool consumeEscAndReturnKeys = true;
+    bool underlineWhitespace = true;
+    bool clicksOutsideDismissVirtualKeyboard = false;
 
     UndoManager undoManager;
-    ScopedPointer<CaretComponent> caret;
+    std::unique_ptr<CaretComponent> caret;
     Range<int> selection;
-    int leftIndent, topIndent;
-    unsigned int lastTransactionTime;
-    Font currentFont;
-    mutable int totalNumChars;
-    int caretPosition;
-    OwnedArray<UniformTextSection> sections;
+    int leftIndent = 4, topIndent = 4;
+    unsigned int lastTransactionTime = 0;
+    Font currentFont { withDefaultMetrics (FontOptions { 14.0f }) };
+    mutable int totalNumChars = 0;
+
+    //==============================================================================
+    enum class Edge
+    {
+        leading,
+        trailing
+    };
+
+    //==============================================================================
+    struct CaretState
+    {
+    public:
+        explicit CaretState (const TextEditor* ownerIn);
+
+        int getPosition() const { return position; }
+        Edge getEdge() const { return edge; }
+
+        void setPosition (int newPosition);
+
+        /*  Not all visual edge positions are permitted e.g. a trailing caret after a newline
+            is not allowed. getVisualIndex() and getEdge() will return the closest permitted
+            values to the preferred one.
+        */
+        void setPreferredEdge (Edge newEdge);
+
+        /*  The returned value is in the range [0, TextEditor::getTotalNumChars()]. It returns the
+            glyph index to which the caret is closest visually. This is significant when
+            differentiating between the end of one line and the beginning of the next.
+        */
+        int getVisualIndex() const;
+
+        void updateEdge();
+
+        //==============================================================================
+        CaretState withPosition (int newPosition) const;
+        CaretState withPreferredEdge (Edge newEdge) const;
+
+    private:
+        const TextEditor& owner;
+        int position = 0;
+        Edge edge = Edge::trailing;
+        Edge preferredEdge = Edge::trailing;
+    };
+
+    //==============================================================================
     String textToShowWhenEmpty;
     Colour colourForTextWhenEmpty;
     juce_wchar passwordCharacter;
     OptionalScopedPointer<InputFilter> inputFilter;
     Value textValue;
-    VirtualKeyboardType keyboardType;
+    VirtualKeyboardType keyboardType = TextInputTarget::textKeyboard;
+    float lineSpacing = 1.0f;
 
-    enum
+    enum DragType
     {
         notDragging,
         draggingSelectionStart,
         draggingSelectionEnd
-    } dragType;
+    };
+
+    DragType dragType = notDragging;
 
     ListenerList<Listener> listeners;
-    Array<Range<int> > underlinedSections;
+    Array<Range<int>> underlinedSections;
+
+    class ParagraphStorage;
+    class ParagraphsModel;
+    struct TextEditorStorageChunks;
+    class TextEditorStorage;
 
     void moveCaret (int newCaretPos);
     void moveCaretTo (int newPosition, bool isSelecting);
     void recreateCaret();
     void handleCommandMessage (int) override;
-    void coalesceSimilarSections();
-    void splitSection (int sectionIndex, int charToSplitAt);
     void clearInternal (UndoManager*);
-    void insert (const String&, int insertIndex, const Font&, const Colour, UndoManager*, int newCaretPos);
-    void reinsert (int insertIndex, const OwnedArray<UniformTextSection>&);
-    void remove (Range<int> range, UndoManager*, int caretPositionToMoveTo);
-    void getCharPosition (int index, float& x, float& y, float& lineHeight) const;
+    void insert (const String&, int insertIndex, const Font&, Colour, UndoManager*, int newCaretPos);
+    void reinsert (const TextEditorStorageChunks& chunks);
+    void remove (Range<int>, UndoManager*, int caretPositionToMoveTo, TextEditorStorageChunks* removedOut = nullptr);
+
+    struct CaretEdge
+    {
+        Point<float> anchor;
+        float height{};
+    };
+
+    float getJustificationOffsetX() const;
+    CaretEdge getDefaultCursorEdge() const;
+    CaretEdge getTextSelectionEdge (int index, Edge edge) const;
+    CaretEdge getCursorEdge (const CaretState& caret) const;
     void updateCaretPosition();
     void updateValueFromText();
     void textWasChangedByValue();
-    int indexAtPosition (float x, float y);
+    int indexAtPosition (float x, float y) const;
     int findWordBreakAfter (int position) const;
     int findWordBreakBefore (int position) const;
     bool moveCaretWithTransaction (int newPos, bool selecting);
-    friend class TextHolderComponent;
-    friend class TextEditorViewport;
     void drawContent (Graphics&);
-    void updateTextHolderSize();
-    float getWordWrapWidth() const;
+    void checkLayout();
+    int getWordWrapWidth() const;
+    int getMaximumTextWidth() const;
+    int getMaximumTextHeight() const;
     void timerCallbackInt();
+    void checkFocus();
     void repaintText (Range<int>);
     void scrollByLines (int deltaLines);
     bool undoOrRedo (bool shouldUndo);
     UndoManager* getUndoManager() noexcept;
+    void setSelection (Range<int>) noexcept;
+    Point<int> getTextOffset() const;
+
+    Edge getEdgeTypeCloserToPosition (int indexInText, Point<float> pos) const;
+
+    std::unique_ptr<TextEditorStorage> textStorage;
+    CaretState caretState;
+
+    bool isTextStorageHeightGreaterEqualThan (float value) const;
+    float getTextStorageHeight() const;
+    float getYOffset() const;
+    void updateBaseShapedTextOptions();
+    Range<int64> getLineRangeForIndex (int index);
+
+    template <typename T>
+    detail::RangedValues<T> getGlyphRanges (const detail::RangedValues<T>& textRanges) const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TextEditor)
 };
 
-/** This typedef is just for compatibility with old code - newer code should use the TextEditor::Listener class directly. */
-typedef TextEditor::Listener TextEditorListener;
 
-
-#endif   // JUCE_TEXTEDITOR_H_INCLUDED
+} // namespace juce

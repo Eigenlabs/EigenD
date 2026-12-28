@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_BUBBLECOMPONENT_H_INCLUDED
-#define JUCE_BUBBLECOMPONENT_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -40,6 +49,8 @@
     resize and position it, then make it visible.
 
     @see BubbleMessageComponent
+
+    @tags{GUI}
 */
 class JUCE_API  BubbleComponent  : public Component
 {
@@ -54,7 +65,7 @@ protected:
 
 public:
     /** Destructor. */
-    ~BubbleComponent();
+    ~BubbleComponent() override;
 
     //==============================================================================
     /** A list of permitted placements for the bubble, relative to the coordinates
@@ -94,7 +105,8 @@ public:
         on where there's the most space, honouring any restrictions that were set
         with setAllowedPlacement().
     */
-    void setPosition (Component* componentToPointTo);
+    void setPosition (Component* componentToPointTo,
+                      int distanceFromTarget = 15, int arrowLength = 10);
 
     /** Moves and resizes the bubble to point at a given point.
 
@@ -107,7 +119,7 @@ public:
         on where there's the most space, honouring any restrictions that were set
         with setAllowedPlacement().
     */
-    void setPosition (Point<int> arrowTipPosition);
+    void setPosition (Point<int> arrowTipPosition, int arrowLength = 10);
 
     /** Moves and resizes the bubble to point at a given rectangle.
 
@@ -119,8 +131,12 @@ public:
         It'll put itself either above, below, or to the side of the component depending
         on where there's the most space, honouring any restrictions that were set
         with setAllowedPlacement().
+
+        distanceFromTarget is the amount of space to leave between the bubble and the
+        target rectangle, and arrowLength is the length of the arrow that it will draw.
     */
-    void setPosition (const Rectangle<int>& rectangleToPointTo);
+    void setPosition (Rectangle<int> rectangleToPointTo,
+                      int distanceFromTarget = 15, int arrowLength = 10);
 
     //==============================================================================
     /** A set of colour IDs to use to change the colour of various aspects of the bubble component.
@@ -142,12 +158,35 @@ public:
     */
     struct JUCE_API  LookAndFeelMethods
     {
-        virtual ~LookAndFeelMethods() {}
+        virtual ~LookAndFeelMethods() = default;
 
-        virtual void drawBubble (Graphics&, BubbleComponent&,
+        /** Override this method to draw a speech-bubble pointing at a specific location on
+            the screen.
+        */
+        virtual void drawBubble (Graphics& g,
+                                 BubbleComponent& bubbleComponent,
                                  const Point<float>& positionOfTip,
                                  const Rectangle<float>& body) = 0;
+
+        /** Override this method to set effects, such as a drop-shadow, on a
+            BubbleComponent.
+
+            This will be called whenever a BubbleComponent is constructed or its
+            look-and-feel changes.
+
+            If you need to trigger this callback to update an effect, call
+            sendLookAndFeelChange() on the component.
+
+            @see Component::setComponentEffect, Component::sendLookAndFeelChange
+        */
+        virtual void setComponentEffectForBubbleComponent (BubbleComponent& bubbleComponent) = 0;
     };
+
+    //==============================================================================
+    /** @internal */
+    void paint (Graphics&) override;
+    /** @internal */
+    void lookAndFeelChanged() override;
 
 protected:
     //==============================================================================
@@ -163,18 +202,12 @@ protected:
     */
     virtual void paintContent (Graphics& g, int width, int height) = 0;
 
-public:
-    /** @internal */
-    void paint (Graphics&) override;
-
 private:
     Rectangle<int> content;
     Point<int> arrowTip;
     int allowablePlacements;
-    DropShadowEffect shadow;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BubbleComponent)
 };
 
-
-#endif   // JUCE_BUBBLECOMPONENT_H_INCLUDED
+} // namespace juce

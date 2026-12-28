@@ -1,33 +1,46 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
+
+namespace juce
+{
 
 FileSearchPathListComponent::FileSearchPathListComponent()
     : addButton ("+"),
       removeButton ("-"),
       changeButton (TRANS ("change...")),
-      upButton (String::empty, DrawableButton::ImageOnButtonBackground),
-      downButton (String::empty, DrawableButton::ImageOnButtonBackground)
+      upButton ({}, DrawableButton::ImageOnButtonBackground),
+      downButton ({}, DrawableButton::ImageOnButtonBackground)
 {
     listBox.setModel (this);
     addAndMakeVisible (listBox);
@@ -36,47 +49,45 @@ FileSearchPathListComponent::FileSearchPathListComponent()
     listBox.setOutlineThickness (1);
 
     addAndMakeVisible (addButton);
-    addButton.addListener (this);
+    addButton.onClick = [this] { addPath(); };
     addButton.setConnectedEdges (Button::ConnectedOnLeft | Button::ConnectedOnRight | Button::ConnectedOnBottom | Button::ConnectedOnTop);
 
     addAndMakeVisible (removeButton);
-    removeButton.addListener (this);
+    removeButton.onClick = [this] { deleteSelected(); };
     removeButton.setConnectedEdges (Button::ConnectedOnLeft | Button::ConnectedOnRight | Button::ConnectedOnBottom | Button::ConnectedOnTop);
 
     addAndMakeVisible (changeButton);
-    changeButton.addListener (this);
+    changeButton.onClick = [this] { editSelected(); };
 
     addAndMakeVisible (upButton);
-    upButton.addListener (this);
+    upButton.onClick = [this] { moveSelection (-1); };
+
+    auto arrowColour = findColour (ListBox::textColourId);
 
     {
         Path arrowPath;
-        arrowPath.addArrow (Line<float> (50.0f, 100.0f, 50.0f, 0.0f), 40.0f, 100.0f, 50.0f);
+        arrowPath.addArrow ({ 50.0f, 100.0f, 50.0f, 0.0f }, 40.0f, 100.0f, 50.0f);
         DrawablePath arrowImage;
-        arrowImage.setFill (Colours::black.withAlpha (0.4f));
+        arrowImage.setFill (arrowColour);
         arrowImage.setPath (arrowPath);
 
         upButton.setImages (&arrowImage);
     }
 
     addAndMakeVisible (downButton);
-    downButton.addListener (this);
+    downButton.onClick = [this] { moveSelection (1); };
 
     {
         Path arrowPath;
-        arrowPath.addArrow (Line<float> (50.0f, 0.0f, 50.0f, 100.0f), 40.0f, 100.0f, 50.0f);
+        arrowPath.addArrow ({ 50.0f, 0.0f, 50.0f, 100.0f }, 40.0f, 100.0f, 50.0f);
         DrawablePath arrowImage;
-        arrowImage.setFill (Colours::black.withAlpha (0.4f));
+        arrowImage.setFill (arrowColour);
         arrowImage.setPath (arrowPath);
 
         downButton.setImages (&arrowImage);
     }
 
     updateButtons();
-}
-
-FileSearchPathListComponent::~FileSearchPathListComponent()
-{
 }
 
 void FileSearchPathListComponent::updateButtons()
@@ -123,11 +134,11 @@ void FileSearchPathListComponent::paintListBoxItem (int rowNumber, Graphics& g, 
         g.fillAll (findColour (TextEditor::highlightColourId));
 
     g.setColour (findColour (ListBox::textColourId));
-    Font f (height * 0.7f);
+    Font f (withDefaultMetrics (FontOptions { (float) height * 0.7f }));
     f.setHorizontalScale (0.9f);
     g.setFont (f);
 
-    g.drawText (path [rowNumber].getFullPathName(),
+    g.drawText (path.getRawString (rowNumber),
                 4, 0, width - 6, height,
                 Justification::centredLeft, true);
 }
@@ -143,18 +154,18 @@ void FileSearchPathListComponent::deleteKeyPressed (int row)
 
 void FileSearchPathListComponent::returnKeyPressed (int row)
 {
-   #if JUCE_MODAL_LOOPS_PERMITTED
-    FileChooser chooser (TRANS("Change folder..."), path [row], "*");
+    chooser = std::make_unique<FileChooser> (TRANS ("Change folder..."), path.getRawString (row), "*");
+    auto chooserFlags = FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories;
 
-    if (chooser.browseForDirectory())
+    chooser->launchAsync (chooserFlags, [this, row] (const FileChooser& fc)
     {
+        if (fc.getResult() == File{})
+            return;
+
         path.remove (row);
-        path.add (chooser.getResult(), row);
+        path.add (fc.getResult(), row);
         changed();
-    }
-   #else
-    (void) row;
-   #endif
+    });
 }
 
 void FileSearchPathListComponent::listBoxItemDoubleClicked (int row, const MouseEvent&)
@@ -203,64 +214,67 @@ void FileSearchPathListComponent::filesDropped (const StringArray& filenames, in
 
         if (f.isDirectory())
         {
-            const int row = listBox.getRowContainingPosition (0, mouseY - listBox.getY());
+            auto row = listBox.getRowContainingPosition (0, mouseY - listBox.getY());
             path.add (f, row);
             changed();
         }
     }
 }
 
-void FileSearchPathListComponent::buttonClicked (Button* button)
+void FileSearchPathListComponent::addPath()
 {
-    const int currentRow = listBox.getSelectedRow();
+    auto start = defaultBrowseTarget;
 
-    if (button == &removeButton)
+    if (start == File())
+        start = path[0];
+
+    if (start == File())
+        start = File::getCurrentWorkingDirectory();
+
+    chooser = std::make_unique<FileChooser> (TRANS ("Add a folder..."), start, "*");
+    auto chooserFlags = FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories;
+
+    chooser->launchAsync (chooserFlags, [this] (const FileChooser& fc)
     {
-        deleteKeyPressed (currentRow);
-    }
-    else if (button == &addButton)
-    {
-        File start (defaultBrowseTarget);
+        if (fc.getResult() == File{})
+            return;
 
-        if (start == File::nonexistent)
-            start = path [0];
+        path.add (fc.getResult(), listBox.getSelectedRow());
+        changed();
+    });
+}
 
-        if (start == File::nonexistent)
-            start = File::getCurrentWorkingDirectory();
-
-       #if JUCE_MODAL_LOOPS_PERMITTED
-        FileChooser chooser (TRANS("Add a folder..."), start, "*");
-
-        if (chooser.browseForDirectory())
-            path.add (chooser.getResult(), currentRow);
-       #else
-        jassertfalse; // needs rewriting to deal with non-modal environments
-       #endif
-    }
-    else if (button == &changeButton)
-    {
-        returnKeyPressed (currentRow);
-    }
-    else if (button == &upButton)
-    {
-        if (currentRow > 0 && currentRow < path.getNumPaths())
-        {
-            const File f (path[currentRow]);
-            path.remove (currentRow);
-            path.add (f, currentRow - 1);
-            listBox.selectRow (currentRow - 1);
-        }
-    }
-    else if (button == &downButton)
-    {
-        if (currentRow >= 0 && currentRow < path.getNumPaths() - 1)
-        {
-            const File f (path[currentRow]);
-            path.remove (currentRow);
-            path.add (f, currentRow + 1);
-            listBox.selectRow (currentRow + 1);
-        }
-    }
-
+void FileSearchPathListComponent::deleteSelected()
+{
+    deleteKeyPressed (listBox.getSelectedRow());
     changed();
 }
+
+void FileSearchPathListComponent::editSelected()
+{
+    returnKeyPressed (listBox.getSelectedRow());
+    changed();
+}
+
+void FileSearchPathListComponent::moveSelection (int delta)
+{
+    jassert (delta == -1 || delta == 1);
+    auto currentRow = listBox.getSelectedRow();
+
+    if (isPositiveAndBelow (currentRow, path.getNumPaths()))
+    {
+        auto newRow = jlimit (0, path.getNumPaths() - 1, currentRow + delta);
+
+        if (currentRow != newRow)
+        {
+            const auto f = File::createFileWithoutCheckingPath (path.getRawString (currentRow));
+            path.remove (currentRow);
+            path.add (f, newRow);
+            listBox.selectRow (newRow);
+            changed();
+        }
+    }
+}
+
+
+} // namespace juce

@@ -1,51 +1,57 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
+
+namespace juce
+{
 
 #if JUCE_MSVC && JUCE_DEBUG
  #pragma optimize ("t", on)
 #endif
 
-const float PathFlatteningIterator::defaultTolerance = 0.6f;
-
 //==============================================================================
-PathFlatteningIterator::PathFlatteningIterator (const Path& path_,
-                                                const AffineTransform& transform_,
-                                                const float tolerance)
+PathFlatteningIterator::PathFlatteningIterator (const Path& pathToUse,
+                                                const AffineTransform& t,
+                                                float tolerance)
     : x2 (0),
       y2 (0),
       closesSubPath (false),
       subPathIndex (-1),
-      path (path_),
-      transform (transform_),
-      points (path_.data.elements),
+      path (pathToUse),
+      transform (t),
+      source (path.data.begin()),
       toleranceSquared (tolerance * tolerance),
-      subPathCloseX (0),
-      subPathCloseY (0),
-      isIdentityTransform (transform_.isIdentity()),
-      stackBase (32),
-      index (0),
-      stackSize (32)
+      isIdentityTransform (t.isIdentity())
 {
     stackPos = stackBase;
 }
@@ -56,8 +62,8 @@ PathFlatteningIterator::~PathFlatteningIterator()
 
 bool PathFlatteningIterator::isLastInSubpath() const noexcept
 {
-    return stackPos == stackBase.getData()
-             && (index >= path.numElements || points [index] == Path::moveMarker);
+    return stackPos == stackBase.get()
+             && (source == path.data.end() || isMarker (*source, Path::moveMarker));
 }
 
 bool PathFlatteningIterator::next()
@@ -74,32 +80,32 @@ bool PathFlatteningIterator::next()
     {
         float type;
 
-        if (stackPos == stackBase)
+        if (stackPos == stackBase.get())
         {
-            if (index >= path.numElements)
+            if (source == path.data.end())
                 return false;
 
-            type = points [index++];
+            type = *source++;
 
-            if (type != Path::closeSubPathMarker)
+            if (! isMarker (type, Path::closeSubPathMarker))
             {
-                x2 = points [index++];
-                y2 = points [index++];
+                x2 = *source++;
+                y2 = *source++;
 
-                if (type == Path::quadMarker)
+                if (isMarker (type, Path::quadMarker))
                 {
-                    x3 = points [index++];
-                    y3 = points [index++];
+                    x3 = *source++;
+                    y3 = *source++;
 
                     if (! isIdentityTransform)
                         transform.transformPoints (x2, y2, x3, y3);
                 }
-                else if (type == Path::cubicMarker)
+                else if (isMarker (type, Path::cubicMarker))
                 {
-                    x3 = points [index++];
-                    y3 = points [index++];
-                    x4 = points [index++];
-                    y4 = points [index++];
+                    x3 = *source++;
+                    y3 = *source++;
+                    x4 = *source++;
+                    y4 = *source++;
 
                     if (! isIdentityTransform)
                         transform.transformPoints (x2, y2, x3, y3, x4, y4);
@@ -115,17 +121,17 @@ bool PathFlatteningIterator::next()
         {
             type = *--stackPos;
 
-            if (type != Path::closeSubPathMarker)
+            if (! isMarker (type, Path::closeSubPathMarker))
             {
                 x2 = *--stackPos;
                 y2 = *--stackPos;
 
-                if (type == Path::quadMarker)
+                if (isMarker (type, Path::quadMarker))
                 {
                     x3 = *--stackPos;
                     y3 = *--stackPos;
                 }
-                else if (type == Path::cubicMarker)
+                else if (isMarker (type, Path::cubicMarker))
                 {
                     x3 = *--stackPos;
                     y3 = *--stackPos;
@@ -135,20 +141,20 @@ bool PathFlatteningIterator::next()
             }
         }
 
-        if (type == Path::lineMarker)
+        if (isMarker (type, Path::lineMarker))
         {
             ++subPathIndex;
 
-            closesSubPath = (stackPos == stackBase)
-                             && (index < path.numElements)
-                             && (points [index] == Path::closeSubPathMarker)
-                             && x2 == subPathCloseX
-                             && y2 == subPathCloseY;
+            closesSubPath = stackPos == stackBase.get()
+                             && source != path.data.end()
+                             && isMarker (*source, Path::closeSubPathMarker)
+                             && approximatelyEqual (x2, subPathCloseX)
+                             && approximatelyEqual (y2, subPathCloseY);
 
             return true;
         }
 
-        if (type == Path::quadMarker)
+        if (isMarker (type, Path::quadMarker))
         {
             const size_t offset = (size_t) (stackPos - stackBase);
 
@@ -159,17 +165,21 @@ bool PathFlatteningIterator::next()
                 stackPos = stackBase + offset;
             }
 
-            const float m1x = (x1 + x2) * 0.5f;
-            const float m1y = (y1 + y2) * 0.5f;
-            const float m2x = (x2 + x3) * 0.5f;
-            const float m2y = (y2 + y3) * 0.5f;
-            const float m3x = (m1x + m2x) * 0.5f;
-            const float m3y = (m1y + m2y) * 0.5f;
+            auto m1x = (x1 + x2) * 0.5f;
+            auto m1y = (y1 + y2) * 0.5f;
+            auto m2x = (x2 + x3) * 0.5f;
+            auto m2y = (y2 + y3) * 0.5f;
+            auto m3x = (m1x + m2x) * 0.5f;
+            auto m3y = (m1y + m2y) * 0.5f;
 
-            const float errorX = m3x - x2;
-            const float errorY = m3y - y2;
+            auto errorX = m3x - x2;
+            auto errorY = m3y - y2;
 
-            if (errorX * errorX + errorY * errorY > toleranceSquared)
+            auto outsideTolerance = errorX * errorX + errorY * errorY > toleranceSquared;
+            auto canBeSubdivided = (! approximatelyEqual (m3x, m1x) && ! approximatelyEqual (m3x, m2x))
+                                || (! approximatelyEqual (m3y, m1y) && ! approximatelyEqual (m3y, m2y));
+
+            if (outsideTolerance && canBeSubdivided)
             {
                 *stackPos++ = y3;
                 *stackPos++ = x3;
@@ -196,7 +206,7 @@ bool PathFlatteningIterator::next()
 
             jassert (stackPos < stackBase + stackSize);
         }
-        else if (type == Path::cubicMarker)
+        else if (isMarker (type, Path::cubicMarker))
         {
             const size_t offset = (size_t) (stackPos - stackBase);
 
@@ -207,24 +217,30 @@ bool PathFlatteningIterator::next()
                 stackPos = stackBase + offset;
             }
 
-            const float m1x = (x1 + x2) * 0.5f;
-            const float m1y = (y1 + y2) * 0.5f;
-            const float m2x = (x3 + x2) * 0.5f;
-            const float m2y = (y3 + y2) * 0.5f;
-            const float m3x = (x3 + x4) * 0.5f;
-            const float m3y = (y3 + y4) * 0.5f;
-            const float m4x = (m1x + m2x) * 0.5f;
-            const float m4y = (m1y + m2y) * 0.5f;
-            const float m5x = (m3x + m2x) * 0.5f;
-            const float m5y = (m3y + m2y) * 0.5f;
+            auto m1x = (x1 + x2) * 0.5f;
+            auto m1y = (y1 + y2) * 0.5f;
+            auto m2x = (x3 + x2) * 0.5f;
+            auto m2y = (y3 + y2) * 0.5f;
+            auto m3x = (x3 + x4) * 0.5f;
+            auto m3y = (y3 + y4) * 0.5f;
+            auto m4x = (m1x + m2x) * 0.5f;
+            auto m4y = (m1y + m2y) * 0.5f;
+            auto m5x = (m3x + m2x) * 0.5f;
+            auto m5y = (m3y + m2y) * 0.5f;
 
-            const float error1X = m4x - x2;
-            const float error1Y = m4y - y2;
-            const float error2X = m5x - x3;
-            const float error2Y = m5y - y3;
+            auto error1X = m4x - x2;
+            auto error1Y = m4y - y2;
+            auto error2X = m5x - x3;
+            auto error2Y = m5y - y3;
 
-            if (error1X * error1X + error1Y * error1Y > toleranceSquared
-                 || error2X * error2X + error2Y * error2Y > toleranceSquared)
+            auto outsideTolerance = error1X * error1X + error1Y * error1Y > toleranceSquared
+                                 || error2X * error2X + error2Y * error2Y > toleranceSquared;
+            auto canBeSubdivided = (! approximatelyEqual (m4x, m1x) && ! approximatelyEqual (m4x, m2x))
+                                || (! approximatelyEqual (m4y, m1y) && ! approximatelyEqual (m4y, m2y))
+                                || (! approximatelyEqual (m5x, m3x) && ! approximatelyEqual (m5x, m2x))
+                                || (! approximatelyEqual (m5y, m3y) && ! approximatelyEqual (m5y, m2y));
+
+            if (outsideTolerance && canBeSubdivided)
             {
                 *stackPos++ = y4;
                 *stackPos++ = x4;
@@ -257,9 +273,9 @@ bool PathFlatteningIterator::next()
                 *stackPos++ = Path::lineMarker;
             }
         }
-        else if (type == Path::closeSubPathMarker)
+        else if (isMarker (type, Path::closeSubPathMarker))
         {
-            if (x2 != subPathCloseX || y2 != subPathCloseY)
+            if (! approximatelyEqual (x2, subPathCloseX) || ! approximatelyEqual (y2, subPathCloseY))
             {
                 x1 = x2;
                 y1 = y2;
@@ -272,7 +288,7 @@ bool PathFlatteningIterator::next()
         }
         else
         {
-            jassert (type == Path::moveMarker);
+            jassert (isMarker (type, Path::moveMarker));
 
             subPathIndex = -1;
             subPathCloseX = x1 = x2;
@@ -284,3 +300,5 @@ bool PathFlatteningIterator::next()
 #if JUCE_MSVC && JUCE_DEBUG
   #pragma optimize ("", on)  // resets optimisations to the project defaults
 #endif
+
+} // namespace juce

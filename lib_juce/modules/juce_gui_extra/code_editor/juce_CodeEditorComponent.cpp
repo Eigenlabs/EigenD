@@ -1,33 +1,136 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
+namespace juce
+{
+
+//==============================================================================
+class CodeEditorComponent::CodeEditorAccessibilityHandler final : public AccessibilityHandler
+{
+public:
+    explicit CodeEditorAccessibilityHandler (CodeEditorComponent& codeEditorComponentToWrap)
+        : AccessibilityHandler (codeEditorComponentToWrap,
+                                codeEditorComponentToWrap.isReadOnly() ? AccessibilityRole::staticText
+                                                                       : AccessibilityRole::editableText,
+                                {},
+                                { std::make_unique<CodeEditorComponentTextInterface> (codeEditorComponentToWrap) })
+    {
+    }
+
+private:
+    class CodeEditorComponentTextInterface final : public AccessibilityTextInterface
+    {
+    public:
+        explicit CodeEditorComponentTextInterface (CodeEditorComponent& codeEditorComponentToWrap)
+            : codeEditorComponent (codeEditorComponentToWrap)
+        {
+        }
+
+        bool isDisplayingProtectedText() const override
+        {
+            return false;
+        }
+
+        bool isReadOnly() const override
+        {
+            return codeEditorComponent.isReadOnly();
+        }
+
+        int getTotalNumCharacters() const override
+        {
+            return codeEditorComponent.document.getAllContent().length();
+        }
+
+        Range<int> getSelection() const override
+        {
+            return { codeEditorComponent.selectionStart.getPosition(),
+                     codeEditorComponent.selectionEnd.getPosition() };
+        }
+
+        void setSelection (Range<int> r) override
+        {
+            codeEditorComponent.setHighlightedRegion (r);
+        }
+
+        String getText (Range<int> r) const override
+        {
+            auto& doc = codeEditorComponent.document;
+
+            return doc.getTextBetween (CodeDocument::Position (doc, r.getStart()),
+                                       CodeDocument::Position (doc, r.getEnd()));
+        }
+
+        void setText (const String& newText) override
+        {
+            codeEditorComponent.document.replaceAllContent (newText);
+        }
+
+        int getTextInsertionOffset() const override
+        {
+            return codeEditorComponent.caretPos.getPosition();
+        }
+
+        RectangleList<int> getTextBounds (Range<int> textRange) const override
+        {
+            const auto localRects = codeEditorComponent.getTextBounds (textRange);
+
+            RectangleList<int> globalRects;
+
+            for (auto r : localRects)
+                globalRects.add (codeEditorComponent.localAreaToGlobal (r));
+
+            return globalRects;
+        }
+
+        int getOffsetAtPoint (Point<int> point) const override
+        {
+            return codeEditorComponent.getPositionAt (point.x, point.y).getPosition();
+        }
+
+    private:
+        CodeEditorComponent& codeEditorComponent;
+    };
+
+    //==============================================================================
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CodeEditorAccessibilityHandler)
+};
+
+//==============================================================================
 class CodeEditorComponent::CodeEditorLine
 {
 public:
-    CodeEditorLine() noexcept   : highlightColumnStart (0), highlightColumnEnd (0)
-    {
-    }
+    CodeEditorLine() noexcept {}
 
     bool update (CodeDocument& codeDoc, int lineNum,
                  CodeDocument::Iterator& source,
@@ -40,7 +143,7 @@ public:
 
         if (tokeniser == nullptr)
         {
-            const String line (codeDoc.getLine (lineNum));
+            auto line = codeDoc.getLine (lineNum);
             addToken (newTokens, line, line.length(), -1);
         }
         else if (lineNum < codeDoc.getNumLines())
@@ -57,7 +160,7 @@ public:
 
         if (selStart.getLineNumber() <= lineNum && selEnd.getLineNumber() >= lineNum)
         {
-            const String line (codeDoc.getLine (lineNum));
+            auto line = codeDoc.getLine (lineNum);
 
             CodeDocument::Position lineStart (codeDoc, lineNum, 0), lineEnd (codeDoc, lineNum + 1, 0);
             newHighlightStart = indexToColumn (jmax (0, selStart.getPosition() - lineStart.getPosition()),
@@ -80,11 +183,23 @@ public:
         return true;
     }
 
-    void getHighlightArea (RectangleList<float>& area, float x, int y, int lineH, float characterWidth) const
+    Optional<Rectangle<float>> getHighlightArea (float x, int y, int lineH, float characterWidth) const
     {
-        if (highlightColumnStart < highlightColumnEnd)
-            area.add (Rectangle<float> (x + highlightColumnStart * characterWidth - 1.0f, y - 0.5f,
-                                        (highlightColumnEnd - highlightColumnStart) * characterWidth + 1.5f, lineH + 1.0f));
+        return getHighlightArea (x, y, lineH, characterWidth, { highlightColumnStart, highlightColumnEnd });
+    }
+
+    Optional<Rectangle<float>> getHighlightArea (float x,
+                                                 int y,
+                                                 int lineH,
+                                                 float characterWidth,
+                                                 Range<int> highlightColumns) const
+    {
+        if (highlightColumns.isEmpty())
+            return {};
+
+        return Rectangle<float> (x + (float) highlightColumns.getStart() * characterWidth - 1.0f, (float) y - 0.5f,
+                                 (float) (highlightColumns.getEnd() - highlightColumns.getStart()) * characterWidth + 1.5f, (float) lineH + 1.0f);
+
     }
 
     void draw (CodeEditorComponent& owner, Graphics& g, const Font& fontToUse,
@@ -96,18 +211,17 @@ public:
 
         int column = 0;
 
-        for (int i = 0; i < tokens.size(); ++i)
+        for (auto& token : tokens)
         {
-            const float tokenX = x + column * characterWidth;
+            const float tokenX = x + (float) column * characterWidth;
             if (tokenX > rightClip)
                 break;
 
-            const SyntaxToken& token = tokens.getReference(i);
             as.append (token.text.initialSectionNotContaining ("\r\n"), fontToUse, owner.getColourForTokenType (token.tokenType));
             column += token.length;
         }
 
-        as.draw (g, Rectangle<float> (x, (float) y, column * characterWidth + 10.0f, (float) lineH));
+        as.draw (g, { x, (float) y, (float) column * characterWidth + 10.0f, (float) lineH });
     }
 
 private:
@@ -130,7 +244,7 @@ private:
     };
 
     Array<SyntaxToken> tokens;
-    int highlightColumnStart, highlightColumnEnd;
+    int highlightColumnStart = 0, highlightColumnEnd = 0;
 
     static void createTokens (int startPosition, const String& lineText,
                               CodeDocument::Iterator& source,
@@ -171,10 +285,9 @@ private:
     static void replaceTabsWithSpaces (Array<SyntaxToken>& tokens, const int spacesPerTab)
     {
         int x = 0;
-        for (int i = 0; i < tokens.size(); ++i)
-        {
-            SyntaxToken& t = tokens.getReference(i);
 
+        for (auto& t : tokens)
+        {
             for (;;)
             {
                 const int tabPos = t.text.indexOfChar ('\t');
@@ -194,8 +307,9 @@ private:
     {
         jassert (index <= line.length());
 
-        String::CharPointerType t (line.getCharPointer());
+        auto t = line.getCharPointer();
         int col = 0;
+
         for (int i = 0; i < index; ++i)
         {
             if (t.getAndAdvance() != '\t')
@@ -207,8 +321,7 @@ private:
         return col;
     }
 
-    static void addToken (Array<SyntaxToken>& dest, const String& text,
-                          const int length, const int type)
+    static void addToken (Array<SyntaxToken>& dest, const String& text, int length, int type)
     {
         if (length > 1000)
         {
@@ -227,7 +340,7 @@ namespace CodeEditorHelpers
 {
     static int findFirstNonWhitespaceChar (StringRef line) noexcept
     {
-        String::CharPointerType t (line.text);
+        auto t = line.text;
         int i = 0;
 
         while (! t.isEmpty())
@@ -280,30 +393,30 @@ private:
 };
 
 //==============================================================================
-class CodeEditorComponent::GutterComponent  : public Component
+class CodeEditorComponent::GutterComponent final : public Component
 {
 public:
-    GutterComponent() : firstLine (0), lastNumLines (0) {}
+    GutterComponent() {}
 
     void paint (Graphics& g) override
     {
         jassert (dynamic_cast<CodeEditorComponent*> (getParentComponent()) != nullptr);
-        const CodeEditorComponent& editor = *static_cast<CodeEditorComponent*> (getParentComponent());
+        auto& editor = *static_cast<CodeEditorComponent*> (getParentComponent());
 
         g.fillAll (editor.findColour (CodeEditorComponent::backgroundColourId)
                     .overlaidWith (editor.findColour (lineNumberBackgroundId)));
 
-        const Rectangle<int> clip (g.getClipBounds());
+        auto clip = g.getClipBounds();
         const int lineH = editor.lineHeight;
         const float lineHeightFloat = (float) lineH;
         const int firstLineToDraw = jmax (0, clip.getY() / lineH);
         const int lastLineToDraw = jmin (editor.lines.size(), clip.getBottom() / lineH + 1,
                                          lastNumLines - editor.firstLineOnScreen);
 
-        const Font lineNumberFont (editor.getFont().withHeight (jmin (13.0f, lineHeightFloat * 0.8f)));
-        const float w = getWidth() - 2.0f;
-
+        auto lineNumberFont = editor.getFont().withHeight (jmin (13.0f, lineHeightFloat * 0.8f));
+        auto w = (float) getWidth() - 2.0f;
         GlyphArrangement ga;
+
         for (int i = firstLineToDraw; i < lastLineToDraw; ++i)
             ga.addFittedText (lineNumberFont, String (editor.firstLineOnScreen + i + 1),
                               0, (float) (lineH * i), w, lineHeightFloat,
@@ -315,7 +428,7 @@ public:
 
     void documentChanged (CodeDocument& doc, int newFirstLine)
     {
-        const int newNumLines = doc.getNumLines();
+        auto newNumLines = doc.getNumLines();
 
         if (newNumLines != lastNumLines || firstLine != newFirstLine)
         {
@@ -326,34 +439,19 @@ public:
     }
 
 private:
-    int firstLine, lastNumLines;
+    int firstLine = 0, lastNumLines = 0;
 };
 
 
 //==============================================================================
 CodeEditorComponent::CodeEditorComponent (CodeDocument& doc, CodeTokeniser* const tokeniser)
     : document (doc),
-      firstLineOnScreen (0),
-      spacesPerTab (4),
-      lineHeight (0),
-      linesOnScreen (0),
-      columnsOnScreen (0),
-      scrollbarThickness (16),
-      columnToTryToMaintain (-1),
-      readOnly (false),
-      useSpacesForTabs (false),
-      showLineNumbers (false),
-      shouldFollowDocumentChanges (false),
-      xOffset (0),
       caretPos (doc, 0, 0),
       selectionStart (doc, 0, 0),
       selectionEnd (doc, 0, 0),
-      verticalScrollBar (true),
-      horizontalScrollBar (false),
-      appCommandManager (nullptr),
       codeTokeniser (tokeniser)
 {
-    pimpl = new Pimpl (*this);
+    pimpl.reset (new Pimpl (*this));
 
     caretPos.setPositionMaintained (true);
     selectionStart.setPositionMaintained (true);
@@ -363,15 +461,13 @@ CodeEditorComponent::CodeEditorComponent (CodeDocument& doc, CodeTokeniser* cons
     setMouseCursor (MouseCursor::IBeamCursor);
     setWantsKeyboardFocus (true);
 
-    addAndMakeVisible (caret = getLookAndFeel().createCaretComponent (this));
-
     addAndMakeVisible (verticalScrollBar);
     verticalScrollBar.setSingleStepSize (1.0);
 
     addAndMakeVisible (horizontalScrollBar);
     horizontalScrollBar.setSingleStepSize (1.0);
 
-    Font f (12.0f);
+    Font f (withDefaultMetrics (FontOptions { 12.0f }));
     f.setTypefaceName (Font::getDefaultMonospacedFontName());
     setFont (f);
 
@@ -380,14 +476,19 @@ CodeEditorComponent::CodeEditorComponent (CodeDocument& doc, CodeTokeniser* cons
 
     setLineNumbersShown (true);
 
-    verticalScrollBar.addListener (pimpl);
-    horizontalScrollBar.addListener (pimpl);
-    document.addListener (pimpl);
+    verticalScrollBar.addListener (pimpl.get());
+    horizontalScrollBar.addListener (pimpl.get());
+    document.addListener (pimpl.get());
+
+    lookAndFeelChanged();
 }
 
 CodeEditorComponent::~CodeEditorComponent()
 {
-    document.removeListener (pimpl);
+    if (auto* peer = getPeer())
+        peer->refreshTextInputTarget();
+
+    document.removeListener (pimpl.get());
 }
 
 int CodeEditorComponent::getGutterSize() const noexcept
@@ -412,14 +513,9 @@ bool CodeEditorComponent::isTextInputActive() const
     return true;
 }
 
-void CodeEditorComponent::setTemporaryUnderlining (const Array<Range<int> >&)
+void CodeEditorComponent::setTemporaryUnderlining (const Array<Range<int>>&)
 {
-    jassertfalse; // TODO Windows IME not yet supported for this comp..
-}
-
-Rectangle<int> CodeEditorComponent::getCaretRectangle()
-{
-    return getLocalArea (caret, caret->getLocalBounds());
+    // TODO IME composition ranges not yet supported for this component
 }
 
 void CodeEditorComponent::setLineNumbersShown (const bool shouldBeShown)
@@ -427,10 +523,13 @@ void CodeEditorComponent::setLineNumbersShown (const bool shouldBeShown)
     if (showLineNumbers != shouldBeShown)
     {
         showLineNumbers = shouldBeShown;
-        gutter = nullptr;
+        gutter.reset();
 
         if (shouldBeShown)
-            addAndMakeVisible (gutter = new GutterComponent());
+        {
+            gutter.reset (new GutterComponent());
+            addAndMakeVisible (gutter.get());
+        }
 
         resized();
     }
@@ -443,18 +542,20 @@ void CodeEditorComponent::setReadOnly (bool b) noexcept
         readOnly = b;
 
         if (b)
-            removeChildComponent (caret);
+            removeChildComponent (caret.get());
         else
-            addAndMakeVisible (caret);
+            addAndMakeVisible (caret.get());
+
+        invalidateAccessibilityHandler();
     }
 }
 
 //==============================================================================
 void CodeEditorComponent::resized()
 {
-    const int visibleWidth = getWidth() - scrollbarThickness - getGutterSize();
+    auto visibleWidth = getWidth() - scrollbarThickness - getGutterSize();
     linesOnScreen   = jmax (1, (getHeight() - scrollbarThickness) / lineHeight);
-    columnsOnScreen = jmax (1, (int) (visibleWidth / charWidth));
+    columnsOnScreen = jmax (1, (int) ((float) visibleWidth / charWidth));
     lines.clear();
     rebuildLineTokens();
     updateCaretPosition();
@@ -472,33 +573,35 @@ void CodeEditorComponent::resized()
 
 void CodeEditorComponent::paint (Graphics& g)
 {
-    pimpl->handleUpdateNowIfNeeded();
-
     g.fillAll (findColour (CodeEditorComponent::backgroundColourId));
 
-    const int gutterSize = getGutterSize();
-    g.reduceClipRegion (gutterSize, 0, verticalScrollBar.getX() - gutterSize, horizontalScrollBar.getY());
+    const auto gutterSize = getGutterSize();
+    const auto bottom = horizontalScrollBar.isVisible() ? horizontalScrollBar.getY() : getHeight();
+    const auto right  = verticalScrollBar.isVisible()   ? verticalScrollBar.getX()   : getWidth();
+
+    g.reduceClipRegion (gutterSize, 0, right - gutterSize, bottom);
 
     g.setFont (font);
 
-    const Rectangle<int> clip (g.getClipBounds());
-    const int firstLineToDraw = jmax (0, clip.getY() / lineHeight);
-    const int lastLineToDraw = jmin (lines.size(), clip.getBottom() / lineHeight + 1);
-    const float x = (float) (gutterSize - xOffset * charWidth);
-    const float rightClip = (float) clip.getRight();
+    const auto clip = g.getClipBounds();
+    const auto firstLineToDraw = jmax (0, clip.getY() / lineHeight);
+    const auto lastLineToDraw  = jmin (lines.size(), clip.getBottom() / lineHeight + 1);
+    const auto x = (float) (gutterSize - xOffset * charWidth);
+    const auto rightClip = (float) clip.getRight();
 
     {
         RectangleList<float> highlightArea;
 
         for (int i = firstLineToDraw; i < lastLineToDraw; ++i)
-            lines.getUnchecked(i)->getHighlightArea (highlightArea, x, lineHeight * i, lineHeight, charWidth);
+            if (const auto area = lines.getUnchecked (i)->getHighlightArea (x, lineHeight * i, lineHeight, charWidth))
+                highlightArea.add (*area);
 
         g.setColour (findColour (CodeEditorComponent::highlightColourId));
         g.fillRectList (highlightArea);
     }
 
     for (int i = firstLineToDraw; i < lastLineToDraw; ++i)
-        lines.getUnchecked(i)->draw (*this, g, font, rightClip, x, lineHeight * i, lineHeight, charWidth);
+        lines.getUnchecked (i)->draw (*this, g, font, rightClip, x, lineHeight * i, lineHeight, charWidth);
 }
 
 void CodeEditorComponent::setScrollbarThickness (const int thickness)
@@ -519,9 +622,8 @@ void CodeEditorComponent::rebuildLineTokens()
 {
     pimpl->cancelPendingUpdate();
 
-    const int numNeeded = linesOnScreen + 1;
-
-    int minLineToRepaint = numNeeded;
+    auto numNeeded = linesOnScreen + 1;
+    auto minLineToRepaint = numNeeded;
     int maxLineToRepaint = 0;
 
     if (numNeeded != lines.size())
@@ -542,7 +644,7 @@ void CodeEditorComponent::rebuildLineTokens()
 
     for (int i = 0; i < numNeeded; ++i)
     {
-        if (lines.getUnchecked(i)->update (document, firstLineOnScreen + i, source, codeTokeniser,
+        if (lines.getUnchecked (i)->update (document, firstLineOnScreen + i, source, codeTokeniser,
                                            spacesPerTab, selectionStart, selectionEnd))
         {
             minLineToRepaint = jmin (minLineToRepaint, i);
@@ -563,9 +665,7 @@ void CodeEditorComponent::codeDocumentChanged (const int startIndex, const int e
     const CodeDocument::Position affectedTextStart (document, startIndex);
     const CodeDocument::Position affectedTextEnd (document, endIndex);
 
-    clearCachedIterators (affectedTextStart.getLineNumber());
-
-    rebuildLineTokensAsync();
+    retokenise (startIndex, endIndex);
 
     updateCaretPosition();
     columnToTryToMaintain = -1;
@@ -582,10 +682,25 @@ void CodeEditorComponent::codeDocumentChanged (const int startIndex, const int e
     updateScrollBars();
 }
 
+void CodeEditorComponent::retokenise (int startIndex, [[maybe_unused]] int endIndex)
+{
+    const CodeDocument::Position affectedTextStart (document, startIndex);
+
+    clearCachedIterators (affectedTextStart.getLineNumber());
+
+    rebuildLineTokensAsync();
+}
+
 //==============================================================================
 void CodeEditorComponent::updateCaretPosition()
 {
-    caret->setCaretPosition (getCharacterBounds (getCaretPos()));
+    if (caret != nullptr)
+    {
+        caret->setCaretPosition (getCharacterBounds (getCaretPos()));
+
+        if (auto* handler = getAccessibilityHandler())
+            handler->notifyAccessibilityEvent (AccessibilityEvent::textSelectionChanged);
+    }
 }
 
 void CodeEditorComponent::moveCaretTo (const CodeDocument::Position& newPos, const bool highlighting)
@@ -598,37 +713,35 @@ void CodeEditorComponent::moveCaretTo (const CodeDocument::Position& newPos, con
     {
         if (dragType == notDragging)
         {
-            if (abs (caretPos.getPosition() - selectionStart.getPosition())
-                  < abs (caretPos.getPosition() - selectionEnd.getPosition()))
-                dragType = draggingSelectionStart;
-            else
-                dragType = draggingSelectionEnd;
+            auto oldCaretPos = caretPos.getPosition();
+            auto isStart = std::abs (oldCaretPos - selectionStart.getPosition())
+                            < std::abs (oldCaretPos - selectionEnd.getPosition());
+
+            dragType = isStart ? draggingSelectionStart : draggingSelectionEnd;
         }
 
         if (dragType == draggingSelectionStart)
         {
-            selectionStart = caretPos;
-
-            if (selectionEnd.getPosition() < selectionStart.getPosition())
+            if (selectionEnd.getPosition() < caretPos.getPosition())
             {
-                const CodeDocument::Position temp (selectionStart);
-                selectionStart = selectionEnd;
-                selectionEnd = temp;
-
+                setSelection (selectionEnd, caretPos);
                 dragType = draggingSelectionEnd;
+            }
+            else
+            {
+                setSelection (caretPos, selectionEnd);
             }
         }
         else
         {
-            selectionEnd = caretPos;
-
-            if (selectionEnd.getPosition() < selectionStart.getPosition())
+            if (caretPos.getPosition() < selectionStart.getPosition())
             {
-                const CodeDocument::Position temp (selectionStart);
-                selectionStart = selectionEnd;
-                selectionEnd = temp;
-
+                setSelection (caretPos, selectionStart);
                 dragType = draggingSelectionStart;
+            }
+            else
+            {
+                setSelection (selectionStart, caretPos);
             }
         }
 
@@ -642,6 +755,10 @@ void CodeEditorComponent::moveCaretTo (const CodeDocument::Position& newPos, con
     updateCaretPosition();
     scrollToKeepCaretOnScreen();
     updateScrollBars();
+    caretPositionMoved();
+
+    if (auto* handler = getAccessibilityHandler())
+        handler->notifyAccessibilityEvent (AccessibilityEvent::textChanged);
 
     if (appCommandManager != nullptr && selectionWasActive != isHighlightActive())
         appCommandManager->commandStatusChanged();
@@ -652,8 +769,7 @@ void CodeEditorComponent::deselectAll()
     if (isHighlightActive())
         rebuildLineTokensAsync();
 
-    selectionStart = caretPos;
-    selectionEnd = caretPos;
+    setSelection (caretPos, caretPos);
     dragType = notDragging;
 }
 
@@ -688,7 +804,7 @@ void CodeEditorComponent::scrollToColumnInternal (double column)
 {
     const double newOffset = jlimit (0.0, document.getMaximumLineLength() + 3.0, column);
 
-    if (xOffset != newOffset)
+    if (! approximatelyEqual (xOffset, newOffset))
     {
         xOffset = newOffset;
         updateCaretPosition();
@@ -725,10 +841,11 @@ void CodeEditorComponent::scrollToKeepCaretOnScreen()
 {
     if (getWidth() > 0 && getHeight() > 0)
     {
-        const int caretLine = caretPos.getLineNumber();
-        scrollToKeepLinesOnScreen (Range<int> (caretLine, caretLine));
+        auto caretLine = caretPos.getLineNumber();
+        scrollToKeepLinesOnScreen ({ caretLine, caretLine });
 
-        const int column = indexToColumn (caretPos.getLineNumber(), caretPos.getIndexInLine());
+        auto column = indexToColumn (caretPos.getLineNumber(), caretPos.getIndexInLine());
+
         if (column >= xOffset + columnsOnScreen - 1)
             scrollToColumn (column + 1 - columnsOnScreen);
         else if (column < xOffset)
@@ -738,19 +855,50 @@ void CodeEditorComponent::scrollToKeepCaretOnScreen()
 
 Rectangle<int> CodeEditorComponent::getCharacterBounds (const CodeDocument::Position& pos) const
 {
-    return Rectangle<int> (roundToInt ((getGutterSize() - xOffset * charWidth) + indexToColumn (pos.getLineNumber(), pos.getIndexInLine()) * charWidth),
-                           (pos.getLineNumber() - firstLineOnScreen) * lineHeight,
-                           roundToInt (charWidth),
-                           lineHeight);
+    return { roundToInt ((getGutterSize() - xOffset * charWidth) + (float) indexToColumn (pos.getLineNumber(), pos.getIndexInLine()) * charWidth),
+             (pos.getLineNumber() - firstLineOnScreen) * lineHeight,
+             roundToInt (charWidth),
+             lineHeight };
 }
 
-CodeDocument::Position CodeEditorComponent::getPositionAt (int x, int y)
+CodeDocument::Position CodeEditorComponent::getPositionAt (int x, int y) const
 {
     const int line = y / lineHeight + firstLineOnScreen;
     const int column = roundToInt ((x - (getGutterSize() - xOffset * charWidth)) / charWidth);
     const int index = columnToIndex (line, column);
 
     return CodeDocument::Position (document, line, index);
+}
+
+int CodeEditorComponent::getCharIndexForPoint (Point<int> point) const
+{
+    return getPositionAt (point.x, point.y).getPosition();
+}
+
+RectangleList<int> CodeEditorComponent::getTextBounds (Range<int> textRange) const
+{
+    RectangleList<int> localRects;
+
+    const CodeDocument::Position startPosition (document, textRange.getStart());
+    const CodeDocument::Position endPosition   (document, textRange.getEnd());
+
+    for (int line = startPosition.getLineNumber(); line <= endPosition.getLineNumber(); ++line)
+    {
+        const CodeDocument::Position lineStartColumn0 { document, line, 0 };
+
+        const auto lineStart = line == startPosition.getLineNumber() ? lineStartColumn0.movedBy (startPosition.getIndexInLine())
+                                                                     : lineStartColumn0;
+
+        const CodeDocument::Position lineEnd { document, line, line == endPosition.getLineNumber() ? endPosition.getIndexInLine()
+                                                                                                   : document.getLine (line).length() };
+
+        const auto startPos = getCharacterBounds (lineStart).getTopLeft();
+        const auto endPos   = getCharacterBounds (lineEnd)  .getTopLeft();
+
+        localRects.add (startPos.x, startPos.y, jmax (1, endPos.x - startPos.x), getLineHeight());
+    }
+
+    return localRects;
 }
 
 //==============================================================================
@@ -769,6 +917,10 @@ void CodeEditorComponent::insertText (const String& newText)
             document.insertText (caretPos, newText);
 
         scrollToKeepCaretOnScreen();
+        caretPositionMoved();
+
+        if (auto* handler = getAccessibilityHandler())
+            handler->notifyAccessibilityEvent (AccessibilityEvent::textChanged);
     }
 }
 
@@ -784,8 +936,8 @@ void CodeEditorComponent::insertTabAtCaret()
 
         if (useSpacesForTabs)
         {
-            const int caretCol = indexToColumn (caretPos.getLineNumber(), caretPos.getIndexInLine());
-            const int spacesNeeded = spacesPerTab - (caretCol % spacesPerTab);
+            auto caretCol = indexToColumn (caretPos.getLineNumber(), caretPos.getIndexInLine());
+            auto spacesNeeded = spacesPerTab - (caretCol % spacesPerTab);
             insertTextAtCaret (String::repeatedString (" ", spacesNeeded));
         }
         else
@@ -801,7 +953,7 @@ bool CodeEditorComponent::deleteWhitespaceBackwardsToTabStop()
     {
         for (;;)
         {
-            const int currentColumn = indexToColumn (caretPos.getLineNumber(), caretPos.getIndexInLine());
+            auto currentColumn = indexToColumn (caretPos.getLineNumber(), caretPos.getIndexInLine());
 
             if (currentColumn <= 0 || (currentColumn % spacesPerTab) == 0)
                 break;
@@ -809,7 +961,7 @@ bool CodeEditorComponent::deleteWhitespaceBackwardsToTabStop()
             moveCaretLeft (false, true);
         }
 
-        const String selected (getTextInRange (getHighlightedRegion()));
+        auto selected = getTextInRange (getHighlightedRegion());
 
         if (selected.isNotEmpty() && selected.trim().isEmpty())
         {
@@ -843,8 +995,8 @@ void CodeEditorComponent::indentSelectedLines (const int spacesToAdd)
 
         for (int line = lineStart; line <= lineEnd; ++line)
         {
-            const String lineText (document.getLine (line));
-            const int nonWhitespaceStart = CodeEditorHelpers::findFirstNonWhitespaceChar (lineText);
+            auto lineText = document.getLine (line);
+            auto nonWhitespaceStart = CodeEditorHelpers::findFirstNonWhitespaceChar (lineText);
 
             if (nonWhitespaceStart > 0 || lineText.trimStart().isNotEmpty())
             {
@@ -862,21 +1014,27 @@ void CodeEditorComponent::indentSelectedLines (const int spacesToAdd)
             }
         }
 
-        selectionStart = oldSelectionStart;
-        selectionEnd = oldSelectionEnd;
-        caretPos = oldCaret;
+        setSelection (oldSelectionStart, oldSelectionEnd);
+
+        if (caretPos != oldCaret)
+        {
+            caretPos = oldCaret;
+
+            if (auto* handler = getAccessibilityHandler())
+                handler->notifyAccessibilityEvent (AccessibilityEvent::textChanged);
+        }
     }
 }
 
 void CodeEditorComponent::cut()
 {
-    insertText (String::empty);
+    insertText ({});
 }
 
 bool CodeEditorComponent::copyToClipboard()
 {
     newTransaction();
-    const String selection (document.getTextBetween (selectionStart, selectionEnd));
+    auto selection = document.getTextBetween (selectionStart, selectionEnd);
 
     if (selection.isNotEmpty())
         SystemClipboard::copyTextToClipboard (selection);
@@ -895,7 +1053,7 @@ bool CodeEditorComponent::cutToClipboard()
 bool CodeEditorComponent::pasteFromClipboard()
 {
     newTransaction();
-    const String clip (SystemClipboard::getTextFromClipboard());
+    auto clip = SystemClipboard::getTextFromClipboard();
 
     if (clip.isNotEmpty())
         insertText (clip);
@@ -955,14 +1113,14 @@ bool CodeEditorComponent::moveCaretRight (const bool moveInWholeWordSteps, const
 void CodeEditorComponent::moveLineDelta (const int delta, const bool selecting)
 {
     CodeDocument::Position pos (caretPos);
-    const int newLineNum = pos.getLineNumber() + delta;
+    auto newLineNum = pos.getLineNumber() + delta;
 
     if (columnToTryToMaintain < 0)
         columnToTryToMaintain = indexToColumn (pos.getLineNumber(), pos.getIndexInLine());
 
     pos.setLineAndIndex (newLineNum, columnToIndex (newLineNum, columnToTryToMaintain));
 
-    const int colToMaintain = columnToTryToMaintain;
+    auto colToMaintain = columnToTryToMaintain;
     moveCaretTo (pos, selecting);
     columnToTryToMaintain = colToMaintain;
 }
@@ -1083,8 +1241,8 @@ bool CodeEditorComponent::deleteBackwards (const bool moveInWholeWordSteps)
 
 bool CodeEditorComponent::skipBackwardsToPreviousTab()
 {
-    const String currentLineText (caretPos.getLineText().removeCharacters ("\r\n"));
-    const int currentIndex = caretPos.getIndexInLine();
+    auto currentLineText = caretPos.getLineText().removeCharacters ("\r\n");
+    auto currentIndex = caretPos.getIndexInLine();
 
     if (currentLineText.isNotEmpty() && currentLineText.length() == currentIndex)
     {
@@ -1175,7 +1333,8 @@ void CodeEditorComponent::setCommandManager (ApplicationCommandManager* newManag
 //==============================================================================
 Range<int> CodeEditorComponent::getHighlightedRegion() const
 {
-    return Range<int> (selectionStart.getPosition(), selectionEnd.getPosition());
+    return { selectionStart.getPosition(),
+             selectionEnd.getPosition() };
 }
 
 bool CodeEditorComponent::isHighlightActive() const noexcept
@@ -1185,8 +1344,13 @@ bool CodeEditorComponent::isHighlightActive() const noexcept
 
 void CodeEditorComponent::setHighlightedRegion (const Range<int>& newRange)
 {
-    selectRegion (CodeDocument::Position (document, newRange.getStart()),
-                  CodeDocument::Position (document, newRange.getEnd()));
+    if (newRange == getHighlightedRegion())
+        return;
+
+    const auto cursorAtStart = newRange.getEnd() == getHighlightedRegion().getStart()
+                            || newRange.getEnd() == getHighlightedRegion().getEnd();
+    selectRegion (CodeDocument::Position (document, cursorAtStart ? newRange.getEnd() : newRange.getStart()),
+                  CodeDocument::Position (document, cursorAtStart ? newRange.getStart() : newRange.getEnd()));
 }
 
 String CodeEditorComponent::getTextInRange (const Range<int>& range) const
@@ -1232,6 +1396,10 @@ void CodeEditorComponent::handleEscapeKey()
 }
 
 void CodeEditorComponent::editorViewportPositionChanged()
+{
+}
+
+void CodeEditorComponent::caretPositionMoved()
 {
 }
 
@@ -1310,6 +1478,12 @@ bool CodeEditorComponent::perform (const InvocationInfo& info)
     return performCommand (info.commandID);
 }
 
+void CodeEditorComponent::lookAndFeelChanged()
+{
+    caret.reset (getLookAndFeel().createCaretComponent (this));
+    addAndMakeVisible (caret.get());
+}
+
 bool CodeEditorComponent::performCommand (const CommandID commandID)
 {
     switch (commandID)
@@ -1325,6 +1499,20 @@ bool CodeEditorComponent::performCommand (const CommandID commandID)
     }
 
     return true;
+}
+
+void CodeEditorComponent::setSelection (CodeDocument::Position newSelectionStart,
+                                        CodeDocument::Position newSelectionEnd)
+{
+    if (selectionStart != newSelectionStart
+        || selectionEnd != newSelectionEnd)
+    {
+        selectionStart = newSelectionStart;
+        selectionEnd = newSelectionEnd;
+
+        if (auto* handler = getAccessibilityHandler())
+            handler->notifyAccessibilityEvent (AccessibilityEvent::textSelectionChanged);
+    }
 }
 
 //==============================================================================
@@ -1375,7 +1563,7 @@ void CodeEditorComponent::mouseDown (const MouseEvent& e)
         m.setLookAndFeel (&getLookAndFeel());
         addPopupMenuItems (m, &e);
 
-        m.showMenuAsync (PopupMenu::Options(),
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition(),
                          ModalCallbackFunction::forComponent (codeEditorMenuCallback, this));
     }
     else
@@ -1415,8 +1603,8 @@ void CodeEditorComponent::mouseDoubleClick (const MouseEvent& e)
 
 void CodeEditorComponent::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& wheel)
 {
-    if ((verticalScrollBar.isVisible() && wheel.deltaY != 0)
-         || (horizontalScrollBar.isVisible() && wheel.deltaX != 0))
+    if ((verticalScrollBar.isVisible() && ! approximatelyEqual (wheel.deltaY, 0.0f))
+         || (horizontalScrollBar.isVisible() && ! approximatelyEqual (wheel.deltaX, 0.0f)))
     {
         {
             MouseWheelDetails w (wheel);
@@ -1461,10 +1649,10 @@ String CodeEditorComponent::getTabString (const int numSpaces) const
 
 int CodeEditorComponent::indexToColumn (int lineNum, int index) const noexcept
 {
-    const String line (document.getLine (lineNum));
-    String::CharPointerType t (line.getCharPointer());
-
+    auto line = document.getLine (lineNum);
+    auto t = line.getCharPointer();
     int col = 0;
+
     for (int i = 0; i < index; ++i)
     {
         if (t.isEmpty())
@@ -1484,9 +1672,8 @@ int CodeEditorComponent::indexToColumn (int lineNum, int index) const noexcept
 
 int CodeEditorComponent::columnToIndex (int lineNum, int column) const noexcept
 {
-    const String line (document.getLine (lineNum));
-    String::CharPointerType t (line.getCharPointer());
-
+    auto line = document.getLine (lineNum);
+    auto t = line.getCharPointer();
     int i = 0, col = 0;
 
     while (! t.isEmpty())
@@ -1509,17 +1696,15 @@ int CodeEditorComponent::columnToIndex (int lineNum, int column) const noexcept
 void CodeEditorComponent::setFont (const Font& newFont)
 {
     font = newFont;
-    charWidth = font.getStringWidthFloat ("0");
+    charWidth = TextLayout::getStringWidth (font, "0");
     lineHeight = roundToInt (font.getHeight());
     resized();
 }
 
-void CodeEditorComponent::ColourScheme::set (const String& name, const Colour colour)
+void CodeEditorComponent::ColourScheme::set (const String& name, Colour colour)
 {
-    for (int i = 0; i < types.size(); ++i)
+    for (auto& tt : types)
     {
-        TokenType& tt = types.getReference(i);
-
         if (tt.name == name)
         {
             tt.colour = colour;
@@ -1550,7 +1735,7 @@ void CodeEditorComponent::clearCachedIterators (const int firstLineToBeInvalid)
 {
     int i;
     for (i = cachedIterators.size(); --i >= 0;)
-        if (cachedIterators.getUnchecked (i)->getLine() < firstLineToBeInvalid)
+        if (cachedIterators.getUnchecked (i).getLine() < firstLineToBeInvalid)
             break;
 
     cachedIterators.removeRange (jmax (0, i - 1), cachedIterators.size());
@@ -1562,29 +1747,29 @@ void CodeEditorComponent::updateCachedIterators (int maxLineNum)
     const int linesBetweenCachedSources = jmax (10, document.getNumLines() / maxNumCachedPositions);
 
     if (cachedIterators.size() == 0)
-        cachedIterators.add (new CodeDocument::Iterator (document));
+        cachedIterators.add (CodeDocument::Iterator (document));
 
     if (codeTokeniser != nullptr)
     {
         for (;;)
         {
-            CodeDocument::Iterator& last = *cachedIterators.getLast();
+            const auto last = cachedIterators.getLast();
 
             if (last.getLine() >= maxLineNum)
                 break;
 
-            CodeDocument::Iterator* t = new CodeDocument::Iterator (last);
-            cachedIterators.add (t);
+            cachedIterators.add (CodeDocument::Iterator (last));
+            auto& t = cachedIterators.getReference (cachedIterators.size() - 1);
             const int targetLine = jmin (maxLineNum, last.getLine() + linesBetweenCachedSources);
 
             for (;;)
             {
-                codeTokeniser->readNextToken (*t);
+                codeTokeniser->readNextToken (t);
 
-                if (t->getLine() >= targetLine)
+                if (t.getLine() >= targetLine)
                     break;
 
-                if (t->isEOF())
+                if (t.isEOF())
                     return;
             }
         }
@@ -1597,7 +1782,8 @@ void CodeEditorComponent::getIteratorForPosition (int position, CodeDocument::It
     {
         for (int i = cachedIterators.size(); --i >= 0;)
         {
-            const CodeDocument::Iterator& t = *cachedIterators.getUnchecked (i);
+            auto& t = cachedIterators.getReference (i);
+
             if (t.getPosition() <= position)
             {
                 source = t;
@@ -1624,7 +1810,7 @@ CodeEditorComponent::State::State (const CodeEditorComponent& editor)
       lastCaretPos (editor.getCaretPos().getPosition()),
       lastSelectionEnd (lastCaretPos)
 {
-    const Range<int> selection (editor.getHighlightedRegion());
+    auto selection = editor.getHighlightedRegion();
 
     if (lastCaretPos == selection.getStart())
         lastSelectionEnd = selection.getEnd();
@@ -1650,8 +1836,7 @@ void CodeEditorComponent::State::restoreState (CodeEditorComponent& editor) cons
 
 CodeEditorComponent::State::State (const String& s)
 {
-    StringArray tokens;
-    tokens.addTokens (s, ":", StringRef());
+    auto tokens = StringArray::fromTokens (s, ":", {});
 
     lastTopLine      = tokens[0].getIntValue();
     lastCaretPos     = tokens[1].getIntValue();
@@ -1662,3 +1847,11 @@ String CodeEditorComponent::State::toString() const
 {
     return String (lastTopLine) + ":" + String (lastCaretPos) + ":" + String (lastSelectionEnd);
 }
+
+//==============================================================================
+std::unique_ptr<AccessibilityHandler> CodeEditorComponent::createAccessibilityHandler()
+{
+    return std::make_unique<CodeEditorAccessibilityHandler> (*this);
+}
+
+} // namespace juce

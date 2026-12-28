@@ -1,33 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_DYNAMICLIBRARY_H_INCLUDED
-#define JUCE_DYNAMICLIBRARY_H_INCLUDED
+namespace juce
+{
 
 /**
     Handles the opening and closing of DLLs.
@@ -35,6 +41,8 @@
     This class can be used to open a DLL and get some function pointers from it.
     Since the DLL is freed when this object is deleted, it's handy for managing
     library lifetimes using RAII.
+
+    @tags{Core}
 */
 class JUCE_API  DynamicLibrary
 {
@@ -42,22 +50,31 @@ public:
     /** Creates an unopened DynamicLibrary object.
         Call open() to actually open one.
     */
-    DynamicLibrary() noexcept : handle (nullptr) {}
+    DynamicLibrary() = default;
 
-    /**
-    */
-    DynamicLibrary (const String& name) : handle (nullptr) { open (name); }
+    /** Creates an opened DynamicLibrary object. */
+    DynamicLibrary (const String& name)  { open (name); }
+
+    /** Move constructor */
+    DynamicLibrary (DynamicLibrary&& other) noexcept
+    {
+        std::swap (handle, other.handle);
+    }
 
     /** Destructor.
-        If a library is currently open, it will be closed when this object is destroyed.
+        If a library is currently open, it will be closed when this object is
+        destroyed.
     */
     ~DynamicLibrary()   { close(); }
 
     /** Opens a DLL.
-        The name and the method by which it gets found is of course platform-specific, and
+
+        The name and the method by which it gets found is platform-specific, and
         may or may not include a path, depending on the OS.
-        If a library is already open when this method is called, it will first close the library
-        before attempting to load the new one.
+
+        If a library is already open when this method is called, it will first
+        close the library before attempting to load the new one.
+
         @returns true if the library was successfully found and opened.
     */
     bool open (const String& name);
@@ -65,21 +82,49 @@ public:
     /** Releases the currently-open DLL, or has no effect if none was open. */
     void close();
 
-    /** Tries to find a named function in the currently-open DLL, and returns a pointer to it.
-        If no library is open, or if the function isn't found, this will return a null pointer.
+    /** Tries to find a named function in the currently-open DLL and returns a
+        pointer to it.
+
+        If the library is not currently open, or if the named function cannot be
+        found, this method will return a null pointer.
     */
     void* getFunction (const String& functionName) noexcept;
 
-    /** Returns the platform-specific native library handle.
-        You'll need to cast this to whatever is appropriate for the OS that's in use.
+    /** Tries to find a named function in the currently-open DLL and returns a
+        pointer to it, cast to the requested function type.
+
+        If the library is not currently open, or if the named function cannot be
+        found, this method will return a null pointer.
+
+        The template parameter must be a function type, e.g.
+
+        @code
+        auto fn = library.getFunction<void*(const char*)> ("someFunction");
+        @endcode
+
+        It is the caller's responsibility to ensure that the requested function
+        signature matches the actual function exported by the dynamic library.
+        Passing an incorrect signature will result in undefined behaviour.
     */
-    void* getNativeHandle() const noexcept     { return handle; }
+    template <typename Fn>
+    Fn* getFunction (const String& functionName) noexcept
+    {
+        return reinterpret_cast<Fn*> (getFunction (functionName));
+    }
+
+    /** Returns true if the library was successfully found and opened. */
+    bool isOpen() const noexcept { return handle != nullptr; }
+
+    /** Returns the platform-specific native library handle.
+        You'll need to cast this to whatever is appropriate for the OS that's in
+        use.
+    */
+    void* getNativeHandle() const noexcept { return handle; }
 
 private:
-    void* handle;
+    void* handle = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DynamicLibrary)
 };
 
-
-#endif   // JUCE_DYNAMICLIBRARY_H_INCLUDED
+} // namespace juce

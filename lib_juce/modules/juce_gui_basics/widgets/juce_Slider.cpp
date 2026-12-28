@@ -1,70 +1,69 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-class Slider::Pimpl   : public AsyncUpdater,
-                        public ButtonListener,  // (can't use Button::Listener due to idiotic VC2005 bug)
-                        public LabelListener,
-                        public ValueListener
+namespace juce
+{
+
+static double getStepSize (const Slider& slider)
+{
+    const auto interval = slider.getInterval();
+
+    return ! approximatelyEqual (interval, 0.0) ? interval
+                                                : slider.getRange().getLength() * 0.01;
+}
+
+class Slider::Pimpl   : public AsyncUpdater, // this needs to be public otherwise it will cause an
+                                             // error when JUCE_DLL_BUILD=1
+                        private Value::Listener
 {
 public:
     Pimpl (Slider& s, SliderStyle sliderStyle, TextEntryBoxPosition textBoxPosition)
       : owner (s),
         style (sliderStyle),
-        lastCurrentValue (0), lastValueMin (0), lastValueMax (0),
-        minimum (0), maximum (10), interval (0), doubleClickReturnValue (0),
-        skewFactor (1.0), velocityModeSensitivity (1.0),
-        velocityModeOffset (0.0), velocityModeThreshold (1),
-        rotaryStart (float_Pi * 1.2f),
-        rotaryEnd (float_Pi * 2.8f),
-        sliderRegionStart (0), sliderRegionSize (1), sliderBeingDragged (-1),
-        pixelsForFullDragExtent (250),
-        textBoxPos (textBoxPosition),
-        numDecimalPlaces (7),
-        textBoxWidth (80), textBoxHeight (20),
-        incDecButtonMode (incDecButtonsNotDraggable),
-        editableText (true),
-        doubleClickToValue (false),
-        isVelocityBased (false),
-        userKeyOverridesVelocity (true),
-        rotaryStop (true),
-        incDecButtonsSideBySide (false),
-        sendChangeOnlyOnRelease (false),
-        popupDisplayEnabled (false),
-        menuEnabled (false),
-        useDragEvents (false),
-        scrollWheelEnabled (true),
-        snapsToMousePos (true),
-        parentForPopupDisplay (nullptr)
+        textBoxPos (textBoxPosition)
     {
+        rotaryParams.startAngleRadians = MathConstants<float>::pi * 1.2f;
+        rotaryParams.endAngleRadians   = MathConstants<float>::pi * 2.8f;
+        rotaryParams.stopAtEnd = true;
     }
 
-    ~Pimpl()
+    ~Pimpl() override
     {
         currentValue.removeListener (this);
         valueMin.removeListener (this);
         valueMax.removeListener (this);
-        popupDisplay = nullptr;
+        popupDisplay.reset();
     }
 
     //==============================================================================
@@ -105,13 +104,25 @@ public:
             || style == LinearBarVertical;
     }
 
+    bool isTwoValue() const noexcept
+    {
+        return style == TwoValueHorizontal
+            || style == TwoValueVertical;
+    }
+
+    bool isThreeValue() const noexcept
+    {
+        return style == ThreeValueHorizontal
+            || style == ThreeValueVertical;
+    }
+
     bool incDecDragDirectionIsHorizontal() const noexcept
     {
         return incDecButtonMode == incDecButtonsDraggable_Horizontal
                 || (incDecButtonMode == incDecButtonsDraggable_AutoDirection && incDecButtonsSideBySide);
     }
 
-    float getPositionOfValue (const double value) const
+    float getPositionOfValue (double value) const
     {
         if (isHorizontal() || isVertical())
             return getLinearSliderPos (value);
@@ -120,42 +131,62 @@ public:
         return 0.0f;
     }
 
-    void setRange (const double newMin, const double newMax, const double newInt)
+    void setNumDecimalPlacesToDisplay (int decimalPlacesToDisplay)
     {
-        if (minimum != newMin || maximum != newMax || interval != newInt)
-        {
-            minimum = newMin;
-            maximum = newMax;
-            interval = newInt;
+        fixedNumDecimalPlaces = jmax (0, decimalPlacesToDisplay);
+        numDecimalPlaces = fixedNumDecimalPlaces;
+    }
 
+    int getNumDecimalPlacesToDisplay() const
+    {
+        return fixedNumDecimalPlaces == -1 ? numDecimalPlaces : fixedNumDecimalPlaces;
+    }
+
+    void updateRange()
+    {
+        if (fixedNumDecimalPlaces == -1)
+        {
             // figure out the number of DPs needed to display all values at this
             // interval setting.
             numDecimalPlaces = 7;
 
-            if (newInt != 0)
+            if (! approximatelyEqual (normRange.interval, 0.0))
             {
-                int v = std::abs (roundToInt (newInt * 10000000));
+                int v = std::abs (roundToInt (normRange.interval * 10000000));
 
-                while ((v % 10) == 0)
+                while ((v % 10) == 0 && numDecimalPlaces > 0)
                 {
                     --numDecimalPlaces;
                     v /= 10;
                 }
             }
-
-            // keep the current values inside the new range..
-            if (style != TwoValueHorizontal && style != TwoValueVertical)
-            {
-                setValue (getValue(), dontSendNotification);
-            }
-            else
-            {
-                setMinValue (getMinValue(), dontSendNotification, false);
-                setMaxValue (getMaxValue(), dontSendNotification, false);
-            }
-
-            updateText();
         }
+
+        // keep the current values inside the new range
+        if (style != TwoValueHorizontal && style != TwoValueVertical)
+        {
+            setValue (getValue(), dontSendNotification);
+        }
+        else
+        {
+            setMinValue (getMinValue(), dontSendNotification, false);
+            setMaxValue (getMaxValue(), dontSendNotification, false);
+        }
+
+        updateText();
+    }
+
+    void setRange (double newMin, double newMax, double newInt)
+    {
+        normRange = NormalisableRange<double> (newMin, newMax, newInt,
+                                               normRange.skew, normRange.symmetricSkew);
+        updateRange();
+    }
+
+    void setNormalisableRange (NormalisableRange<double> newRange)
+    {
+        normRange = newRange;
+        updateRange();
     }
 
     double getValue() const
@@ -167,7 +198,7 @@ public:
         return currentValue.getValue();
     }
 
-    void setValue (double newValue, const NotificationType notification)
+    void setValue (double newValue, NotificationType notification)
     {
         // for a two-value style slider, you should use the setMinValue() and setMaxValue()
         // methods to set the two values.
@@ -177,37 +208,37 @@ public:
 
         if (style == ThreeValueHorizontal || style == ThreeValueVertical)
         {
-            jassert ((double) valueMin.getValue() <= (double) valueMax.getValue());
+            jassert (static_cast<double> (valueMin.getValue()) <= static_cast<double> (valueMax.getValue()));
 
-            newValue = jlimit ((double) valueMin.getValue(),
-                               (double) valueMax.getValue(),
+            newValue = jlimit (static_cast<double> (valueMin.getValue()),
+                               static_cast<double> (valueMax.getValue()),
                                newValue);
         }
 
-        if (newValue != lastCurrentValue)
+        if (! approximatelyEqual (newValue, lastCurrentValue))
         {
             if (valueBox != nullptr)
                 valueBox->hideEditor (true);
 
             lastCurrentValue = newValue;
 
-            // (need to do this comparison because the Value will use equalsWithSameType to compare
-            // the new and old values, so will generate unwanted change events if the type changes)
-            if (currentValue != newValue)
+            // Need to do this comparison because the Value will use equalsWithSameType to compare
+            // the new and old values, so will generate unwanted change events if the type changes.
+            // Cast to double before comparing, to prevent comparing as another type (e.g. String).
+            // We also want to avoid sending a notification if both new and old values are NaN.
+            const auto asDouble = static_cast<double> (currentValue.getValue());
+
+            if (! (approximatelyEqual (asDouble, newValue) || (std::isnan (asDouble) && std::isnan (newValue))))
                 currentValue = newValue;
 
             updateText();
             owner.repaint();
 
-            if (popupDisplay != nullptr)
-                popupDisplay->updatePosition (owner.getTextFromValue (newValue));
-
             triggerChangeMessage (notification);
         }
     }
 
-    void setMinValue (double newValue, const NotificationType notification,
-                      const bool allowNudgingOfOtherValues)
+    void setMinValue (double newValue, NotificationType notification, bool allowNudgingOfOtherValues)
     {
         // The minimum value only applies to sliders that are in two- or three-value mode.
         jassert (style == TwoValueHorizontal || style == TwoValueVertical
@@ -217,10 +248,10 @@ public:
 
         if (style == TwoValueHorizontal || style == TwoValueVertical)
         {
-            if (allowNudgingOfOtherValues && newValue > (double) valueMax.getValue())
+            if (allowNudgingOfOtherValues && newValue > static_cast<double> (valueMax.getValue()))
                 setMaxValue (newValue, notification, false);
 
-            newValue = jmin ((double) valueMax.getValue(), newValue);
+            newValue = jmin (static_cast<double> (valueMax.getValue()), newValue);
         }
         else
         {
@@ -230,21 +261,18 @@ public:
             newValue = jmin (lastCurrentValue, newValue);
         }
 
-        if (lastValueMin != newValue)
+        if (! approximatelyEqual (lastValueMin, newValue))
         {
             lastValueMin = newValue;
             valueMin = newValue;
             owner.repaint();
-
-            if (popupDisplay != nullptr)
-                popupDisplay->updatePosition (owner.getTextFromValue (newValue));
+            updatePopupDisplay();
 
             triggerChangeMessage (notification);
         }
     }
 
-    void setMaxValue (double newValue, const NotificationType notification,
-                      const bool allowNudgingOfOtherValues)
+    void setMaxValue (double newValue, NotificationType notification, bool allowNudgingOfOtherValues)
     {
         // The maximum value only applies to sliders that are in two- or three-value mode.
         jassert (style == TwoValueHorizontal || style == TwoValueVertical
@@ -254,10 +282,10 @@ public:
 
         if (style == TwoValueHorizontal || style == TwoValueVertical)
         {
-            if (allowNudgingOfOtherValues && newValue < (double) valueMin.getValue())
+            if (allowNudgingOfOtherValues && newValue < static_cast<double> (valueMin.getValue()))
                 setMinValue (newValue, notification, false);
 
-            newValue = jmax ((double) valueMin.getValue(), newValue);
+            newValue = jmax (static_cast<double> (valueMin.getValue()), newValue);
         }
         else
         {
@@ -267,20 +295,18 @@ public:
             newValue = jmax (lastCurrentValue, newValue);
         }
 
-        if (lastValueMax != newValue)
+        if (! approximatelyEqual (lastValueMax, newValue))
         {
             lastValueMax = newValue;
             valueMax = newValue;
             owner.repaint();
-
-            if (popupDisplay != nullptr)
-                popupDisplay->updatePosition (owner.getTextFromValue (valueMax.getValue()));
+            updatePopupDisplay();
 
             triggerChangeMessage (notification);
         }
     }
 
-    void setMinAndMaxValues (double newMinValue, double newMaxValue, const NotificationType notification)
+    void setMinAndMaxValues (double newMinValue, double newMaxValue, NotificationType notification)
     {
         // The maximum value only applies to sliders that are in two- or three-value mode.
         jassert (style == TwoValueHorizontal || style == TwoValueVertical
@@ -292,7 +318,7 @@ public:
         newMinValue = constrainedValue (newMinValue);
         newMaxValue = constrainedValue (newMaxValue);
 
-        if (lastValueMax != newMaxValue || lastValueMin != newMinValue)
+        if (! approximatelyEqual (lastValueMax, newMaxValue) || ! approximatelyEqual (lastValueMin, newMinValue))
         {
             lastValueMax = newMaxValue;
             lastValueMin = newMinValue;
@@ -322,7 +348,7 @@ public:
         return valueMax.getValue();
     }
 
-    void triggerChangeMessage (const NotificationType notification)
+    void triggerChangeMessage (NotificationType notification)
     {
         if (notification != dontSendNotification)
         {
@@ -340,8 +366,18 @@ public:
         cancelPendingUpdate();
 
         Component::BailOutChecker checker (&owner);
-        Slider* slider = &owner; // (must use an intermediate variable here to avoid a VS2005 compiler bug)
-        listeners.callChecked (checker, &SliderListener::sliderValueChanged, slider);  // (can't use Slider::Listener due to idiotic VC2005 bug)
+        listeners.callChecked (checker, [&] (Slider::Listener& l) { l.sliderValueChanged (&owner); });
+
+        if (checker.shouldBailOut())
+            return;
+
+        NullCheckedInvocation::invoke (owner.onValueChange);
+
+        if (checker.shouldBailOut())
+            return;
+
+        if (auto* handler = owner.getAccessibilityHandler())
+            handler->notifyAccessibilityEvent (AccessibilityEvent::valueChanged);
     }
 
     void sendDragStart()
@@ -349,39 +385,43 @@ public:
         owner.startedDragging();
 
         Component::BailOutChecker checker (&owner);
-        Slider* slider = &owner; // (must use an intermediate variable here to avoid a VS2005 compiler bug)
-        listeners.callChecked (checker, &SliderListener::sliderDragStarted, slider);
+        listeners.callChecked (checker, [&] (Slider::Listener& l) { l.sliderDragStarted (&owner); });
+
+        if (checker.shouldBailOut())
+            return;
+
+        NullCheckedInvocation::invoke (owner.onDragStart);
     }
 
     void sendDragEnd()
     {
         owner.stoppedDragging();
-
         sliderBeingDragged = -1;
 
         Component::BailOutChecker checker (&owner);
-        Slider* slider = &owner; // (must use an intermediate variable here to avoid a VS2005 compiler bug)
-        listeners.callChecked (checker, &SliderListener::sliderDragEnded, slider);
+        listeners.callChecked (checker, [&] (Slider::Listener& l) { l.sliderDragEnded (&owner); });
+
+        if (checker.shouldBailOut())
+            return;
+
+        NullCheckedInvocation::invoke (owner.onDragEnd);
     }
 
-    struct DragInProgress
-    {
-        DragInProgress (Pimpl& p)  : owner (p)      { owner.sendDragStart(); }
-        ~DragInProgress()                           { owner.sendDragEnd(); }
-
-        Pimpl& owner;
-
-        JUCE_DECLARE_NON_COPYABLE (DragInProgress)
-    };
-
-    void buttonClicked (Button* button) override
+    void incrementOrDecrement (double delta)
     {
         if (style == IncDecButtons)
         {
-            const double delta = (button == incButton) ? interval : -interval;
+            auto newValue = owner.snapValue (getValue() + delta, notDragging);
 
-            DragInProgress drag (*this);
-            setValue (owner.snapValue (getValue() + delta, notDragging), sendNotificationSync);
+            if (currentDrag != nullptr)
+            {
+                setValue (newValue, sendNotificationSync);
+            }
+            else
+            {
+                ScopedDragNotification drag (owner);
+                setValue (newValue, sendNotificationSync);
+            }
         }
     }
 
@@ -393,57 +433,55 @@ public:
                 setValue (currentValue.getValue(), dontSendNotification);
         }
         else if (value.refersToSameSourceAs (valueMin))
+        {
             setMinValue (valueMin.getValue(), dontSendNotification, true);
+        }
         else if (value.refersToSameSourceAs (valueMax))
+        {
             setMaxValue (valueMax.getValue(), dontSendNotification, true);
+        }
     }
 
-    void labelTextChanged (Label* label) override
+    void textChanged()
     {
-        const double newValue = owner.snapValue (owner.getValueFromText (label->getText()), notDragging);
+        auto newValue = owner.snapValue (owner.getValueFromText (valueBox->getText()), notDragging);
 
-        if (newValue != (double) currentValue.getValue())
+        if (! approximatelyEqual (newValue, static_cast<double> (currentValue.getValue())))
         {
-            DragInProgress drag (*this);
+            ScopedDragNotification drag (owner);
             setValue (newValue, sendNotificationSync);
         }
 
-        updateText(); // force a clean-up of the text, needed in case setValue() hasn't done this.
+        updateText(); // force a clean-up of the text, needed in case setValue() hasn't done this
     }
 
     void updateText()
     {
         if (valueBox != nullptr)
         {
-            String newValue (owner.getTextFromValue (currentValue.getValue()));
+            auto newValue = owner.getTextFromValue (currentValue.getValue());
 
             if (newValue != valueBox->getText())
                 valueBox->setText (newValue, dontSendNotification);
         }
+
+        updatePopupDisplay();
     }
 
     double constrainedValue (double value) const
     {
-        if (interval > 0)
-            value = minimum + interval * std::floor ((value - minimum) / interval + 0.5);
-
-        if (value <= minimum || maximum <= minimum)
-            value = minimum;
-        else if (value >= maximum)
-            value = maximum;
-
-        return value;
+        return normRange.snapToLegalValue (value);
     }
 
-    float getLinearSliderPos (const double value) const
+    float getLinearSliderPos (double value) const
     {
         double pos;
 
-        if (maximum <= minimum)
+        if (normRange.end <= normRange.start)
             pos = 0.5;
-        else if (value < minimum)
+        else if (value < normRange.start)
             pos = 0.0;
-        else if (value > maximum)
+        else if (value > normRange.end)
             pos = 1.0;
         else
             pos = owner.valueToProportionOfLength (value);
@@ -455,47 +493,30 @@ public:
         return (float) (sliderRegionStart + pos * sliderRegionSize);
     }
 
-    void setSliderStyle (const SliderStyle newStyle)
+    void setSliderStyle (SliderStyle newStyle)
     {
         if (style != newStyle)
         {
             style = newStyle;
+
             owner.repaint();
             owner.lookAndFeelChanged();
+            owner.invalidateAccessibilityHandler();
         }
     }
 
-    void setRotaryParameters (const float startAngleRadians,
-                              const float endAngleRadians,
-                              const bool stopAtEnd)
-    {
-        // make sure the values are sensible..
-        jassert (startAngleRadians >= 0 && endAngleRadians >= 0);
-        jassert (startAngleRadians < float_Pi * 4.0f && endAngleRadians < float_Pi * 4.0f);
-        jassert (startAngleRadians < endAngleRadians);
-
-        rotaryStart = startAngleRadians;
-        rotaryEnd = endAngleRadians;
-        rotaryStop = stopAtEnd;
-    }
-
-    void setVelocityModeParameters (const double sensitivity, const int threshold,
-                                    const double offset, const bool userCanPressKeyToSwapMode)
+    void setVelocityModeParameters (double sensitivity, int threshold,
+                                    double offset, bool userCanPressKeyToSwapMode,
+                                    ModifierKeys::Flags newModifierToSwapModes)
     {
         velocityModeSensitivity = sensitivity;
         velocityModeOffset = offset;
         velocityModeThreshold = threshold;
         userKeyOverridesVelocity = userCanPressKeyToSwapMode;
+        modifierToSwapModes = newModifierToSwapModes;
     }
 
-    void setSkewFactorFromMidPoint (const double sliderValueToShowAtMidPoint)
-    {
-        if (maximum > minimum)
-            skewFactor = log (0.5) / log ((sliderValueToShowAtMidPoint - minimum)
-                                            / (maximum - minimum));
-    }
-
-    void setIncDecButtonsMode (const IncDecButtonMode mode)
+    void setIncDecButtonsMode (IncDecButtonMode mode)
     {
         if (incDecButtonMode != mode)
         {
@@ -504,10 +525,10 @@ public:
         }
     }
 
-    void setTextBoxStyle (const TextEntryBoxPosition newPosition,
-                          const bool isReadOnly,
-                          const int textEntryBoxWidth,
-                          const int textEntryBoxHeight)
+    void setTextBoxStyle (TextEntryBoxPosition newPosition,
+                          bool isReadOnly,
+                          int textEntryBoxWidth,
+                          int textEntryBoxHeight)
     {
         if (textBoxPos != newPosition
              || editableText != (! isReadOnly)
@@ -524,7 +545,7 @@ public:
         }
     }
 
-    void setTextBoxIsEditable (const bool shouldBeEditable)
+    void setTextBoxIsEditable (bool shouldBeEditable)
     {
         editableText = shouldBeEditable;
         updateTextBoxEnablement();
@@ -532,13 +553,13 @@ public:
 
     void showTextBox()
     {
-        jassert (editableText); // this should probably be avoided in read-only sliders.
+        jassert (editableText); // this should probably be avoided in read-only sliders
 
         if (valueBox != nullptr)
             valueBox->showEditor();
     }
 
-    void hideTextBox (const bool discardCurrentEditorContents)
+    void hideTextBox (bool discardCurrentEditorContents)
     {
         if (valueBox != nullptr)
         {
@@ -562,7 +583,7 @@ public:
     {
         if (valueBox != nullptr)
         {
-            const bool shouldBeEditable = editableText && owner.isEnabled();
+            bool shouldBeEditable = editableText && owner.isEnabled();
 
             if (valueBox->isEditable() != shouldBeEditable) // (to avoid changing the single/double click flags unless we need to)
                 valueBox->setEditable (shouldBeEditable);
@@ -573,17 +594,18 @@ public:
     {
         if (textBoxPos != NoTextBox)
         {
-            const String previousTextBoxContent (valueBox != nullptr ? valueBox->getText()
-                                                                     : owner.getTextFromValue (currentValue.getValue()));
+            auto previousTextBoxContent = (valueBox != nullptr ? valueBox->getText()
+                                                               : owner.getTextFromValue (currentValue.getValue()));
 
-            valueBox = nullptr;
-            owner.addAndMakeVisible (valueBox = lf.createSliderTextBox (owner));
+            valueBox.reset();
+            valueBox.reset (lf.createSliderTextBox (owner));
+            owner.addAndMakeVisible (valueBox.get());
 
             valueBox->setWantsKeyboardFocus (false);
             valueBox->setText (previousTextBoxContent, dontSendNotification);
             valueBox->setTooltip (owner.getTooltip());
             updateTextBoxEnablement();
-            valueBox->addListener (this);
+            valueBox->onTextChange = [this] { textChanged(); };
 
             if (style == LinearBar || style == LinearBarVertical)
             {
@@ -593,36 +615,37 @@ public:
         }
         else
         {
-            valueBox = nullptr;
+            valueBox.reset();
         }
 
         if (style == IncDecButtons)
         {
-            owner.addAndMakeVisible (incButton = lf.createSliderButton (owner, true));
-            incButton->addListener (this);
+            incButton.reset (lf.createSliderButton (owner, true));
+            decButton.reset (lf.createSliderButton (owner, false));
 
-            owner.addAndMakeVisible (decButton = lf.createSliderButton (owner, false));
-            decButton->addListener (this);
+            auto tooltip = owner.getTooltip();
 
-            if (incDecButtonMode != incDecButtonsNotDraggable)
+            auto setupButton = [&] (Button& b, bool isIncrement)
             {
-                incButton->addMouseListener (&owner, false);
-                decButton->addMouseListener (&owner, false);
-            }
-            else
-            {
-                incButton->setRepeatSpeed (300, 100, 20);
-                decButton->setRepeatSpeed (300, 100, 20);
-            }
+                owner.addAndMakeVisible (b);
+                b.onClick = [this, isIncrement] { incrementOrDecrement (isIncrement ? normRange.interval : -normRange.interval); };
 
-            const String tooltip (owner.getTooltip());
-            incButton->setTooltip (tooltip);
-            decButton->setTooltip (tooltip);
+                if (incDecButtonMode != incDecButtonsNotDraggable)
+                    b.addMouseListener (&owner, false);
+                else
+                    b.setRepeatSpeed (300, 100, 20);
+
+                b.setTooltip (tooltip);
+                b.setAccessible (false);
+            };
+
+            setupButton (*incButton, true);
+            setupButton (*decButton, false);
         }
         else
         {
-            incButton = nullptr;
-            decButton = nullptr;
+            incButton.reset();
+            decButton.reset();
         }
 
         owner.setComponentEffect (lf.getSliderEffect (owner));
@@ -649,11 +672,11 @@ public:
             m.addSubMenu (TRANS ("Rotary mode"), rotaryMenu);
         }
 
-        m.showMenuAsync (PopupMenu::Options(),
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (owner).withMousePosition(),
                          ModalCallbackFunction::forComponent (sliderMenuCallback, &owner));
     }
 
-    static void sliderMenuCallback (const int result, Slider* slider)
+    static void sliderMenuCallback (int result, Slider* slider)
     {
         if (slider != nullptr)
         {
@@ -671,18 +694,15 @@ public:
 
     int getThumbIndexAt (const MouseEvent& e)
     {
-        const bool isTwoValue   = (style == TwoValueHorizontal   || style == TwoValueVertical);
-        const bool isThreeValue = (style == ThreeValueHorizontal || style == ThreeValueVertical);
-
-        if (isTwoValue || isThreeValue)
+        if (isTwoValue() || isThreeValue())
         {
-            const float mousePos = isVertical() ? e.position.y : e.position.x;
+            auto mousePos = isVertical() ? e.position.y : e.position.x;
 
-            const float normalPosDistance = std::abs (getLinearSliderPos (currentValue.getValue()) - mousePos);
-            const float minPosDistance    = std::abs (getLinearSliderPos (valueMin.getValue()) - 0.1f - mousePos);
-            const float maxPosDistance    = std::abs (getLinearSliderPos (valueMax.getValue()) + 0.1f - mousePos);
+            auto normalPosDistance = std::abs (getLinearSliderPos (currentValue.getValue()) - mousePos);
+            auto minPosDistance    = std::abs (getLinearSliderPos (valueMin.getValue()) + (isVertical() ? 0.1f : -0.1f) - mousePos);
+            auto maxPosDistance    = std::abs (getLinearSliderPos (valueMax.getValue()) + (isVertical() ? -0.1f : 0.1f) - mousePos);
 
-            if (isTwoValue)
+            if (isTwoValue())
                 return maxPosDistance <= minPosDistance ? 2 : 1;
 
             if (normalPosDistance >= minPosDistance && maxPosDistance >= minPosDistance)
@@ -698,46 +718,47 @@ public:
     //==============================================================================
     void handleRotaryDrag (const MouseEvent& e)
     {
-        const float dx = e.position.x - sliderRect.getCentreX();
-        const float dy = e.position.y - sliderRect.getCentreY();
+        auto dx = e.position.x - (float) sliderRect.getCentreX();
+        auto dy = e.position.y - (float) sliderRect.getCentreY();
 
         if (dx * dx + dy * dy > 25.0f)
         {
-            double angle = std::atan2 ((double) dx, (double) -dy);
-            while (angle < 0.0)
-                angle += double_Pi * 2.0;
+            auto angle = std::atan2 ((double) dx, (double) -dy);
 
-            if (rotaryStop && ! e.mouseWasClicked())
+            while (angle < 0.0)
+                angle += MathConstants<double>::twoPi;
+
+            if (rotaryParams.stopAtEnd && e.mouseWasDraggedSinceMouseDown())
             {
-                if (std::abs (angle - lastAngle) > double_Pi)
+                if (std::abs (angle - lastAngle) > MathConstants<double>::pi)
                 {
                     if (angle >= lastAngle)
-                        angle -= double_Pi * 2.0;
+                        angle -= MathConstants<double>::twoPi;
                     else
-                        angle += double_Pi * 2.0;
+                        angle += MathConstants<double>::twoPi;
                 }
 
                 if (angle >= lastAngle)
-                    angle = jmin (angle, (double) jmax (rotaryStart, rotaryEnd));
+                    angle = jmin (angle, (double) jmax (rotaryParams.startAngleRadians, rotaryParams.endAngleRadians));
                 else
-                    angle = jmax (angle, (double) jmin (rotaryStart, rotaryEnd));
+                    angle = jmax (angle, (double) jmin (rotaryParams.startAngleRadians, rotaryParams.endAngleRadians));
             }
             else
             {
-                while (angle < rotaryStart)
-                    angle += double_Pi * 2.0;
+                while (angle < rotaryParams.startAngleRadians)
+                    angle += MathConstants<double>::twoPi;
 
-                if (angle > rotaryEnd)
+                if (angle > rotaryParams.endAngleRadians)
                 {
-                    if (smallestAngleBetween (angle, rotaryStart)
-                         <= smallestAngleBetween (angle, rotaryEnd))
-                        angle = rotaryStart;
+                    if (smallestAngleBetween (angle, rotaryParams.startAngleRadians)
+                         <= smallestAngleBetween (angle, rotaryParams.endAngleRadians))
+                        angle = rotaryParams.startAngleRadians;
                     else
-                        angle = rotaryEnd;
+                        angle = rotaryParams.endAngleRadians;
                 }
             }
 
-            const double proportion = (angle - rotaryStart) / (rotaryEnd - rotaryStart);
+            auto proportion = (angle - rotaryParams.startAngleRadians) / (rotaryParams.endAngleRadians - rotaryParams.startAngleRadians);
             valueWhenLastDragged = owner.proportionOfLengthToValue (jlimit (0.0, 1.0, proportion));
             lastAngle = angle;
         }
@@ -745,7 +766,7 @@ public:
 
     void handleAbsoluteDrag (const MouseEvent& e)
     {
-        const float mousePos = (isHorizontal() || style == RotaryHorizontalDrag) ? e.position.x : e.position.y;
+        auto mousePos = (isHorizontal() || style == RotaryHorizontalDrag) ? e.position.x : e.position.y;
         double newPos = 0;
 
         if (style == RotaryHorizontalDrag
@@ -754,12 +775,12 @@ public:
             || ((style == LinearHorizontal || style == LinearVertical || style == LinearBar || style == LinearBarVertical)
                 && ! snapsToMousePos))
         {
-            const float mouseDiff = (style == RotaryHorizontalDrag
-                                        || style == LinearHorizontal
-                                        || style == LinearBar
-                                        || (style == IncDecButtons && incDecDragDirectionIsHorizontal()))
-                                      ? e.position.x - mouseDragStartPos.x
-                                      : mouseDragStartPos.y - e.position.y;
+            auto mouseDiff = (style == RotaryHorizontalDrag
+                                || style == LinearHorizontal
+                                || style == LinearBar
+                                || (style == IncDecButtons && incDecDragDirectionIsHorizontal()))
+                              ? e.position.x - mouseDragStartPos.x
+                              : mouseDragStartPos.y - e.position.y;
 
             newPos = owner.valueToProportionOfLength (valueOnMouseDown)
                        + mouseDiff * (1.0 / pixelsForFullDragExtent);
@@ -772,42 +793,45 @@ public:
         }
         else if (style == RotaryHorizontalVerticalDrag)
         {
-            const float mouseDiff = (e.position.x - mouseDragStartPos.x)
-                                      + (mouseDragStartPos.y - e.position.y);
+            auto mouseDiff = (e.position.x - mouseDragStartPos.x)
+                               + (mouseDragStartPos.y - e.position.y);
 
             newPos = owner.valueToProportionOfLength (valueOnMouseDown)
                        + mouseDiff * (1.0 / pixelsForFullDragExtent);
         }
         else
         {
-            newPos = (mousePos - sliderRegionStart) / (double) sliderRegionSize;
+            newPos = (mousePos - (float) sliderRegionStart) / (double) sliderRegionSize;
 
             if (isVertical())
                 newPos = 1.0 - newPos;
         }
 
-        valueWhenLastDragged = owner.proportionOfLengthToValue (jlimit (0.0, 1.0, newPos));
+        newPos = (isRotary() && ! rotaryParams.stopAtEnd) ? newPos - std::floor (newPos)
+                                                          : jlimit (0.0, 1.0, newPos);
+        valueWhenLastDragged = owner.proportionOfLengthToValue (newPos);
     }
 
     void handleVelocityDrag (const MouseEvent& e)
     {
-        const float mouseDiff = style == RotaryHorizontalVerticalDrag
-                                   ? (e.position.x - mousePosWhenLastDragged.x) + (mousePosWhenLastDragged.y - e.position.y)
-                                   : (isHorizontal()
-                                       || style == RotaryHorizontalDrag
-                                       || (style == IncDecButtons && incDecDragDirectionIsHorizontal()))
-                                         ? e.position.x - mousePosWhenLastDragged.x
-                                         : e.position.y - mousePosWhenLastDragged.y;
+        bool hasHorizontalStyle =
+            (isHorizontal() ||  style == RotaryHorizontalDrag
+                            || (style == IncDecButtons && incDecDragDirectionIsHorizontal()));
 
-        const double maxSpeed = jmax (200, sliderRegionSize);
-        double speed = jlimit (0.0, maxSpeed, (double) std::abs (mouseDiff));
+        auto mouseDiff = style == RotaryHorizontalVerticalDrag
+                            ? (e.position.x - mousePosWhenLastDragged.x) + (mousePosWhenLastDragged.y - e.position.y)
+                            : (hasHorizontalStyle ? e.position.x - mousePosWhenLastDragged.x
+                                                  : e.position.y - mousePosWhenLastDragged.y);
 
-        if (speed != 0)
+        auto maxSpeed = jmax (200.0, (double) sliderRegionSize);
+        auto speed = jlimit (0.0, maxSpeed, (double) std::abs (mouseDiff));
+
+        if (! approximatelyEqual (speed, 0.0))
         {
             speed = 0.2 * velocityModeSensitivity
-                      * (1.0 + std::sin (double_Pi * (1.5 + jmin (0.5, velocityModeOffset
-                                                                    + jmax (0.0, (double) (speed - velocityModeThreshold))
-                                                                        / maxSpeed))));
+                      * (1.0 + std::sin (MathConstants<double>::pi * (1.5 + jmin (0.5, velocityModeOffset
+                                                                                         + jmax (0.0, (double) (speed - velocityModeThreshold))
+                                                                                            / maxSpeed))));
 
             if (mouseDiff < 0)
                 speed = -speed;
@@ -816,9 +840,10 @@ public:
                  || (style == IncDecButtons && ! incDecDragDirectionIsHorizontal()))
                 speed = -speed;
 
-            const double currentPos = owner.valueToProportionOfLength (valueWhenLastDragged);
-
-            valueWhenLastDragged = owner.proportionOfLengthToValue (jlimit (0.0, 1.0, currentPos + speed));
+            auto newPos = owner.valueToProportionOfLength (valueWhenLastDragged) + speed;
+            newPos = (isRotary() && ! rotaryParams.stopAtEnd) ? newPos - std::floor (newPos)
+                                                              : jlimit (0.0, 1.0, newPos);
+            valueWhenLastDragged = owner.proportionOfLengthToValue (newPos);
 
             e.source.enableUnboundedMouseMovement (true, false);
         }
@@ -829,7 +854,8 @@ public:
         incDecDragged = false;
         useDragEvents = false;
         mouseDragStartPos = mousePosWhenLastDragged = e.position;
-        currentDrag = nullptr;
+        currentDrag.reset();
+        popupDisplay.reset();
 
         if (owner.isEnabled())
         {
@@ -838,11 +864,11 @@ public:
                 showPopupMenu();
             }
             else if (canDoubleClickToValue()
-                      && e.mods.withoutMouseButtons() == ModifierKeys (ModifierKeys::altModifier))
+                     && (singleClickModifiers != ModifierKeys() && e.mods.withoutMouseButtons() == singleClickModifiers))
             {
                 mouseDoubleClick();
             }
-            else if (maximum > minimum)
+            else if (normRange.end > normRange.start)
             {
                 useDragEvents = true;
 
@@ -851,30 +877,27 @@ public:
 
                 sliderBeingDragged = getThumbIndexAt (e);
 
-                minMaxDiff = (double) valueMax.getValue() - (double) valueMin.getValue();
+                minMaxDiff = static_cast<double> (valueMax.getValue()) - static_cast<double> (valueMin.getValue());
 
-                lastAngle = rotaryStart + (rotaryEnd - rotaryStart)
-                                            * owner.valueToProportionOfLength (currentValue.getValue());
+                if (! isTwoValue())
+                    lastAngle = rotaryParams.startAngleRadians
+                                    + (rotaryParams.endAngleRadians - rotaryParams.startAngleRadians)
+                                         * owner.valueToProportionOfLength (currentValue.getValue());
 
                 valueWhenLastDragged = (sliderBeingDragged == 2 ? valueMax
                                                                 : (sliderBeingDragged == 1 ? valueMin
                                                                                            : currentValue)).getValue();
                 valueOnMouseDown = valueWhenLastDragged;
 
-                if (popupDisplayEnabled)
+                if (showPopupOnDrag || showPopupOnHover)
                 {
-                    PopupDisplayComponent* const popup = new PopupDisplayComponent (owner);
-                    popupDisplay = popup;
+                    showPopupDisplay();
 
-                    if (parentForPopupDisplay != nullptr)
-                        parentForPopupDisplay->addChildComponent (popup);
-                    else
-                        popup->addToDesktop (0);
-
-                    popup->setVisible (true);
+                    if (popupDisplay != nullptr)
+                        popupDisplay->stopTimer();
                 }
 
-                currentDrag = new DragInProgress (*this);
+                currentDrag = std::make_unique<ScopedDragNotification> (owner);
                 mouseDrag (e);
             }
         }
@@ -882,7 +905,7 @@ public:
 
     void mouseDrag (const MouseEvent& e)
     {
-        if (useDragEvents && maximum > minimum
+        if (useDragEvents && normRange.end > normRange.start
              && ! ((style == LinearBar || style == LinearBarVertical)
                     && e.mouseWasClicked() && valueBox != nullptr && valueBox->isEditable()))
         {
@@ -896,14 +919,14 @@ public:
             {
                 if (style == IncDecButtons && ! incDecDragged)
                 {
-                    if (e.getDistanceFromDragStart() < 10 || e.mouseWasClicked())
+                    if (e.getDistanceFromDragStart() < 10 || ! e.mouseWasDraggedSinceMouseDown())
                         return;
 
                     incDecDragged = true;
                     mouseDragStartPos = e.position;
                 }
 
-                if (isAbsoluteDragMode (e.mods) || (maximum - minimum) / sliderRegionSize < interval)
+                if (isAbsoluteDragMode (e.mods) || (normRange.end - normRange.start) / sliderRegionSize < normRange.interval)
                 {
                     dragMode = absoluteDrag;
                     handleAbsoluteDrag (e);
@@ -915,7 +938,7 @@ public:
                 }
             }
 
-            valueWhenLastDragged = jlimit (minimum, maximum, valueWhenLastDragged);
+            valueWhenLastDragged = jlimit (normRange.start, normRange.end, valueWhenLastDragged);
 
             if (sliderBeingDragged == 0)
             {
@@ -930,7 +953,7 @@ public:
                 if (e.mods.isShiftDown())
                     setMaxValue (getMinValue() + minMaxDiff, dontSendNotification, true);
                 else
-                    minMaxDiff = (double) valueMax.getValue() - (double) valueMin.getValue();
+                    minMaxDiff = static_cast<double> (valueMax.getValue()) - static_cast<double> (valueMin.getValue());
             }
             else if (sliderBeingDragged == 2)
             {
@@ -940,7 +963,7 @@ public:
                 if (e.mods.isShiftDown())
                     setMinValue (getMaxValue() - minMaxDiff, dontSendNotification, true);
                 else
-                    minMaxDiff = (double) valueMax.getValue() - (double) valueMin.getValue();
+                    minMaxDiff = static_cast<double> (valueMax.getValue()) - static_cast<double> (valueMin.getValue());
             }
 
             mousePosWhenLastDragged = e.position;
@@ -951,16 +974,16 @@ public:
     {
         if (owner.isEnabled()
              && useDragEvents
-             && (maximum > minimum)
+             && (normRange.end > normRange.start)
              && (style != IncDecButtons || incDecDragged))
         {
             restoreMouseIfHidden();
 
-            if (sendChangeOnlyOnRelease && valueOnMouseDown != (double) currentValue.getValue())
+            if (sendChangeOnlyOnRelease && ! approximatelyEqual (valueOnMouseDown, static_cast<double> (currentValue.getValue())))
                 triggerChangeMessage (sendNotificationAsync);
 
-            currentDrag = nullptr;
-            popupDisplay = nullptr;
+            currentDrag.reset();
+            popupDisplay.reset();
 
             if (style == IncDecButtons)
             {
@@ -970,25 +993,133 @@ public:
         }
         else if (popupDisplay != nullptr)
         {
-            popupDisplay->startTimer (2000);
+            popupDisplay->startTimer (200);
         }
 
-        currentDrag = nullptr;
+        currentDrag.reset();
+    }
+
+    void mouseMove()
+    {
+        // this is a workaround for a bug where the popup display being dismissed triggers
+        // a mouse move causing it to never be hidden
+        auto shouldShowPopup = showPopupOnHover
+                                && (Time::getMillisecondCounterHiRes() - lastPopupDismissal) > 250;
+
+        if (shouldShowPopup
+             && ! isTwoValue()
+             && ! isThreeValue())
+        {
+            if (owner.isMouseOver (true))
+            {
+                if (popupDisplay == nullptr)
+                    showPopupDisplay();
+
+                if (popupDisplay != nullptr && popupHoverTimeout != -1)
+                    popupDisplay->startTimer (popupHoverTimeout);
+            }
+        }
+    }
+
+    void mouseExit()
+    {
+        popupDisplay.reset();
+    }
+
+    bool keyPressed (const KeyPress& key)
+    {
+        if (key.getModifiers().isAnyModifierKeyDown())
+            return false;
+
+        const auto getInterval = [this]
+        {
+            if (auto* accessibility = owner.getAccessibilityHandler())
+                if (auto* valueInterface = accessibility->getValueInterface())
+                    return valueInterface->getRange().getInterval();
+
+            return getStepSize (owner);
+        };
+
+        const auto valueChange = [&]
+        {
+            if (key == KeyPress::rightKey || key == KeyPress::upKey)
+                return getInterval();
+
+            if (key == KeyPress::leftKey || key == KeyPress::downKey)
+                return -getInterval();
+
+            return 0.0;
+        }();
+
+        if (approximatelyEqual (valueChange, 0.0))
+            return false;
+
+        setValue (getValue() + valueChange, sendNotificationSync);
+        return true;
+    }
+
+    void showPopupDisplay()
+    {
+        if (style == IncDecButtons)
+            return;
+
+        if (popupDisplay == nullptr)
+        {
+            popupDisplay.reset (new PopupDisplayComponent (owner, parentForPopupDisplay == nullptr));
+
+            if (parentForPopupDisplay != nullptr)
+                parentForPopupDisplay->addChildComponent (popupDisplay.get());
+            else
+                popupDisplay->addToDesktop (DesktopWindowOptions().withStyleFlags (ComponentPeer::windowIsTemporary
+                                                                                   | ComponentPeer::windowIgnoresKeyPresses
+                                                                                   | ComponentPeer::windowIgnoresMouseClicks)
+                                                                  .withAssociatedComponent (&owner));
+
+            updatePopupDisplay();
+            popupDisplay->setVisible (true);
+        }
+    }
+
+    void updatePopupDisplay()
+    {
+        if (popupDisplay == nullptr)
+            return;
+
+        const auto valueToShow = [this]
+        {
+            constexpr SliderStyle multiSliderStyles[] { SliderStyle::TwoValueHorizontal,
+                                                        SliderStyle::TwoValueVertical,
+                                                        SliderStyle::ThreeValueHorizontal,
+                                                        SliderStyle::ThreeValueVertical };
+
+            if (std::find (std::begin (multiSliderStyles), std::end (multiSliderStyles), style) == std::end (multiSliderStyles))
+                return getValue();
+
+            if (sliderBeingDragged == 2)
+                return getMaxValue();
+
+            if (sliderBeingDragged == 1)
+                return getMinValue();
+
+            return getValue();
+        }();
+
+        popupDisplay->updatePosition (owner.getTextFromValue (valueToShow));
     }
 
     bool canDoubleClickToValue() const
     {
         return doubleClickToValue
                 && style != IncDecButtons
-                && minimum <= doubleClickReturnValue
-                && maximum >= doubleClickReturnValue;
+                && normRange.start <= doubleClickReturnValue
+                && normRange.end >= doubleClickReturnValue;
     }
 
     void mouseDoubleClick()
     {
         if (canDoubleClickToValue())
         {
-            DragInProgress drag (*this);
+            ScopedDragNotification drag (owner);
             setValue (doubleClickReturnValue, sendNotificationSync);
         }
     }
@@ -996,11 +1127,14 @@ public:
     double getMouseWheelDelta (double value, double wheelAmount)
     {
         if (style == IncDecButtons)
-            return interval * wheelAmount;
+            return normRange.interval * wheelAmount;
 
-        const double proportionDelta = wheelAmount * 0.15f;
-        const double currentPos = owner.valueToProportionOfLength (value);
-        return owner.proportionOfLengthToValue (jlimit (0.0, 1.0, currentPos + proportionDelta)) - value;
+        auto proportionDelta = wheelAmount * 0.15;
+        auto currentPos = owner.valueToProportionOfLength (value);
+        auto newPos = currentPos + proportionDelta;
+        newPos = (isRotary() && ! rotaryParams.stopAtEnd) ? newPos - std::floor (newPos)
+                                                          : jlimit (0.0, 1.0, newPos);
+        return owner.proportionOfLengthToValue (newPos) - value;
     }
 
     bool mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& wheel)
@@ -1010,25 +1144,25 @@ public:
              && style != TwoValueVertical)
         {
             // sometimes duplicate wheel events seem to be sent, so since we're going to
-            // bump the value by a minimum of the interval, avoid doing this twice..
+            // bump the value by a minimum of the interval, avoid doing this twice
             if (e.eventTime != lastMouseWheelTime)
             {
                 lastMouseWheelTime = e.eventTime;
 
-                if (maximum > minimum && ! e.mods.isAnyMouseButtonDown())
+                if (normRange.end > normRange.start && ! e.mods.isAnyMouseButtonDown())
                 {
                     if (valueBox != nullptr)
                         valueBox->hideEditor (false);
 
-                    const double value = (double) currentValue.getValue();
-                    const double delta = getMouseWheelDelta (value, (std::abs (wheel.deltaX) > std::abs (wheel.deltaY)
-                                                                        ? -wheel.deltaX : wheel.deltaY)
-                                                                      * (wheel.isReversed ? -1.0f : 1.0f));
-                    if (delta != 0)
+                    auto value = static_cast<double> (currentValue.getValue());
+                    auto delta = getMouseWheelDelta (value, (std::abs (wheel.deltaX) > std::abs (wheel.deltaY)
+                                                                  ? -wheel.deltaX : wheel.deltaY)
+                                                               * (wheel.isReversed ? -1.0f : 1.0f));
+                    if (! approximatelyEqual (delta, 0.0))
                     {
-                        const double newValue = value + jmax (interval, std::abs (delta)) * (delta < 0 ? -1.0 : 1.0);
+                        auto newValue = value + jmax (normRange.interval, std::abs (delta)) * (delta < 0 ? -1.0 : 1.0);
 
-                        DragInProgress drag (*this);
+                        ScopedDragNotification drag (owner);
                         setValue (owner.snapValue (newValue, notDragging), sendNotificationSync);
                     }
                 }
@@ -1048,31 +1182,28 @@ public:
 
     bool isAbsoluteDragMode (ModifierKeys mods) const
     {
-        return isVelocityBased == (userKeyOverridesVelocity
-                                    && mods.testFlags (ModifierKeys::ctrlAltCommandModifiers));
+        return isVelocityBased == (userKeyOverridesVelocity && mods.testFlags (modifierToSwapModes));
     }
 
     void restoreMouseIfHidden()
     {
-        const Array<MouseInputSource>& mouseSources = Desktop::getInstance().getMouseSources();
-
-        for (MouseInputSource* mi = mouseSources.begin(), * const e = mouseSources.end(); mi != e; ++mi)
+        for (auto& ms : Desktop::getInstance().getMouseSources())
         {
-            if (mi->isUnboundedMouseMovementEnabled())
+            if (ms.isUnboundedMouseMovementEnabled())
             {
-                mi->enableUnboundedMouseMovement (false);
+                ms.enableUnboundedMouseMovement (false);
 
-                const double pos = sliderBeingDragged == 2 ? getMaxValue()
-                                                           : (sliderBeingDragged == 1 ? getMinValue()
-                                                                                      : (double) currentValue.getValue());
+                auto pos = sliderBeingDragged == 2 ? getMaxValue()
+                                                   : (sliderBeingDragged == 1 ? getMinValue()
+                                                                              : static_cast<double> (currentValue.getValue()));
                 Point<float> mousePos;
 
                 if (isRotary())
                 {
-                    mousePos = mi->getLastMouseDownPosition();
+                    mousePos = ms.getLastMouseDownPosition();
 
-                    const float delta = (float) (pixelsForFullDragExtent * (owner.valueToProportionOfLength (valueOnMouseDown)
-                                                                                - owner.valueToProportionOfLength (pos)));
+                    auto delta = (float) (pixelsForFullDragExtent * (owner.valueToProportionOfLength (valueOnMouseDown)
+                                                                       - owner.valueToProportionOfLength (pos)));
 
                     if (style == RotaryHorizontalDrag)      mousePos += Point<float> (-delta, 0.0f);
                     else if (style == RotaryVerticalDrag)   mousePos += Point<float> (0.0f, delta);
@@ -1084,13 +1215,13 @@ public:
                 }
                 else
                 {
-                    const float pixelPos = (float) getLinearSliderPos (pos);
+                    auto pixelPos = (float) getLinearSliderPos (pos);
 
-                    mousePos = owner.localPointToGlobal (Point<float> (isHorizontal() ? pixelPos : (owner.getWidth() / 2.0f),
-                                                                       isVertical()   ? pixelPos : (owner.getHeight() / 2.0f)));
+                    mousePos = owner.localPointToGlobal (Point<float> (isHorizontal() ? pixelPos : ((float) owner.getWidth()  / 2.0f),
+                                                                       isVertical()   ? pixelPos : ((float) owner.getHeight() / 2.0f)));
                 }
 
-                mi->setScreenPosition (mousePos);
+                const_cast <MouseInputSource&> (ms).setScreenPosition (mousePos);
             }
         }
     }
@@ -1102,13 +1233,14 @@ public:
         {
             if (isRotary())
             {
-                const float sliderPos = (float) owner.valueToProportionOfLength (lastCurrentValue);
+                auto sliderPos = (float) owner.valueToProportionOfLength (lastCurrentValue);
                 jassert (sliderPos >= 0 && sliderPos <= 1.0f);
 
                 lf.drawRotarySlider (g,
                                      sliderRect.getX(), sliderRect.getY(),
                                      sliderRect.getWidth(), sliderRect.getHeight(),
-                                     sliderPos, rotaryStart, rotaryEnd, owner);
+                                     sliderPos, rotaryParams.startAngleRadians,
+                                     rotaryParams.endAngleRadians, owner);
             }
             else
             {
@@ -1120,20 +1252,13 @@ public:
                                      getLinearSliderPos (lastValueMax),
                                      style, owner);
             }
-
-            if ((style == LinearBar || style == LinearBarVertical) && valueBox == nullptr)
-            {
-                g.setColour (owner.findColour (Slider::textBoxOutlineColourId));
-                g.drawRect (0, 0, owner.getWidth(), owner.getHeight(), 1);
-            }
         }
     }
 
     //==============================================================================
     void resized (LookAndFeel& lf)
     {
-        SliderLayout layout = lf.getSliderLayout (owner);
-
+        auto layout = lf.getSliderLayout (owner);
         sliderRect = layout.sliderBounds;
 
         if (valueBox != nullptr)
@@ -1156,10 +1281,9 @@ public:
     }
 
     //==============================================================================
-
     void resizeIncDecButtons()
     {
-        Rectangle<int> buttonRect (sliderRect);
+        auto buttonRect = sliderRect;
 
         if (textBoxPos == TextBoxLeft || textBoxPos == TextBoxRight)
             buttonRect.expand (-2, 0);
@@ -1188,57 +1312,73 @@ public:
     Slider& owner;
     SliderStyle style;
 
-    ListenerList <SliderListener> listeners;
+    ListenerList<Slider::Listener> listeners;
     Value currentValue, valueMin, valueMax;
-    double lastCurrentValue, lastValueMin, lastValueMax;
-    double minimum, maximum, interval, doubleClickReturnValue;
-    double valueWhenLastDragged, valueOnMouseDown, skewFactor, lastAngle;
-    double velocityModeSensitivity, velocityModeOffset, minMaxDiff;
-    int velocityModeThreshold;
-    float rotaryStart, rotaryEnd;
+    double lastCurrentValue = 0, lastValueMin = 0, lastValueMax = 0;
+    NormalisableRange<double> normRange { 0.0, 10.0 };
+    double doubleClickReturnValue = 0;
+    double valueWhenLastDragged = 0, valueOnMouseDown = 0, lastAngle = 0;
+    double velocityModeSensitivity = 1.0, velocityModeOffset = 0, minMaxDiff = 0;
+    int velocityModeThreshold = 1;
+    RotaryParameters rotaryParams;
     Point<float> mouseDragStartPos, mousePosWhenLastDragged;
-    int sliderRegionStart, sliderRegionSize;
-    int sliderBeingDragged;
-    int pixelsForFullDragExtent;
+    int sliderRegionStart = 0, sliderRegionSize = 1;
+    int sliderBeingDragged = -1;
+    int pixelsForFullDragExtent = 250;
     Time lastMouseWheelTime;
     Rectangle<int> sliderRect;
-    ScopedPointer<DragInProgress> currentDrag;
+    std::unique_ptr<ScopedDragNotification> currentDrag;
 
     TextEntryBoxPosition textBoxPos;
     String textSuffix;
-    int numDecimalPlaces;
-    int textBoxWidth, textBoxHeight;
-    IncDecButtonMode incDecButtonMode;
+    int numDecimalPlaces = 7;
+    int fixedNumDecimalPlaces = -1;
+    int textBoxWidth = 80, textBoxHeight = 20;
+    IncDecButtonMode incDecButtonMode = incDecButtonsNotDraggable;
+    ModifierKeys::Flags modifierToSwapModes = ModifierKeys::ctrlAltCommandModifiers;
 
-    bool editableText;
-    bool doubleClickToValue;
-    bool isVelocityBased;
-    bool userKeyOverridesVelocity;
-    bool rotaryStop;
-    bool incDecButtonsSideBySide;
-    bool sendChangeOnlyOnRelease;
-    bool popupDisplayEnabled;
-    bool menuEnabled;
-    bool useDragEvents;
-    bool incDecDragged;
-    bool scrollWheelEnabled;
-    bool snapsToMousePos;
+    bool editableText = true;
+    bool doubleClickToValue = false;
+    bool isVelocityBased = false;
+    bool userKeyOverridesVelocity = true;
+    bool incDecButtonsSideBySide = false;
+    bool sendChangeOnlyOnRelease = false;
+    bool showPopupOnDrag = false;
+    bool showPopupOnHover = false;
+    bool menuEnabled = false;
+    bool useDragEvents = false;
+    bool incDecDragged = false;
+    bool scrollWheelEnabled = true;
+    bool snapsToMousePos = true;
 
-    ScopedPointer<Label> valueBox;
-    ScopedPointer<Button> incButton, decButton;
+    int popupHoverTimeout = 2000;
+    double lastPopupDismissal = 0.0;
+
+    ModifierKeys singleClickModifiers;
+
+    std::unique_ptr<Label> valueBox;
+    std::unique_ptr<Button> incButton, decButton;
 
     //==============================================================================
-    class PopupDisplayComponent  : public BubbleComponent,
-                                   public Timer
+    struct PopupDisplayComponent final : public BubbleComponent,
+                                         public Timer
     {
-    public:
-        PopupDisplayComponent (Slider& s)
+        PopupDisplayComponent (Slider& s, bool isOnDesktop)
             : owner (s),
               font (s.getLookAndFeel().getSliderPopupFont (s))
         {
+            if (isOnDesktop)
+                setTransform (AffineTransform::scale (Component::getApproximateScaleFactorForComponent (&s)));
+
             setAlwaysOnTop (true);
             setAllowedPlacement (owner.getLookAndFeel().getSliderPopupPlacement (s));
             setLookAndFeel (&s.getLookAndFeel());
+        }
+
+        ~PopupDisplayComponent() override
+        {
+            if (owner.pimpl != nullptr)
+                owner.pimpl->lastPopupDismissal = Time::getMillisecondCounterHiRes();
         }
 
         void paintContent (Graphics& g, int w, int h) override
@@ -1250,7 +1390,7 @@ public:
 
         void getContentSize (int& w, int& h) override
         {
-            w = font.getStringWidth (text) + 18;
+            w = GlyphArrangement::getStringWidthInt (font, text) + 18;
             h = (int) (font.getHeight() * 1.6f);
         }
 
@@ -1263,10 +1403,12 @@ public:
 
         void timerCallback() override
         {
-            owner.pimpl->popupDisplay = nullptr;
+            stopTimer();
+            owner.pimpl->popupDisplay.reset();
         }
 
     private:
+        //==============================================================================
         Slider& owner;
         Font font;
         String text;
@@ -1274,18 +1416,30 @@ public:
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PopupDisplayComponent)
     };
 
-    ScopedPointer<PopupDisplayComponent> popupDisplay;
-    Component* parentForPopupDisplay;
+    std::unique_ptr<PopupDisplayComponent> popupDisplay;
+    Component* parentForPopupDisplay = nullptr;
 
     //==============================================================================
-    static double smallestAngleBetween (const double a1, const double a2) noexcept
+    static double smallestAngleBetween (double a1, double a2) noexcept
     {
         return jmin (std::abs (a1 - a2),
-                     std::abs (a1 + double_Pi * 2.0 - a2),
-                     std::abs (a2 + double_Pi * 2.0 - a1));
+                     std::abs (a1 + MathConstants<double>::twoPi - a2),
+                     std::abs (a2 + MathConstants<double>::twoPi - a1));
     }
 };
 
+//==============================================================================
+Slider::ScopedDragNotification::ScopedDragNotification (Slider& s)
+    : sliderBeingDragged (s)
+{
+    sliderBeingDragged.pimpl->sendDragStart();
+}
+
+Slider::ScopedDragNotification::~ScopedDragNotification()
+{
+    if (sliderBeingDragged.pimpl != nullptr)
+        sliderBeingDragged.pimpl->sendDragEnd();
+}
 
 //==============================================================================
 Slider::Slider()
@@ -1308,7 +1462,7 @@ void Slider::init (SliderStyle style, TextEntryBoxPosition textBoxPos)
     setWantsKeyboardFocus (false);
     setRepaintsOnMouseActivity (true);
 
-    pimpl = new Pimpl (*this, style, textBoxPos);
+    pimpl.reset (new Pimpl (*this, style, textBoxPos));
 
     Slider::lookAndFeelChanged();
     updateText();
@@ -1319,16 +1473,31 @@ void Slider::init (SliderStyle style, TextEntryBoxPosition textBoxPos)
 Slider::~Slider() {}
 
 //==============================================================================
-void Slider::addListener (SliderListener* const listener)       { pimpl->listeners.add (listener); }
-void Slider::removeListener (SliderListener* const listener)    { pimpl->listeners.remove (listener); }
+void Slider::addListener (Listener* l)       { pimpl->listeners.add (l); }
+void Slider::removeListener (Listener* l)    { pimpl->listeners.remove (l); }
 
 //==============================================================================
 Slider::SliderStyle Slider::getSliderStyle() const noexcept     { return pimpl->style; }
-void Slider::setSliderStyle (const SliderStyle newStyle)        { pimpl->setSliderStyle (newStyle); }
+void Slider::setSliderStyle (SliderStyle newStyle)              { pimpl->setSliderStyle (newStyle); }
 
-void Slider::setRotaryParameters (const float startAngleRadians, const float endAngleRadians, const bool stopAtEnd)
+void Slider::setRotaryParameters (RotaryParameters p) noexcept
 {
-    pimpl->setRotaryParameters (startAngleRadians, endAngleRadians, stopAtEnd);
+    // make sure the values are sensible
+    jassert (p.startAngleRadians >= 0 && p.endAngleRadians >= 0);
+    jassert (p.startAngleRadians < MathConstants<float>::pi * 4.0f
+              && p.endAngleRadians < MathConstants<float>::pi * 4.0f);
+
+    pimpl->rotaryParams = p;
+}
+
+void Slider::setRotaryParameters (float startAngleRadians, float endAngleRadians, bool stopAtEnd) noexcept
+{
+    setRotaryParameters ({ startAngleRadians, endAngleRadians, stopAtEnd });
+}
+
+Slider::RotaryParameters Slider::getRotaryParameters() const noexcept
+{
+    return pimpl->rotaryParams;
 }
 
 void Slider::setVelocityBasedMode (bool vb)                 { pimpl->isVelocityBased = vb; }
@@ -1338,41 +1507,48 @@ int Slider::getVelocityThreshold() const noexcept           { return pimpl->velo
 double Slider::getVelocitySensitivity() const noexcept      { return pimpl->velocityModeSensitivity; }
 double Slider::getVelocityOffset() const noexcept           { return pimpl->velocityModeOffset; }
 
-void Slider::setVelocityModeParameters (const double sensitivity, const int threshold,
-                                        const double offset, const bool userCanPressKeyToSwapMode)
+void Slider::setVelocityModeParameters (double sensitivity, int threshold,
+                                        double offset, bool userCanPressKeyToSwapMode,
+                                        ModifierKeys::Flags modifierToSwapModes)
 {
     jassert (threshold >= 0);
     jassert (sensitivity > 0);
     jassert (offset >= 0);
 
-    pimpl->setVelocityModeParameters (sensitivity, threshold, offset, userCanPressKeyToSwapMode);
+    pimpl->setVelocityModeParameters (sensitivity, threshold, offset,
+                                      userCanPressKeyToSwapMode, modifierToSwapModes);
 }
 
-double Slider::getSkewFactor() const noexcept               { return pimpl->skewFactor; }
-void Slider::setSkewFactor (const double factor)            { pimpl->skewFactor = factor; }
+double Slider::getSkewFactor() const noexcept               { return pimpl->normRange.skew; }
+bool Slider::isSymmetricSkew() const noexcept               { return pimpl->normRange.symmetricSkew; }
 
-void Slider::setSkewFactorFromMidPoint (const double sliderValueToShowAtMidPoint)
+void Slider::setSkewFactor (double factor, bool symmetricSkew)
 {
-    pimpl->setSkewFactorFromMidPoint (sliderValueToShowAtMidPoint);
+    pimpl->normRange.skew = factor;
+    pimpl->normRange.symmetricSkew = symmetricSkew;
+}
+
+void Slider::setSkewFactorFromMidPoint (double sliderValueToShowAtMidPoint)
+{
+    pimpl->normRange.setSkewForCentre (sliderValueToShowAtMidPoint);
 }
 
 int Slider::getMouseDragSensitivity() const noexcept        { return pimpl->pixelsForFullDragExtent; }
 
-void Slider::setMouseDragSensitivity (const int distanceForFullScaleDrag)
+void Slider::setMouseDragSensitivity (int distanceForFullScaleDrag)
 {
     jassert (distanceForFullScaleDrag > 0);
 
     pimpl->pixelsForFullDragExtent = distanceForFullScaleDrag;
 }
 
-void Slider::setIncDecButtonsMode (const IncDecButtonMode mode)             { pimpl->setIncDecButtonsMode (mode); }
+void Slider::setIncDecButtonsMode (IncDecButtonMode mode)                   { pimpl->setIncDecButtonsMode (mode); }
 
 Slider::TextEntryBoxPosition Slider::getTextBoxPosition() const noexcept    { return pimpl->textBoxPos; }
 int Slider::getTextBoxWidth() const noexcept                                { return pimpl->textBoxWidth; }
 int Slider::getTextBoxHeight() const noexcept                               { return pimpl->textBoxHeight; }
 
-void Slider::setTextBoxStyle (const TextEntryBoxPosition newPosition, const bool isReadOnly,
-                              const int textEntryBoxWidth, const int textEntryBoxHeight)
+void Slider::setTextBoxStyle (TextEntryBoxPosition newPosition, bool isReadOnly, int textEntryBoxWidth, int textEntryBoxHeight)
 {
     pimpl->setTextBoxStyle (newPosition, isReadOnly, textEntryBoxWidth, textEntryBoxHeight);
 }
@@ -1380,20 +1556,22 @@ void Slider::setTextBoxStyle (const TextEntryBoxPosition newPosition, const bool
 bool Slider::isTextBoxEditable() const noexcept                     { return pimpl->editableText; }
 void Slider::setTextBoxIsEditable (const bool shouldBeEditable)     { pimpl->setTextBoxIsEditable (shouldBeEditable); }
 void Slider::showTextBox()                                          { pimpl->showTextBox(); }
-void Slider::hideTextBox (const bool discardCurrentEditorContents)  { pimpl->hideTextBox (discardCurrentEditorContents); }
+void Slider::hideTextBox (bool discardCurrentEditorContents)        { pimpl->hideTextBox (discardCurrentEditorContents); }
 
 void Slider::setChangeNotificationOnlyOnRelease (bool onlyNotifyOnRelease)
 {
     pimpl->sendChangeOnlyOnRelease = onlyNotifyOnRelease;
 }
 
-bool Slider::getSliderSnapsToMousePosition() const noexcept                 { return pimpl->snapsToMousePos; }
-void Slider::setSliderSnapsToMousePosition (const bool shouldSnapToMouse)   { pimpl->snapsToMousePos = shouldSnapToMouse; }
+bool Slider::getSliderSnapsToMousePosition() const noexcept           { return pimpl->snapsToMousePos; }
+void Slider::setSliderSnapsToMousePosition (bool shouldSnapToMouse)   { pimpl->snapsToMousePos = shouldSnapToMouse; }
 
-void Slider::setPopupDisplayEnabled (const bool enabled, Component* const parentComponentToUse)
+void Slider::setPopupDisplayEnabled (bool showOnDrag, bool showOnHover, Component* parent, int hoverTimeout)
 {
-    pimpl->popupDisplayEnabled = enabled;
-    pimpl->parentForPopupDisplay = parentComponentToUse;
+    pimpl->showPopupOnDrag = showOnDrag;
+    pimpl->showPopupOnHover = showOnHover;
+    pimpl->parentForPopupDisplay = parent;
+    pimpl->popupHoverTimeout = hoverTimeout;
 }
 
 Component* Slider::getCurrentPopupDisplay() const noexcept      { return pimpl->popupDisplay.get(); }
@@ -1404,22 +1582,22 @@ void Slider::lookAndFeelChanged()   { pimpl->lookAndFeelChanged (getLookAndFeel(
 void Slider::enablementChanged()    { repaint(); pimpl->updateTextBoxEnablement(); }
 
 //==============================================================================
-double Slider::getMaximum() const noexcept      { return pimpl->maximum; }
-double Slider::getMinimum() const noexcept      { return pimpl->minimum; }
-double Slider::getInterval() const noexcept     { return pimpl->interval; }
+NormalisableRange<double> Slider::getNormalisableRange() const noexcept { return pimpl->normRange; }
+Range<double> Slider::getRange() const noexcept                         { return { pimpl->normRange.start, pimpl->normRange.end }; }
+double Slider::getMaximum() const noexcept                              { return pimpl->normRange.end; }
+double Slider::getMinimum() const noexcept                              { return pimpl->normRange.start; }
+double Slider::getInterval() const noexcept                             { return pimpl->normRange.interval; }
 
-void Slider::setRange (double newMin, double newMax, double newInt)
-{
-    pimpl->setRange (newMin, newMax, newInt);
-}
+void Slider::setRange (double newMin, double newMax, double newInt)      { pimpl->setRange (newMin, newMax, newInt); }
+void Slider::setRange (Range<double> newRange, double newInt)            { pimpl->setRange (newRange.getStart(), newRange.getEnd(), newInt); }
+void Slider::setNormalisableRange (NormalisableRange<double> newRange)   { pimpl->setNormalisableRange (newRange); }
 
-Value& Slider::getValueObject() noexcept        { return pimpl->currentValue; }
-Value& Slider::getMinValueObject() noexcept     { return pimpl->valueMin; }
-Value& Slider::getMaxValueObject() noexcept     { return pimpl->valueMax; }
+double Slider::getValue() const                  { return pimpl->getValue(); }
+Value& Slider::getValueObject() noexcept         { return pimpl->currentValue; }
+Value& Slider::getMinValueObject() noexcept      { return pimpl->valueMin; }
+Value& Slider::getMaxValueObject() noexcept      { return pimpl->valueMax; }
 
-double Slider::getValue() const                 { return pimpl->getValue(); }
-
-void Slider::setValue (double newValue, const NotificationType notification)
+void Slider::setValue (double newValue, NotificationType notification)
 {
     pimpl->setValue (newValue, notification);
 }
@@ -1427,25 +1605,26 @@ void Slider::setValue (double newValue, const NotificationType notification)
 double Slider::getMinValue() const      { return pimpl->getMinValue(); }
 double Slider::getMaxValue() const      { return pimpl->getMaxValue(); }
 
-void Slider::setMinValue (double newValue, const NotificationType notification, bool allowNudgingOfOtherValues)
+void Slider::setMinValue (double newValue, NotificationType notification, bool allowNudgingOfOtherValues)
 {
     pimpl->setMinValue (newValue, notification, allowNudgingOfOtherValues);
 }
 
-void Slider::setMaxValue (double newValue, const NotificationType notification, bool allowNudgingOfOtherValues)
+void Slider::setMaxValue (double newValue, NotificationType notification, bool allowNudgingOfOtherValues)
 {
     pimpl->setMaxValue (newValue, notification, allowNudgingOfOtherValues);
 }
 
-void Slider::setMinAndMaxValues (double newMinValue, double newMaxValue, const NotificationType notification)
+void Slider::setMinAndMaxValues (double newMinValue, double newMaxValue, NotificationType notification)
 {
     pimpl->setMinAndMaxValues (newMinValue, newMaxValue, notification);
 }
 
-void Slider::setDoubleClickReturnValue (bool isDoubleClickEnabled,  double valueToSetOnDoubleClick)
+void Slider::setDoubleClickReturnValue (bool isDoubleClickEnabled,  double valueToSetOnDoubleClick, ModifierKeys mods)
 {
     pimpl->doubleClickToValue = isDoubleClickEnabled;
     pimpl->doubleClickReturnValue = valueToSetOnDoubleClick;
+    pimpl->singleClickModifiers = mods;
 }
 
 double Slider::getDoubleClickReturnValue() const noexcept       { return pimpl->doubleClickReturnValue; }
@@ -1468,18 +1647,29 @@ String Slider::getTextValueSuffix() const
 
 String Slider::getTextFromValue (double v)
 {
-    if (getNumDecimalPlacesToDisplay() > 0)
-        return String (v, getNumDecimalPlacesToDisplay()) + getTextValueSuffix();
+    auto getText = [this] (double val)
+    {
+        if (textFromValueFunction != nullptr)
+            return textFromValueFunction (val);
 
-    return String (roundToInt (v)) + getTextValueSuffix();
+        if (getNumDecimalPlacesToDisplay() > 0)
+            return String (val, getNumDecimalPlacesToDisplay());
+
+        return String (roundToInt (val));
+    };
+
+    return getText (v) + getTextValueSuffix();
 }
 
 double Slider::getValueFromText (const String& text)
 {
-    String t (text.trimStart());
+    auto t = text.trimStart();
 
     if (t.endsWith (getTextValueSuffix()))
         t = t.substring (0, t.length() - getTextValueSuffix().length());
+
+    if (valueFromTextFunction != nullptr)
+        return valueFromTextFunction (t);
 
     while (t.startsWithChar ('+'))
         t = t.substring (1).trimStart();
@@ -1490,20 +1680,12 @@ double Slider::getValueFromText (const String& text)
 
 double Slider::proportionOfLengthToValue (double proportion)
 {
-    const double skew = getSkewFactor();
-
-    if (skew != 1.0 && proportion > 0.0)
-        proportion = exp (log (proportion) / skew);
-
-    return getMinimum() + (getMaximum() - getMinimum()) * proportion;
+    return pimpl->normRange.convertFrom0to1 (proportion);
 }
 
 double Slider::valueToProportionOfLength (double value)
 {
-    const double n = (value - getMinimum()) / (getMaximum() - getMinimum());
-    const double skew = getSkewFactor();
-
-    return skew == 1.0 ? n : pow (n, skew);
+    return pimpl->normRange.convertTo0to1 (value);
 }
 
 double Slider::snapValue (double attemptedValue, DragMode)
@@ -1511,25 +1693,36 @@ double Slider::snapValue (double attemptedValue, DragMode)
     return attemptedValue;
 }
 
-int Slider::getNumDecimalPlacesToDisplay() const noexcept    { return pimpl->numDecimalPlaces; }
+int Slider::getNumDecimalPlacesToDisplay() const noexcept
+{
+    return pimpl->getNumDecimalPlacesToDisplay();
+}
+
+void Slider::setNumDecimalPlacesToDisplay (int decimalPlacesToDisplay)
+{
+    pimpl->setNumDecimalPlacesToDisplay (decimalPlacesToDisplay);
+    updateText();
+}
 
 //==============================================================================
-int Slider::getThumbBeingDragged() const noexcept            { return pimpl->sliderBeingDragged; }
-
+int Slider::getThumbBeingDragged() const noexcept           { return pimpl->sliderBeingDragged; }
 void Slider::startedDragging() {}
 void Slider::stoppedDragging() {}
 void Slider::valueChanged() {}
 
 //==============================================================================
-void Slider::setPopupMenuEnabled (const bool menuEnabled)   { pimpl->menuEnabled = menuEnabled; }
-void Slider::setScrollWheelEnabled (const bool enabled)     { pimpl->scrollWheelEnabled = enabled; }
+void Slider::setPopupMenuEnabled (bool menuEnabled)         { pimpl->menuEnabled = menuEnabled; }
+void Slider::setScrollWheelEnabled (bool enabled)           { pimpl->scrollWheelEnabled = enabled; }
 
+bool Slider::isScrollWheelEnabled() const noexcept          { return pimpl->scrollWheelEnabled; }
 bool Slider::isHorizontal() const noexcept                  { return pimpl->isHorizontal(); }
 bool Slider::isVertical() const noexcept                    { return pimpl->isVertical(); }
 bool Slider::isRotary() const noexcept                      { return pimpl->isRotary(); }
 bool Slider::isBar() const noexcept                         { return pimpl->isBar(); }
+bool Slider::isTwoValue() const noexcept                    { return pimpl->isTwoValue(); }
+bool Slider::isThreeValue() const noexcept                  { return pimpl->isThreeValue(); }
 
-float Slider::getPositionOfValue (const double value) const { return pimpl->getPositionOfValue (value); }
+float Slider::getPositionOfValue (double value) const       { return pimpl->getPositionOfValue (value); }
 
 //==============================================================================
 void Slider::paint (Graphics& g)        { pimpl->paint (g, getLookAndFeel()); }
@@ -1538,7 +1731,16 @@ void Slider::resized()                  { pimpl->resized (getLookAndFeel()); }
 void Slider::focusOfChildComponentChanged (FocusChangeType)     { repaint(); }
 
 void Slider::mouseDown (const MouseEvent& e)    { pimpl->mouseDown (e); }
-void Slider::mouseUp (const MouseEvent&)        { pimpl->mouseUp(); }
+void Slider::mouseUp   (const MouseEvent&)      { pimpl->mouseUp(); }
+void Slider::mouseMove (const MouseEvent&)      { pimpl->mouseMove(); }
+void Slider::mouseExit (const MouseEvent&)      { pimpl->mouseExit(); }
+
+// If popup display is enabled and set to show on mouse hover, this makes sure
+// it is shown when dragging the mouse over a slider and releasing
+void Slider::mouseEnter (const MouseEvent&)     { pimpl->mouseMove(); }
+
+/** @internal */
+bool Slider::keyPressed (const KeyPress& k)     { return pimpl->keyPressed (k); }
 
 void Slider::modifierKeysChanged (const ModifierKeys& modifiers)
 {
@@ -1563,3 +1765,76 @@ void Slider::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& wheel
     if (! (isEnabled() && pimpl->mouseWheelMove (e, wheel)))
         Component::mouseWheelMove (e, wheel);
 }
+
+//==============================================================================
+class SliderAccessibilityHandler final : public AccessibilityHandler
+{
+public:
+    explicit SliderAccessibilityHandler (Slider& sliderToWrap)
+        : AccessibilityHandler (sliderToWrap,
+                                AccessibilityRole::slider,
+                                AccessibilityActions{},
+                                AccessibilityHandler::Interfaces { std::make_unique<ValueInterface> (sliderToWrap) }),
+          slider (sliderToWrap)
+    {
+    }
+
+    String getHelp() const override   { return slider.getTooltip(); }
+
+private:
+    class ValueInterface final : public AccessibilityValueInterface
+    {
+    public:
+        explicit ValueInterface (Slider& sliderToWrap)
+            : slider (sliderToWrap),
+              useMaxValue (slider.isTwoValue())
+        {
+        }
+
+        bool isReadOnly() const override  { return false; }
+
+        double getCurrentValue() const override
+        {
+            return useMaxValue ? slider.getMaximum()
+                               : slider.getValue();
+        }
+
+        void setValue (double newValue) override
+        {
+            Slider::ScopedDragNotification drag (slider);
+
+            if (useMaxValue)
+                slider.setMaxValue (newValue, sendNotificationSync);
+            else
+                slider.setValue (newValue, sendNotificationSync);
+        }
+
+        String getCurrentValueAsString() const override          { return slider.getTextFromValue (getCurrentValue()); }
+        void setValueAsString (const String& newValue) override  { setValue (slider.getValueFromText (newValue)); }
+
+        AccessibleValueRange getRange() const override
+        {
+            return { { slider.getMinimum(), slider.getMaximum() },
+                     getStepSize (slider) };
+        }
+
+    private:
+        Slider& slider;
+        const bool useMaxValue;
+
+        //==============================================================================
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ValueInterface)
+    };
+
+    Slider& slider;
+
+    //==============================================================================
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SliderAccessibilityHandler)
+};
+
+std::unique_ptr<AccessibilityHandler> Slider::createAccessibilityHandler()
+{
+    return std::make_unique<SliderAccessibilityHandler> (*this);
+}
+
+} // namespace juce

@@ -1,71 +1,117 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-MPEZoneLayout::MPEZoneLayout() noexcept
+namespace juce
+{
+
+MPEZoneLayout::MPEZoneLayout (MPEZone lower, MPEZone upper)
+    : lowerZone (lower), upperZone (upper)
 {
 }
 
-//==============================================================================
-bool MPEZoneLayout::addZone (MPEZone newZone)
+MPEZoneLayout::MPEZoneLayout (MPEZone zone)
+    : lowerZone (zone.isLowerZone() ? zone : MPEZone()),
+      upperZone (! zone.isLowerZone() ? zone : MPEZone())
 {
-    bool noOtherZonesModified = true;
+}
 
-    for (int i = zones.size(); --i >= 0;)
+
+MPEZoneLayout::MPEZoneLayout (const MPEZoneLayout& other)
+    : lowerZone (other.lowerZone),
+      upperZone (other.upperZone)
+{
+}
+
+MPEZoneLayout& MPEZoneLayout::operator= (const MPEZoneLayout& other)
+{
+    lowerZone = other.lowerZone;
+    upperZone = other.upperZone;
+
+    sendLayoutChangeMessage();
+
+    return *this;
+}
+
+void MPEZoneLayout::sendLayoutChangeMessage()
+{
+    listeners.call ([this] (Listener& l) { l.zoneLayoutChanged (*this); });
+}
+
+//==============================================================================
+void MPEZoneLayout::setZone (bool isLower, int numMemberChannels, int perNotePitchbendRange, int masterPitchbendRange) noexcept
+{
+    checkAndLimitZoneParameters (0, 15,  numMemberChannels);
+    checkAndLimitZoneParameters (0, 96,  perNotePitchbendRange);
+    checkAndLimitZoneParameters (0, 96,  masterPitchbendRange);
+
+    if (isLower)
+        lowerZone = { MPEZone::Type::lower, numMemberChannels, perNotePitchbendRange, masterPitchbendRange };
+    else
+        upperZone = { MPEZone::Type::upper, numMemberChannels, perNotePitchbendRange, masterPitchbendRange };
+
+    if (numMemberChannels > 0)
     {
-        MPEZone& zone = zones.getReference (i);
+        auto totalChannels = lowerZone.numMemberChannels + upperZone.numMemberChannels;
 
-        if (zone.overlapsWith (newZone))
+        if (totalChannels >= 15)
         {
-            if (! zone.truncateToFit (newZone))
-                zones.removeRange (i, 1);
-                // can't use zones.remove (i) because that requires a default c'tor :-(
-
-            noOtherZonesModified = false;
+            if (isLower)
+                upperZone.numMemberChannels = 14 - numMemberChannels;
+            else
+                lowerZone.numMemberChannels = 14 - numMemberChannels;
         }
     }
 
-    zones.add (newZone);
-    return noOtherZonesModified;
+    sendLayoutChangeMessage();
 }
 
-//==============================================================================
-int MPEZoneLayout::getNumZones() const noexcept
+void MPEZoneLayout::setLowerZone (int numMemberChannels, int perNotePitchbendRange, int masterPitchbendRange) noexcept
 {
-    return zones.size();
+    setZone (true, numMemberChannels, perNotePitchbendRange, masterPitchbendRange);
 }
 
-MPEZone* MPEZoneLayout::getZoneByIndex (int index) const noexcept
+void MPEZoneLayout::setUpperZone (int numMemberChannels, int perNotePitchbendRange, int masterPitchbendRange) noexcept
 {
-    if (zones.size() < index)
-        return nullptr;
-
-    return &(zones.getReference (index));
+    setZone (false, numMemberChannels, perNotePitchbendRange, masterPitchbendRange);
 }
 
 void MPEZoneLayout::clearAllZones()
 {
-    zones.clear();
+    lowerZone = { MPEZone::Type::lower, 0 };
+    upperZone = { MPEZone::Type::upper, 0 };
+
+    sendLayoutChangeMessage();
 }
 
 //==============================================================================
@@ -74,14 +120,11 @@ void MPEZoneLayout::processNextMidiEvent (const MidiMessage& message)
     if (! message.isController())
         return;
 
-    MidiRPNMessage rpn;
-
-    if (rpnDetector.parseControllerMessage (message.getChannel(),
+    if (auto parsed = rpnDetector.tryParse (message.getChannel(),
                                             message.getControllerNumber(),
-                                            message.getControllerValue(),
-                                            rpn))
+                                            message.getControllerValue()))
     {
-        processRpnMessage (rpn);
+        processRpnMessage (*parsed);
     }
 }
 
@@ -96,188 +139,201 @@ void MPEZoneLayout::processRpnMessage (MidiRPNMessage rpn)
 void MPEZoneLayout::processZoneLayoutRpnMessage (MidiRPNMessage rpn)
 {
     if (rpn.value < 16)
-        addZone (MPEZone (rpn.channel - 1, rpn.value));
-    else
-        clearAllZones();
+    {
+        if (rpn.channel == 1)
+            setLowerZone (rpn.value);
+        else if (rpn.channel == 16)
+            setUpperZone (rpn.value);
+    }
 }
 
-//==============================================================================
+void MPEZoneLayout::updateMasterPitchbend (MPEZone& zone, int value)
+{
+    if (zone.masterPitchbendRange != value)
+    {
+        checkAndLimitZoneParameters (0, 96, zone.masterPitchbendRange);
+        zone.masterPitchbendRange = value;
+        sendLayoutChangeMessage();
+    }
+}
+
+void MPEZoneLayout::updatePerNotePitchbendRange (MPEZone& zone, int value)
+{
+    if (zone.perNotePitchbendRange != value)
+    {
+        checkAndLimitZoneParameters (0, 96, zone.perNotePitchbendRange);
+        zone.perNotePitchbendRange = value;
+        sendLayoutChangeMessage();
+    }
+}
+
 void MPEZoneLayout::processPitchbendRangeRpnMessage (MidiRPNMessage rpn)
 {
-    if (MPEZone* zone = getZoneByFirstNoteChannel (rpn.channel))
-    {
-        zone->setPerNotePitchbendRange (rpn.value);
-        return;
-    }
+    // When the range is specified using both MSB and LSB, then MSB corresponds to whole semitones
+    // and LSB corresponds to cents.
+    const auto range = rpn.is14BitValue
+                     ? std::div (rpn.value, 128)
+                     : div_t { rpn.value, 0 };
 
-    if (MPEZone* zone = getZoneByMasterChannel (rpn.channel))
-        zone->setMasterPitchbendRange (rpn.value);
+    // If this is hit, the requested pitchbend range is not a whole number of semitones.
+    // This isn't currently supported by JUCE - adding support would require
+    // public API updates.
+    jassert (range.rem == 0);
+
+    if (rpn.channel == 1)
+    {
+        updateMasterPitchbend (lowerZone, range.quot);
+    }
+    else if (rpn.channel == 16)
+    {
+        updateMasterPitchbend (upperZone, range.quot);
+    }
+    else
+    {
+        if (lowerZone.isUsingChannelAsMemberChannel (rpn.channel))
+            updatePerNotePitchbendRange (lowerZone, range.quot);
+        else if (upperZone.isUsingChannelAsMemberChannel (rpn.channel))
+            updatePerNotePitchbendRange (upperZone, range.quot);
+    }
 }
 
-//==============================================================================
 void MPEZoneLayout::processNextMidiBuffer (const MidiBuffer& buffer)
 {
-    MidiBuffer::Iterator iter (buffer);
-    MidiMessage message;
-    int samplePosition; // not actually used, so no need to initialise.
-
-    while (iter.getNextEvent (message, samplePosition))
-        processNextMidiEvent (message);
+    for (const auto metadata : buffer)
+        processNextMidiEvent (metadata.getMessage());
 }
 
 //==============================================================================
-MPEZone* MPEZoneLayout::getZoneByChannel (int channel) const noexcept
+void MPEZoneLayout::addListener (Listener* const listenerToAdd) noexcept
 {
-    for (MPEZone* zone = zones.begin(); zone != zones.end(); ++zone)
-        if (zone->isUsingChannel (channel))
-            return zone;
-
-    return nullptr;
+    listeners.add (listenerToAdd);
 }
 
-MPEZone* MPEZoneLayout::getZoneByMasterChannel (int channel) const noexcept
+void MPEZoneLayout::removeListener (Listener* const listenerToRemove) noexcept
 {
-    for (MPEZone* zone = zones.begin(); zone != zones.end(); ++zone)
-        if (zone->getMasterChannel() == channel)
-            return zone;
-
-    return nullptr;
+    listeners.remove (listenerToRemove);
 }
 
-MPEZone* MPEZoneLayout::getZoneByFirstNoteChannel (int channel) const noexcept
+//==============================================================================
+void MPEZoneLayout::checkAndLimitZoneParameters (int minValue, int maxValue,
+                                                 int& valueToCheckAndLimit) noexcept
 {
-    for (MPEZone* zone = zones.begin(); zone != zones.end(); ++zone)
-        if (zone->getFirstNoteChannel() == channel)
-            return zone;
+    if (valueToCheckAndLimit < minValue || valueToCheckAndLimit > maxValue)
+    {
+        // if you hit this, one of the parameters you supplied for this zone
+        // was not within the allowed range!
+        // we fit this back into the allowed range here to maintain a valid
+        // state for the zone, but probably the resulting zone is not what you
+        // wanted it to be!
+        jassertfalse;
 
-    return nullptr;
+        valueToCheckAndLimit = jlimit (minValue, maxValue, valueToCheckAndLimit);
+    }
 }
 
-MPEZone* MPEZoneLayout::getZoneByNoteChannel (int channel) const noexcept
+//==============================================================================
+bool MPEZone::operator== (const MPEZone& other) const
 {
-    for (MPEZone* zone = zones.begin(); zone != zones.end(); ++zone)
-        if (zone->isUsingChannelAsNoteChannel (channel))
-            return zone;
+    const auto tie = [] (auto& x)
+    {
+        return std::tie (x.zoneType,
+                         x.numMemberChannels,
+                         x.perNotePitchbendRange,
+                         x.masterPitchbendRange);
+    };
 
-    return nullptr;
+    return tie (*this) == tie (other);
 }
+
+bool MPEZone::operator!= (const MPEZone& other) const
+{
+    return ! operator== (other);
+}
+
 
 //==============================================================================
 //==============================================================================
 #if JUCE_UNIT_TESTS
 
-
-class MPEZoneLayoutTests  : public UnitTest
+class MPEZoneLayoutTests final : public UnitTest
 {
 public:
-    MPEZoneLayoutTests() : UnitTest ("MPEZoneLayout class") {}
+    MPEZoneLayoutTests()
+        : UnitTest ("MPEZoneLayout class", UnitTestCategories::midi)
+    {}
 
     void runTest() override
     {
         beginTest ("initialisation");
         {
             MPEZoneLayout layout;
-            expectEquals (layout.getNumZones(), 0);
+            expect (! layout.getLowerZone().isActive());
+            expect (! layout.getUpperZone().isActive());
         }
 
         beginTest ("adding zones");
         {
             MPEZoneLayout layout;
 
-            expect (layout.addZone (MPEZone (1, 7)));
+            layout.setLowerZone (7);
 
-            expectEquals (layout.getNumZones(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getMasterChannel(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getNumNoteChannels(), 7);
+            expect (layout.getLowerZone().isActive());
+            expect (! layout.getUpperZone().isActive());
+            expectEquals (layout.getLowerZone().getMasterChannel(), 1);
+            expectEquals (layout.getLowerZone().numMemberChannels, 7);
 
-            expect (layout.addZone (MPEZone (9, 7)));
+            layout.setUpperZone (7);
 
-            expectEquals (layout.getNumZones(), 2);
-            expectEquals (layout.getZoneByIndex (0)->getMasterChannel(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getNumNoteChannels(), 7);
-            expectEquals (layout.getZoneByIndex (1)->getMasterChannel(), 9);
-            expectEquals (layout.getZoneByIndex (1)->getNumNoteChannels(), 7);
+            expect (layout.getLowerZone().isActive());
+            expect (layout.getUpperZone().isActive());
+            expectEquals (layout.getLowerZone().getMasterChannel(), 1);
+            expectEquals (layout.getLowerZone().numMemberChannels, 7);
+            expectEquals (layout.getUpperZone().getMasterChannel(), 16);
+            expectEquals (layout.getUpperZone().numMemberChannels, 7);
 
-            expect (! layout.addZone (MPEZone (5, 3)));
+            layout.setLowerZone (3);
 
-            expectEquals (layout.getNumZones(), 3);
-            expectEquals (layout.getZoneByIndex (0)->getMasterChannel(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getNumNoteChannels(), 3);
-            expectEquals (layout.getZoneByIndex (1)->getMasterChannel(), 9);
-            expectEquals (layout.getZoneByIndex (1)->getNumNoteChannels(), 7);
-            expectEquals (layout.getZoneByIndex (2)->getMasterChannel(), 5);
-            expectEquals (layout.getZoneByIndex (2)->getNumNoteChannels(), 3);
+            expect (layout.getLowerZone().isActive());
+            expect (layout.getUpperZone().isActive());
+            expectEquals (layout.getLowerZone().getMasterChannel(), 1);
+            expectEquals (layout.getLowerZone().numMemberChannels, 3);
+            expectEquals (layout.getUpperZone().getMasterChannel(), 16);
+            expectEquals (layout.getUpperZone().numMemberChannels, 7);
 
-            expect (! layout.addZone (MPEZone (5, 4)));
+            layout.setUpperZone (3);
 
-            expectEquals (layout.getNumZones(), 2);
-            expectEquals (layout.getZoneByIndex (0)->getMasterChannel(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getNumNoteChannels(), 3);
-            expectEquals (layout.getZoneByIndex (1)->getMasterChannel(), 5);
-            expectEquals (layout.getZoneByIndex (1)->getNumNoteChannels(), 4);
+            expect (layout.getLowerZone().isActive());
+            expect (layout.getUpperZone().isActive());
+            expectEquals (layout.getLowerZone().getMasterChannel(), 1);
+            expectEquals (layout.getLowerZone().numMemberChannels, 3);
+            expectEquals (layout.getUpperZone().getMasterChannel(), 16);
+            expectEquals (layout.getUpperZone().numMemberChannels, 3);
 
-            expect (! layout.addZone (MPEZone (6, 4)));
+            layout.setLowerZone (15);
 
-            expectEquals (layout.getNumZones(), 2);
-            expectEquals (layout.getZoneByIndex (0)->getMasterChannel(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getNumNoteChannels(), 3);
-            expectEquals (layout.getZoneByIndex (1)->getMasterChannel(), 6);
-            expectEquals (layout.getZoneByIndex (1)->getNumNoteChannels(), 4);
-        }
-
-        beginTest ("querying zones");
-        {
-            MPEZoneLayout layout;
-
-            layout.addZone (MPEZone (2, 5));
-            layout.addZone (MPEZone (9, 4));
-
-            expect (layout.getZoneByMasterChannel (1)  == nullptr);
-            expect (layout.getZoneByMasterChannel (2)  != nullptr);
-            expect (layout.getZoneByMasterChannel (3)  == nullptr);
-            expect (layout.getZoneByMasterChannel (8)  == nullptr);
-            expect (layout.getZoneByMasterChannel (9)  != nullptr);
-            expect (layout.getZoneByMasterChannel (10) == nullptr);
-
-            expectEquals (layout.getZoneByMasterChannel (2)->getNumNoteChannels(), 5);
-            expectEquals (layout.getZoneByMasterChannel (9)->getNumNoteChannels(), 4);
-
-            expect (layout.getZoneByFirstNoteChannel (2)  == nullptr);
-            expect (layout.getZoneByFirstNoteChannel (3)  != nullptr);
-            expect (layout.getZoneByFirstNoteChannel (4)  == nullptr);
-            expect (layout.getZoneByFirstNoteChannel (9)  == nullptr);
-            expect (layout.getZoneByFirstNoteChannel (10) != nullptr);
-            expect (layout.getZoneByFirstNoteChannel (11) == nullptr);
-
-            expectEquals (layout.getZoneByFirstNoteChannel (3)->getNumNoteChannels(), 5);
-            expectEquals (layout.getZoneByFirstNoteChannel (10)->getNumNoteChannels(), 4);
-
-            expect (layout.getZoneByNoteChannel (2)  == nullptr);
-            expect (layout.getZoneByNoteChannel (3)  != nullptr);
-            expect (layout.getZoneByNoteChannel (4)  != nullptr);
-            expect (layout.getZoneByNoteChannel (6)  != nullptr);
-            expect (layout.getZoneByNoteChannel (7)  != nullptr);
-            expect (layout.getZoneByNoteChannel (8)  == nullptr);
-            expect (layout.getZoneByNoteChannel (9)  == nullptr);
-            expect (layout.getZoneByNoteChannel (10) != nullptr);
-            expect (layout.getZoneByNoteChannel (11) != nullptr);
-            expect (layout.getZoneByNoteChannel (12) != nullptr);
-            expect (layout.getZoneByNoteChannel (13) != nullptr);
-            expect (layout.getZoneByNoteChannel (14) == nullptr);
-
-            expectEquals (layout.getZoneByNoteChannel (5)->getNumNoteChannels(), 5);
-            expectEquals (layout.getZoneByNoteChannel (13)->getNumNoteChannels(), 4);
+            expect (layout.getLowerZone().isActive());
+            expect (! layout.getUpperZone().isActive());
+            expectEquals (layout.getLowerZone().getMasterChannel(), 1);
+            expectEquals (layout.getLowerZone().numMemberChannels, 15);
         }
 
         beginTest ("clear all zones");
         {
             MPEZoneLayout layout;
 
-            expect (layout.addZone (MPEZone (1, 7)));
-            expect (layout.addZone (MPEZone (10, 2)));
+            expect (! layout.getLowerZone().isActive());
+            expect (! layout.getUpperZone().isActive());
+
+            layout.setLowerZone (7);
+            layout.setUpperZone (2);
+
+            expect (layout.getLowerZone().isActive());
+            expect (layout.getUpperZone().isActive());
+
             layout.clearAllZones();
 
-            expectEquals (layout.getNumZones(), 0);
+            expect (! layout.getLowerZone().isActive());
+            expect (! layout.getUpperZone().isActive());
         }
 
         beginTest ("process MIDI buffers");
@@ -285,57 +341,126 @@ public:
             MPEZoneLayout layout;
             MidiBuffer buffer;
 
-            buffer = MPEMessages::addZone (MPEZone (1, 7));
+            buffer = MPEMessages::setLowerZone (7);
             layout.processNextMidiBuffer (buffer);
 
-            expectEquals (layout.getNumZones(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getMasterChannel(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getNumNoteChannels(), 7);
+            expect (layout.getLowerZone().isActive());
+            expect (! layout.getUpperZone().isActive());
+            expectEquals (layout.getLowerZone().getMasterChannel(), 1);
+            expectEquals (layout.getLowerZone().numMemberChannels, 7);
 
-            buffer = MPEMessages::addZone (MPEZone (9, 7));
+            buffer = MPEMessages::setUpperZone (7);
             layout.processNextMidiBuffer (buffer);
 
-            expectEquals (layout.getNumZones(), 2);
-            expectEquals (layout.getZoneByIndex (0)->getMasterChannel(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getNumNoteChannels(), 7);
-            expectEquals (layout.getZoneByIndex (1)->getMasterChannel(), 9);
-            expectEquals (layout.getZoneByIndex (1)->getNumNoteChannels(), 7);
+            expect (layout.getLowerZone().isActive());
+            expect (layout.getUpperZone().isActive());
+            expectEquals (layout.getLowerZone().getMasterChannel(), 1);
+            expectEquals (layout.getLowerZone().numMemberChannels, 7);
+            expectEquals (layout.getUpperZone().getMasterChannel(), 16);
+            expectEquals (layout.getUpperZone().numMemberChannels, 7);
 
-            MPEZone zone (1, 10);
+            {
+                buffer = MPEMessages::setLowerZone (10);
+                layout.processNextMidiBuffer (buffer);
 
-            buffer = MPEMessages::addZone (zone);
+                expect (layout.getLowerZone().isActive());
+                expect (layout.getUpperZone().isActive());
+                expectEquals (layout.getLowerZone().getMasterChannel(), 1);
+                expectEquals (layout.getLowerZone().numMemberChannels, 10);
+                expectEquals (layout.getUpperZone().getMasterChannel(), 16);
+                expectEquals (layout.getUpperZone().numMemberChannels, 4);
+
+
+                buffer = MPEMessages::setLowerZone (10, 33, 44);
+                layout.processNextMidiBuffer (buffer);
+
+                expectEquals (layout.getLowerZone().numMemberChannels, 10);
+                expectEquals (layout.getLowerZone().perNotePitchbendRange, 33);
+                expectEquals (layout.getLowerZone().masterPitchbendRange, 44);
+            }
+
+            {
+                buffer = MPEMessages::setUpperZone (10);
+                layout.processNextMidiBuffer (buffer);
+
+                expect (layout.getLowerZone().isActive());
+                expect (layout.getUpperZone().isActive());
+                expectEquals (layout.getLowerZone().getMasterChannel(), 1);
+                expectEquals (layout.getLowerZone().numMemberChannels, 4);
+                expectEquals (layout.getUpperZone().getMasterChannel(), 16);
+                expectEquals (layout.getUpperZone().numMemberChannels, 10);
+
+                buffer = MPEMessages::setUpperZone (10, 33, 44);
+
+                layout.processNextMidiBuffer (buffer);
+
+                expectEquals (layout.getUpperZone().numMemberChannels, 10);
+                expectEquals (layout.getUpperZone().perNotePitchbendRange, 33);
+                expectEquals (layout.getUpperZone().masterPitchbendRange, 44);
+            }
+
+            buffer = MPEMessages::clearAllZones();
             layout.processNextMidiBuffer (buffer);
 
-            expectEquals (layout.getNumZones(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getMasterChannel(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getNumNoteChannels(), 10);
-
-            zone.setPerNotePitchbendRange (33);
-            zone.setMasterPitchbendRange (44);
-
-            buffer = MPEMessages::masterPitchbendRange (zone);
-            buffer.addEvents (MPEMessages::perNotePitchbendRange (zone), 0, -1, 0);
-
-            layout.processNextMidiBuffer (buffer);
-
-            expectEquals (layout.getZoneByIndex (0)->getPerNotePitchbendRange(), 33);
-            expectEquals (layout.getZoneByIndex (0)->getMasterPitchbendRange(), 44);
+            expect (! layout.getLowerZone().isActive());
+            expect (! layout.getUpperZone().isActive());
         }
 
         beginTest ("process individual MIDI messages");
         {
             MPEZoneLayout layout;
 
-            layout.processNextMidiEvent (MidiMessage (0x80, 0x59, 0xd0));  // unrelated note-off msg
-            layout.processNextMidiEvent (MidiMessage (0xb1, 0x64, 0x06));  // RPN part 1
-            layout.processNextMidiEvent (MidiMessage (0xb1, 0x65, 0x00));  // RPN part 2
-            layout.processNextMidiEvent (MidiMessage (0xb8, 0x0b, 0x66));  // unrelated CC msg
-            layout.processNextMidiEvent (MidiMessage (0xb1, 0x06, 0x03));  // RPN part 3
-            layout.processNextMidiEvent (MidiMessage (0x90, 0x60, 0x00));  // unrelated note-on msg
+            layout.processNextMidiEvent ({ 0x80, 0x59, 0xd0 });  // unrelated note-off msg
+            layout.processNextMidiEvent ({ 0xb0, 0x64, 0x06 });  // RPN part 1
+            layout.processNextMidiEvent ({ 0xb0, 0x65, 0x00 });  // RPN part 2
+            layout.processNextMidiEvent ({ 0xb8, 0x0b, 0x66 });  // unrelated CC msg
+            layout.processNextMidiEvent ({ 0xb0, 0x06, 0x03 });  // RPN part 3
+            layout.processNextMidiEvent ({ 0x90, 0x60, 0x00 });  // unrelated note-on msg
 
-            expectEquals (layout.getNumZones(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getMasterChannel(), 1);
-            expectEquals (layout.getZoneByIndex (0)->getNumNoteChannels(), 3);
+            expect (layout.getLowerZone().isActive());
+            expect (! layout.getUpperZone().isActive());
+            expectEquals (layout.getLowerZone().getMasterChannel(), 1);
+            expectEquals (layout.getLowerZone().numMemberChannels, 3);
+            expectEquals (layout.getLowerZone().perNotePitchbendRange, 48);
+            expectEquals (layout.getLowerZone().masterPitchbendRange, 2);
+
+            const auto masterPitchBend = 0x0c;
+            layout.processNextMidiEvent ({ 0xb0, 0x64, 0x00 });
+            layout.processNextMidiEvent ({ 0xb0, 0x06, masterPitchBend });
+
+            expectEquals (layout.getLowerZone().masterPitchbendRange, masterPitchBend);
+
+            const auto newPitchBend = 0x0d;
+            layout.processNextMidiEvent ({ 0xb0, 0x06, newPitchBend });
+
+            expectEquals (layout.getLowerZone().masterPitchbendRange, newPitchBend);
+        }
+
+        beginTest ("process 14-bit pitch bend sensitivity");
+        {
+            MPEZoneLayout layout;
+            layout.setLowerZone (15);
+            expect (layout.getLowerZone().isActive());
+
+            constexpr auto masterPitchBendA = 0x60;
+
+            // LSB first
+            layout.processNextMidiEvent ({ 0xb0, 0x64, 0x00 }); // RPN part 1
+            layout.processNextMidiEvent ({ 0xb0, 0x65, 0x00 }); // PRN part 2
+            layout.processNextMidiEvent ({ 0xb0, 0x26, 0x00 }); // pitch bend cents
+            layout.processNextMidiEvent ({ 0xb0, 0x06, masterPitchBendA }); // pitch bend semis
+
+            expectEquals (layout.getLowerZone().masterPitchbendRange, masterPitchBendA);
+
+            constexpr auto masterPitchBendB = 0x50;
+
+            // MSB first
+            layout.processNextMidiEvent ({ 0xb0, 0x64, 0x00 }); // RPN part 1
+            layout.processNextMidiEvent ({ 0xb0, 0x65, 0x00 }); // PRN part 2
+            layout.processNextMidiEvent ({ 0xb0, 0x06, masterPitchBendB }); // pitch bend semis
+            layout.processNextMidiEvent ({ 0xb0, 0x26, 0x00 }); // pitch bend cents
+
+            expectEquals (layout.getLowerZone().masterPitchbendRange, masterPitchBendB);
         }
     }
 };
@@ -343,4 +468,6 @@ public:
 static MPEZoneLayoutTests MPEZoneLayoutUnitTests;
 
 
-#endif // JUCE_UNIT_TESTS
+#endif
+
+} // namespace juce

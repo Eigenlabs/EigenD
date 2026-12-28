@@ -1,28 +1,38 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#if defined (JUCE_AUDIO_UTILS_H_INCLUDED) && ! JUCE_AMALGAMATED_INCLUDE
+#ifdef JUCE_AUDIO_UTILS_H_INCLUDED
  /* When you add this cpp file to your project, you mustn't include it in a file where you've
     already included any other headers - just put it inside a file on its own, possibly with your config
     flags preceding it, but don't include anything else. That also includes avoiding any automatic prefix
@@ -31,39 +41,75 @@
  #error "Incorrect use of JUCE cpp file"
 #endif
 
-// Your project must contain an AppConfig.h file with your project-specific settings in it,
-// and your header search path must make it accessible to the module's files.
-#include "AppConfig.h"
+#define JUCE_CORE_INCLUDE_NATIVE_HEADERS 1
+#define JUCE_CORE_INCLUDE_JNI_HELPERS 1
+#define JUCE_CORE_INCLUDE_OBJC_HELPERS 1
+#define JUCE_CORE_INCLUDE_COM_SMART_PTR 1
 
-#include "../juce_core/native/juce_BasicNativeHeaders.h"
 #include "juce_audio_utils.h"
+#include <juce_gui_extra/juce_gui_extra.h>
 
-namespace juce
-{
+#if JUCE_MAC
+ #import <DiscRecording/DiscRecording.h>
+ #import <CoreAudioKit/CABTLEMIDIWindowController.h>
+#elif JUCE_IOS
+ #import <CoreAudioKit/CoreAudioKit.h>
+#elif JUCE_WINDOWS
+ #if JUCE_USE_CDBURNER
+  /* You'll need the Platform SDK for these headers - if you don't have it and don't
+     need to use CD-burning, then you might just want to set the JUCE_USE_CDBURNER flag
+     to 0, to avoid these includes.
+  */
+  #include <imapi.h>
+  #include <imapierror.h>
+ #endif
+#endif
 
 #include "gui/juce_AudioDeviceSelectorComponent.cpp"
 #include "gui/juce_AudioThumbnail.cpp"
 #include "gui/juce_AudioThumbnailCache.cpp"
 #include "gui/juce_AudioVisualiserComponent.cpp"
+#include "gui/juce_KeyboardComponentBase.cpp"
 #include "gui/juce_MidiKeyboardComponent.cpp"
+#include "gui/juce_MPEKeyboardComponent.cpp"
 #include "gui/juce_AudioAppComponent.cpp"
+#include "players/juce_SoundPlayer.cpp"
 #include "players/juce_AudioProcessorPlayer.cpp"
-
-#if JUCE_MODULE_AVAILABLE_juce_gui_extra
- #include "../juce_gui_extra/embedding/juce_UIViewComponent.h"
-#endif
+#include "audio_cd/juce_AudioCDReader.cpp"
 
 #if JUCE_MAC
- #include "native/juce_mac_BluetoothMidiDevicePairingDialogue.mm"
-#elif JUCE_IOS
- #include "native/juce_ios_BluetoothMidiDevicePairingDialogue.mm"
-#elif JUCE_ANDROID
- #include "../juce_core/native/juce_android_JNIHelpers.h"
- #include "native/juce_android_BluetoothMidiDevicePairingDialogue.cpp"
-#elif JUCE_LINUX
- #include "native/juce_linux_BluetoothMidiDevicePairingDialogue.cpp"
-#elif JUCE_WINDOWS
- #include "native/juce_win_BluetoothMidiDevicePairingDialogue.cpp"
-#endif
+ #include "native/juce_BluetoothMidiDevicePairingDialogue_mac.mm"
 
-}
+ #if JUCE_USE_CDREADER
+  #include "native/juce_AudioCDReader_mac.mm"
+ #endif
+
+ #if JUCE_USE_CDBURNER
+  #include "native/juce_AudioCDBurner_mac.mm"
+ #endif
+
+#elif JUCE_IOS
+ #include "native/juce_BluetoothMidiDevicePairingDialogue_ios.mm"
+
+#elif JUCE_ANDROID
+ #include "native/juce_BluetoothMidiDevicePairingDialogue_android.cpp"
+
+#elif JUCE_LINUX || JUCE_BSD
+ #if JUCE_USE_CDREADER
+  #include "native/juce_AudioCDReader_linux.cpp"
+ #endif
+
+ #include "native/juce_BluetoothMidiDevicePairingDialogue_linux.cpp"
+
+#elif JUCE_WINDOWS
+ #include "native/juce_BluetoothMidiDevicePairingDialogue_windows.cpp"
+
+ #if JUCE_USE_CDREADER
+  #include "native/juce_AudioCDReader_windows.cpp"
+ #endif
+
+ #if JUCE_USE_CDBURNER
+  #include "native/juce_AudioCDBurner_windows.cpp"
+ #endif
+
+#endif

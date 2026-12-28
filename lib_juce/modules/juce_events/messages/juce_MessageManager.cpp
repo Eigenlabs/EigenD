@@ -1,45 +1,70 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-MessageManager::MessageManager() noexcept
-  : quitMessagePosted (false),
-    quitMessageReceived (false),
-    messageThreadId (Thread::getCurrentThreadId()),
-    threadWithLock (0)
+namespace juce
 {
+
+MessageManager::MessageManager() noexcept
+  : messageThreadId (Thread::getCurrentThreadId())
+{
+    JUCE_VERSION_ID
+
     if (JUCEApplicationBase::isStandaloneApp())
-        Thread::setCurrentThreadName ("Juce Message Thread");
+        Thread::setCurrentThreadName (SystemStats::getJUCEVersion() + ": Message Thread");
 }
 
 MessageManager::~MessageManager() noexcept
 {
-    broadcaster = nullptr;
+    // Refuse new posts without calling stopDispatchLoop()
+    quitMessagePosted = true;
+
+    JUCE_TRY
+    {
+        notifyLifetimeStopping();
+    }
+    JUCE_CATCH_EXCEPTION
+
+    DeletedAtShutdown::deleteAll();
+
+    broadcaster.reset();
 
     doPlatformSpecificShutdown();
 
     jassert (instance == this);
-    instance = nullptr;  // do this last in case this instance is still needed by doPlatformSpecificShutdown()
+
+    // do this last in case this instance is still needed by any shutdown code
+    instance = nullptr;
 }
 
 MessageManager* MessageManager::instance = nullptr;
@@ -50,6 +75,7 @@ MessageManager* MessageManager::getInstance()
     {
         instance = new MessageManager();
         doPlatformSpecificInitialisation();
+        notifyLifetimeStarting();
     }
 
     return instance;
@@ -65,10 +91,49 @@ void MessageManager::deleteInstance()
     deleteAndZero (instance);
 }
 
+namespace
+{
+    // Namespace-scope so this exists before any LifetimeListener is
+    // constructed and remains until after they are destroyed. Do not make
+    // this a function-local static because it would be destroyed before some
+    // listeners, and calling getLifetimeListeners() from their destructors
+    // would be undefined behaviour.
+    bool lifetimeListenersDeleted = false;
+}
+
+MessageManager::LifetimeListenerList* MessageManager::getLifetimeListeners()
+{
+    // Check before touching the function-local static: after Holder is
+    // destroyed, accessing it is undefined behaviour.
+    if (lifetimeListenersDeleted)
+        return nullptr;
+
+    struct Holder
+    {
+        ~Holder() { lifetimeListenersDeleted = true; }
+        LifetimeListenerList list;
+    };
+
+    static Holder holder;
+    return &holder.list;
+}
+
+void MessageManager::notifyLifetimeStarting()
+{
+    if (auto* list = getLifetimeListeners())
+        list->call (&LifetimeListener::messageManagerStarting);
+}
+
+void MessageManager::notifyLifetimeStopping()
+{
+    if (auto* list = getLifetimeListeners())
+        list->call (&LifetimeListener::messageManagerStopping);
+}
+
 //==============================================================================
 bool MessageManager::MessageBase::post()
 {
-    MessageManager* const mm = MessageManager::instance;
+    auto* mm = MessageManager::instance;
 
     if (mm == nullptr || mm->quitMessagePosted || ! postMessageToSystemQueue (this))
     {
@@ -80,39 +145,21 @@ bool MessageManager::MessageBase::post()
 }
 
 //==============================================================================
-#if JUCE_MODAL_LOOPS_PERMITTED && ! (JUCE_MAC || JUCE_IOS)
-bool MessageManager::runDispatchLoopUntil (int millisecondsToRunFor)
-{
-    jassert (isThisTheMessageThread()); // must only be called by the message thread
-
-    const int64 endTime = Time::currentTimeMillis() + millisecondsToRunFor;
-
-    while (! quitMessageReceived)
-    {
-        JUCE_TRY
-        {
-            if (! dispatchNextMessageOnSystemQueue (millisecondsToRunFor >= 0))
-                Thread::sleep (1);
-        }
-        JUCE_CATCH_EXCEPTION
-
-        if (millisecondsToRunFor >= 0 && Time::currentTimeMillis() >= endTime)
-            break;
-    }
-
-    return ! quitMessageReceived;
-}
-#endif
-
 #if ! (JUCE_MAC || JUCE_IOS || JUCE_ANDROID)
-class MessageManager::QuitMessage   : public MessageManager::MessageBase
+// implemented in platform-specific code (juce_Messaging_linux.cpp and juce_Messaging_windows.cpp)
+namespace detail
+{
+bool dispatchNextMessageOnSystemQueue (bool returnIfNoPendingMessages);
+} // namespace detail
+
+class MessageManager::QuitMessage final : public MessageManager::MessageBase
 {
 public:
     QuitMessage() {}
 
     void messageCallback() override
     {
-        if (MessageManager* const mm = MessageManager::instance)
+        if (auto* mm = MessageManager::instance)
             mm->quitMessageReceived = true;
     }
 
@@ -127,7 +174,7 @@ void MessageManager::runDispatchLoop()
     {
         JUCE_TRY
         {
-            if (! dispatchNextMessageOnSystemQueue (false))
+            if (! detail::dispatchNextMessageOnSystemQueue (false))
                 Thread::sleep (1);
         }
         JUCE_CATCH_EXCEPTION
@@ -140,69 +187,36 @@ void MessageManager::stopDispatchLoop()
     quitMessagePosted = true;
 }
 
-#endif
-
-//==============================================================================
-#if JUCE_COMPILER_SUPPORTS_LAMBDAS
-struct AsyncFunction  : private MessageManager::MessageBase
+#if JUCE_MODAL_LOOPS_PERMITTED
+bool MessageManager::runDispatchLoopUntil (int millisecondsToRunFor)
 {
-    AsyncFunction (std::function<void(void)> f)  : fn (f)  { post(); }
+    jassert (isThisTheMessageThread()); // must only be called by the message thread
 
-private:
-    std::function<void(void)> fn;
-    void messageCallback() override    { fn(); }
+    auto endTime = Time::currentTimeMillis() + millisecondsToRunFor;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AsyncFunction)
-};
+    while (! quitMessageReceived)
+    {
+        JUCE_TRY
+        {
+            if (! detail::dispatchNextMessageOnSystemQueue (millisecondsToRunFor >= 0))
+                Thread::sleep (1);
+        }
+        JUCE_CATCH_EXCEPTION
 
-void MessageManager::callAsync (std::function<void(void)> f)
-{
-    new AsyncFunction (f);
+        if (millisecondsToRunFor >= 0 && Time::currentTimeMillis() >= endTime)
+            break;
+    }
+
+    return ! quitMessageReceived;
 }
 #endif
 
+#endif
+
 //==============================================================================
-class AsyncFunctionCallback   : public MessageManager::MessageBase
+void* MessageManager::callFunctionOnMessageThread (MessageCallbackFunction* func, void* parameter)
 {
-public:
-    AsyncFunctionCallback (MessageCallbackFunction* const f, void* const param)
-        : result (nullptr), func (f), parameter (param)
-    {}
-
-    void messageCallback() override
-    {
-        result = (*func) (parameter);
-        finished.signal();
-    }
-
-    WaitableEvent finished;
-    void* volatile result;
-
-private:
-    MessageCallbackFunction* const func;
-    void* const parameter;
-
-    JUCE_DECLARE_NON_COPYABLE (AsyncFunctionCallback)
-};
-
-void* MessageManager::callFunctionOnMessageThread (MessageCallbackFunction* const func, void* const parameter)
-{
-    if (isThisTheMessageThread())
-        return func (parameter);
-
-    // If this thread has the message manager locked, then this will deadlock!
-    jassert (! currentThreadHasLockedMessageManager());
-
-    const ReferenceCountedObjectPtr<AsyncFunctionCallback> message (new AsyncFunctionCallback (func, parameter));
-
-    if (message->post())
-    {
-        message->finished.wait();
-        return message->result;
-    }
-
-    jassertfalse; // the OS message queue failed to send the message!
-    return nullptr;
+    return callSync ([func, parameter] { return func (parameter); }).value_or (nullptr);
 }
 
 //==============================================================================
@@ -215,7 +229,7 @@ void MessageManager::deliverBroadcastMessage (const String& value)
 void MessageManager::registerBroadcastListener (ActionListener* const listener)
 {
     if (broadcaster == nullptr)
-        broadcaster = new ActionBroadcaster();
+        broadcaster.reset (new ActionBroadcaster());
 
     broadcaster->addActionListener (listener);
 }
@@ -229,140 +243,327 @@ void MessageManager::deregisterBroadcastListener (ActionListener* const listener
 //==============================================================================
 bool MessageManager::isThisTheMessageThread() const noexcept
 {
-    return Thread::getCurrentThreadId() == messageThreadId;
+    return Thread::getCurrentThreadId() == messageThreadId.load (std::memory_order_relaxed);
 }
 
 void MessageManager::setCurrentThreadAsMessageThread()
 {
-    const Thread::ThreadID thisThread = Thread::getCurrentThreadId();
+    const auto thisThread = Thread::getCurrentThreadId();
 
-    if (messageThreadId != thisThread)
-    {
-        messageThreadId = thisThread;
+    if (messageThreadId.exchange (thisThread, std::memory_order_release) == thisThread)
+        return;
 
-        // This is needed on windows to make sure the message window is created by this thread
-        doPlatformSpecificShutdown();
-        doPlatformSpecificInitialisation();
-    }
+    // If another thread has locked the message manager it means the old thread
+    // is blocked and therefore still pumping messages from the queue. Make sure
+    // the old thread has completed before assigning a new thread!
+    jassert (threadWithLock == Thread::ThreadID{});
+
+   #if JUCE_WINDOWS
+    doPlatformSpecificShutdown();
+    doPlatformSpecificInitialisation();
+   #endif
 }
 
 bool MessageManager::currentThreadHasLockedMessageManager() const noexcept
 {
-    const Thread::ThreadID thisThread = Thread::getCurrentThreadId();
-    return thisThread == messageThreadId || thisThread == threadWithLock;
+    const auto thisThread = Thread::getCurrentThreadId();
+
+    return thisThread == messageThreadId.load (std::memory_order_relaxed)
+        || thisThread == threadWithLock.load (std::memory_order_relaxed);
+}
+
+bool MessageManager::existsAndIsLockedByCurrentThread() noexcept
+{
+    if (auto i = getInstanceWithoutCreating())
+        return i->currentThreadHasLockedMessageManager();
+
+    return false;
+}
+
+bool MessageManager::existsAndIsCurrentThread() noexcept
+{
+    if (auto i = getInstanceWithoutCreating())
+        return i->isThisTheMessageThread();
+
+    return false;
 }
 
 //==============================================================================
 //==============================================================================
-/*  The only safe way to lock the message thread while another thread does
-    some work is by posting a special message, whose purpose is to tie up the event
+/*  The only safe way to lock the message thread while another thread does some
+    work is by posting a special message, whose purpose is to tie up the event
     loop until the other thread has finished its business.
 
-    Any other approach can get horribly deadlocked if the OS uses its own hidden locks which
-    get locked before making an event callback, because if the same OS lock gets indirectly
-    accessed from another thread inside a MM lock, you're screwed. (this is exactly what happens
-    in Cocoa).
+    Any other approach can get horribly deadlocked if the OS uses its own hidden
+    locks which get locked before making an event callback, because if the same
+    OS lock gets indirectly accessed from another thread inside a MM lock,
+    you're screwed. (this is exactly what happens in Cocoa).
 */
-class MessageManagerLock::BlockingMessage   : public MessageManager::MessageBase
+class MessageManager::Lock::LockingMessage final : public MessageManager::MessageBase
 {
 public:
-    BlockingMessage() noexcept {}
+    enum class State { pending, locked, aborted, unlocked };
 
-    void messageCallback() override
+    static ReferenceCountedObjectPtr<LockingMessage> create (bool isAbortable) noexcept
     {
-        lockedEvent.signal();
-        releaseEvent.wait();
+        try
+        {
+            return *new LockingMessage (isAbortable);
+        }
+        catch (...)
+        {
+            jassertfalse;
+            return {};
+        }
     }
 
-    WaitableEvent lockedEvent, releaseEvent;
+    void messageCallback() final
+    {
+        std::unique_lock lock { mutex };
 
-    JUCE_DECLARE_NON_COPYABLE (BlockingMessage)
+        if (state == State::aborted)
+            return;
+
+        state = State::locked;
+        condition.notify_all();
+        condition.wait (lock, [&] { return state != State::locked; });
+    }
+
+    State waitUntilLockedOrAborted()
+    {
+        std::unique_lock lock { mutex };
+        condition.wait (lock, [&]
+        {
+            return state == State::locked
+                || state == State::aborted;
+        });
+        return state;
+    }
+
+    void abortIfPending()
+    {
+        if (! abortable)
+            return;
+
+        const std::scoped_lock lock { mutex };
+
+        if (state != State::pending)
+            return;
+
+        state = State::aborted;
+        condition.notify_all();
+    }
+
+    void unlock()
+    {
+        const std::scoped_lock lock { mutex };
+        state = State::unlocked;
+        condition.notify_all();
+    }
+
+private:
+    explicit LockingMessage (bool isAbortableIn)
+        : abortable (isAbortableIn)
+    {}
+
+    const bool abortable;
+    State state = State::pending;
+    std::mutex mutex;
+    std::condition_variable condition;
+
+    JUCE_DECLARE_NON_COPYABLE (LockingMessage)
 };
 
 //==============================================================================
-MessageManagerLock::MessageManagerLock (Thread* const threadToCheck)
-    : blockingMessage(), locked (attemptLock (threadToCheck, nullptr))
+MessageManager::Lock::Lock() = default;
+
+MessageManager::Lock::~Lock()
 {
+    while (depth > 0)
+        exit();
 }
 
-MessageManagerLock::MessageManagerLock (ThreadPoolJob* const jobToCheckForExitSignal)
-    : blockingMessage(), locked (attemptLock (nullptr, jobToCheckForExitSignal))
+void MessageManager::Lock::enter() const noexcept
 {
+    while (! attemptLock (false))
+        Thread::sleep (1);
 }
 
-bool MessageManagerLock::attemptLock (Thread* const threadToCheck, ThreadPoolJob* const job)
+bool MessageManager::Lock::tryEnter() const noexcept
 {
-    MessageManager* const mm = MessageManager::instance;
+    return attemptLock (true);
+}
 
-    if (mm == nullptr)
+bool MessageManager::Lock::attemptLock (bool canAbort) const noexcept
+{
+    std::unique_lock lock { mutex };
+
+    if (canAbort && std::exchange (shouldAbort, false))
         return false;
+
+    auto* mm = MessageManager::instance;
+    jassert (mm != nullptr);
 
     if (mm->currentThreadHasLockedMessageManager())
+    {
+        ++depth;
+        ++mm->lockCount;
         return true;
-
-    if (threadToCheck == nullptr && job == nullptr)
-    {
-        mm->lockingLock.enter();
-    }
-    else
-    {
-        while (! mm->lockingLock.tryEnter())
-        {
-            if ((threadToCheck != nullptr && threadToCheck->threadShouldExit())
-                  || (job != nullptr && job->shouldExit()))
-                return false;
-
-            Thread::yield();
-        }
     }
 
-    blockingMessage = new BlockingMessage();
+    return attemptLockWithMessage (std::move (lock), *mm, canAbort);
+}
 
-    if (! blockingMessage->post())
+bool MessageManager::Lock::attemptLockWithMessage (std::unique_lock<std::mutex> lock,
+                                                   MessageManager& mm,
+                                                   bool canAbort) const noexcept
+{
+    auto message = LockingMessage::create (canAbort);
+
+    if (message == nullptr)
+        return false;
+
+    messages.push_back (message);
+
+    lock.unlock();
+
+    const auto isLocked = message->post()
+                       && message->waitUntilLockedOrAborted() == LockingMessage::State::locked;
+
+    lock.lock();
+
+    messages.erase (std::remove (messages.begin(), messages.end(), message));
+
+    if (! isLocked)
     {
-        blockingMessage = nullptr;
+        if (canAbort)
+            shouldAbort = false;
+
         return false;
     }
 
-    while (! blockingMessage->lockedEvent.wait (20))
-    {
-        if ((threadToCheck != nullptr && threadToCheck->threadShouldExit())
-              || (job != nullptr && job->shouldExit()))
-        {
-            blockingMessage->releaseEvent.signal();
-            blockingMessage = nullptr;
-            mm->lockingLock.exit();
-            return false;
-        }
-    }
+    jassert (depth == 0
+             && mm.lockCount == 0
+             && mm.lockingMessage == nullptr
+             && mm.threadWithLock == Thread::ThreadID{});
 
-    jassert (mm->threadWithLock == 0);
-
-    mm->threadWithLock = Thread::getCurrentThreadId();
+    depth = 1;
+    mm.lockCount = 1;
+    mm.lockingMessage = message;
+    mm.threadWithLock = Thread::getCurrentThreadId();
     return true;
 }
 
-MessageManagerLock::~MessageManagerLock() noexcept
+void MessageManager::Lock::exit() const noexcept
 {
-    if (blockingMessage != nullptr)
+    MessageBase::Ptr messageToUnlock;
+
     {
-        MessageManager* const mm = MessageManager::instance;
+        const std::scoped_lock lock { mutex };
 
-        jassert (mm == nullptr || mm->currentThreadHasLockedMessageManager());
+        if (depth <= 0)
+            return;
 
-        blockingMessage->releaseEvent.signal();
-        blockingMessage = nullptr;
+        --depth;
 
-        if (mm != nullptr)
+        auto* mm = MessageManager::instance;
+        jassert (mm != nullptr && mm->lockCount > 0);
+
+        if (--mm->lockCount == 0)
         {
-            mm->threadWithLock = 0;
-            mm->lockingLock.exit();
+            jassert (mm->currentThreadHasLockedMessageManager());
+            mm->threadWithLock = {};
+            messageToUnlock = std::exchange (mm->lockingMessage, nullptr);
         }
     }
+
+    if (messageToUnlock != nullptr)
+        static_cast<LockingMessage*> (messageToUnlock.get())->unlock();
+}
+
+void MessageManager::Lock::abort() const noexcept
+{
+    const std::scoped_lock lock { mutex };
+
+    shouldAbort = true;
+
+    for (auto& message : messages)
+        message->abortIfPending();
 }
 
 //==============================================================================
-JUCE_API void JUCE_CALLTYPE initialiseJuce_GUI();
+MessageManagerLock::MessageManagerLock (Thread* threadToCheck)
+    : locked (attemptLock (threadToCheck))
+{}
+
+MessageManagerLock::MessageManagerLock (ThreadPoolJob* jobToCheck)
+    : locked (attemptLock (jobToCheck))
+{}
+
+template <typename ThreadOrThreadPoolJob>
+bool MessageManagerLock::attemptLock (ThreadOrThreadPoolJob* threadOrJobToCheck)
+{
+    const auto shouldExit = [&]
+    {
+        if (threadOrJobToCheck == nullptr)
+            return false;
+
+        if constexpr (std::is_same_v<ThreadOrThreadPoolJob, Thread>)
+            return threadOrJobToCheck->threadShouldExit();
+        else
+            return threadOrJobToCheck->shouldExit();
+    };
+
+    if (threadOrJobToCheck != nullptr)
+        threadOrJobToCheck->addListener (this);
+
+    const ScopeGuard removeListener { [&]
+    {
+        if (threadOrJobToCheck != nullptr)
+            threadOrJobToCheck->removeListener (this);
+    } };
+
+    while (! shouldExit())
+    {
+        if (mmLock.tryEnter())
+            return true;
+    }
+
+    return false;
+}
+
+MessageManagerLock::~MessageManagerLock()
+{
+    mmLock.exit();
+}
+
+void MessageManagerLock::exitSignalSent()
+{
+    mmLock.abort();
+}
+
+//==============================================================================
+// It's important that this is not marked constexpr, and that its definition
+// lives in the source file. This ensures that derived classes cannot have a
+// constexpr constructor, which in turn means they will be dynamically
+// initialised. Since lifetimeListenersDeleted is statically initialised and a
+// listener is dynamically initialised, the order in which they are created and
+// destroyed is guaranteed even between different translation units.
+MessageManager::LifetimeListener::LifetimeListener() = default;
+
+#if JUCE_ASSERTIONS_ENABLED_OR_LOGGED
+MessageManager::LifetimeListener::~LifetimeListener()
+{
+    // removeLifetimeListener() must be called before or during the
+    // destructor of the derived class!
+    if (auto* list = getLifetimeListeners())
+        jassert (! list->contains (this));
+}
+#else
+MessageManager::LifetimeListener::~LifetimeListener() = default;
+#endif
+
+//==============================================================================
 JUCE_API void JUCE_CALLTYPE initialiseJuce_GUI()
 {
     JUCE_AUTORELEASEPOOL
@@ -371,12 +572,10 @@ JUCE_API void JUCE_CALLTYPE initialiseJuce_GUI()
     }
 }
 
-JUCE_API void JUCE_CALLTYPE shutdownJuce_GUI();
 JUCE_API void JUCE_CALLTYPE shutdownJuce_GUI()
 {
     JUCE_AUTORELEASEPOOL
     {
-        DeletedAtShutdown::deleteAll();
         MessageManager::deleteInstance();
     }
 }
@@ -385,3 +584,5 @@ static int numScopedInitInstances = 0;
 
 ScopedJuceInitialiser_GUI::ScopedJuceInitialiser_GUI()  { if (numScopedInitInstances++ == 0) initialiseJuce_GUI(); }
 ScopedJuceInitialiser_GUI::~ScopedJuceInitialiser_GUI() { if (--numScopedInitInstances == 0) shutdownJuce_GUI(); }
+
+} // namespace juce

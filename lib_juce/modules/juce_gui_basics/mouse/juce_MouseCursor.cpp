@@ -1,189 +1,129 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-struct CustomMouseCursorInfo
+namespace juce
 {
-    CustomMouseCursorInfo (const Image& im, int hsX, int hsY) noexcept
-        : image (im), hotspot (hsX, hsY), scaleFactor (1.0f)
-    {}
-
-    CustomMouseCursorInfo (const Image& im, Point<int> hs, float scale) noexcept
-        : image (im), hotspot (hs), scaleFactor (scale)
-    {}
-
-    void* create() const;
-
-    Image image;
-    const Point<int> hotspot;
-    float scaleFactor;
-
-private:
-    JUCE_DECLARE_NON_COPYABLE (CustomMouseCursorInfo)
-};
 
 class MouseCursor::SharedCursorHandle
 {
 public:
     explicit SharedCursorHandle (const MouseCursor::StandardCursorType type)
-        : handle (createStandardMouseCursor (type)),
-          refCount (1),
+        : handle (type),
           standardType (type),
-          isStandard (true)
+          standard (true)
     {
     }
 
-    SharedCursorHandle (const Image& image, Point<int> hotSpot, const float scaleFactor)
-        : handle (CustomMouseCursorInfo (image, hotSpot, scaleFactor).create()),
-          refCount (1),
+    SharedCursorHandle (const ScaledImage& image, Point<int> hotSpot)
+        : info { image, hotSpot },
+          handle (info),
           standardType (MouseCursor::NormalCursor),
-          isStandard (false)
+          standard (false)
     {
+        // your hotspot needs to be within the bounds of the image!
+        jassert (image.getScaledBounds().toNearestInt().contains (hotSpot));
     }
 
-    ~SharedCursorHandle()
+    static std::shared_ptr<SharedCursorHandle> createStandard (const MouseCursor::StandardCursorType type)
     {
-        deleteMouseCursor (handle, isStandard);
-    }
+        if (! isPositiveAndBelow (type, MouseCursor::NumStandardCursorTypes))
+            return nullptr;
 
-    static SharedCursorHandle* createStandard (const MouseCursor::StandardCursorType type)
-    {
-        jassert (isPositiveAndBelow (type, MouseCursor::NumStandardCursorTypes));
+        static SpinLock mutex;
+        static std::array<std::weak_ptr<SharedCursorHandle>, MouseCursor::NumStandardCursorTypes> cursors;
 
-        const SpinLock::ScopedLockType sl (lock);
+        const SpinLock::ScopedLockType sl (mutex);
 
-        SharedCursorHandle*& c = getSharedCursor (type);
+        auto& weak = cursors[type];
 
-        if (c == nullptr)
-            c = new SharedCursorHandle (type);
-        else
-            c->retain();
+        if (auto strong = weak.lock())
+            return strong;
 
-        return c;
+        auto strong = std::make_shared<SharedCursorHandle> (type);
+        weak = strong;
+        return strong;
     }
 
     bool isStandardType (MouseCursor::StandardCursorType type) const noexcept
     {
-        return type == standardType && isStandard;
+        return type == standardType && standard;
     }
 
-    SharedCursorHandle* retain() noexcept
-    {
-        ++refCount;
-        return this;
-    }
-
-    void release()
-    {
-        if (--refCount == 0)
-        {
-            if (isStandard)
-            {
-                const SpinLock::ScopedLockType sl (lock);
-                getSharedCursor (standardType) = nullptr;
-            }
-
-            delete this;
-        }
-    }
-
-    void* getHandle() const noexcept        { return handle; }
+    PlatformSpecificHandle* getHandle() noexcept                { return &handle; }
+    MouseCursor::StandardCursorType getType() const noexcept    { return standardType; }
 
 private:
-    void* const handle;
-    Atomic <int> refCount;
+    detail::CustomMouseCursorInfo info;
+    PlatformSpecificHandle handle;
     const MouseCursor::StandardCursorType standardType;
-    const bool isStandard;
-    static SpinLock lock;
-
-    static SharedCursorHandle*& getSharedCursor (const MouseCursor::StandardCursorType type)
-    {
-        static SharedCursorHandle* cursors [MouseCursor::NumStandardCursorTypes] = {};
-        return cursors [type];
-    }
+    const bool standard;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SharedCursorHandle)
 };
 
-SpinLock MouseCursor::SharedCursorHandle::lock;
-
 //==============================================================================
-MouseCursor::MouseCursor() noexcept
-    : cursorHandle (nullptr)
-{
-}
+MouseCursor::MouseCursor() noexcept = default;
 
 MouseCursor::MouseCursor (const StandardCursorType type)
     : cursorHandle (type != MouseCursor::NormalCursor ? SharedCursorHandle::createStandard (type) : nullptr)
 {
 }
 
-MouseCursor::MouseCursor (const Image& image, const int hotSpotX, const int hotSpotY)
-    : cursorHandle (new SharedCursorHandle (image, Point<int> (hotSpotX, hotSpotY), 1.0f))
+MouseCursor::MouseCursor (const Image& image, int hotSpotX, int hotSpotY)
+    : MouseCursor (ScaledImage (image), { hotSpotX, hotSpotY })
 {
 }
 
-MouseCursor::MouseCursor (const Image& image, const int hotSpotX, const int hotSpotY, float scaleFactor)
-    : cursorHandle (new SharedCursorHandle (image, Point<int> (hotSpotX, hotSpotY), scaleFactor))
+MouseCursor::MouseCursor (const Image& image, int hotSpotX, int hotSpotY, float scaleFactor)
+    : MouseCursor (ScaledImage (image, scaleFactor), { hotSpotX, hotSpotY })
 {
 }
 
-MouseCursor::MouseCursor (const MouseCursor& other)
-    : cursorHandle (other.cursorHandle == nullptr ? nullptr : other.cursorHandle->retain())
+MouseCursor::MouseCursor (const ScaledImage& image, Point<int> hotSpot)
+        : cursorHandle (std::make_shared<SharedCursorHandle> (image, hotSpot))
 {
 }
 
-MouseCursor::~MouseCursor()
-{
-    if (cursorHandle != nullptr)
-        cursorHandle->release();
-}
+MouseCursor::MouseCursor (const MouseCursor&) = default;
 
-MouseCursor& MouseCursor::operator= (const MouseCursor& other)
-{
-    if (other.cursorHandle != nullptr)
-        other.cursorHandle->retain();
+MouseCursor::~MouseCursor() = default;
 
-    if (cursorHandle != nullptr)
-        cursorHandle->release();
+MouseCursor& MouseCursor::operator= (const MouseCursor&) = default;
 
-    cursorHandle = other.cursorHandle;
-    return *this;
-}
+MouseCursor::MouseCursor (MouseCursor&&) noexcept = default;
 
-#if JUCE_COMPILER_SUPPORTS_MOVE_SEMANTICS
-MouseCursor::MouseCursor (MouseCursor&& other) noexcept
-    : cursorHandle (other.cursorHandle)
-{
-    other.cursorHandle = nullptr;
-}
-
-MouseCursor& MouseCursor::operator= (MouseCursor&& other) noexcept
-{
-    std::swap (cursorHandle, other.cursorHandle);
-    return *this;
-}
-#endif
+MouseCursor& MouseCursor::operator= (MouseCursor&&) noexcept = default;
 
 bool MouseCursor::operator== (const MouseCursor& other) const noexcept
 {
@@ -199,11 +139,6 @@ bool MouseCursor::operator== (StandardCursorType type) const noexcept
 bool MouseCursor::operator!= (const MouseCursor& other) const noexcept  { return ! operator== (other); }
 bool MouseCursor::operator!= (StandardCursorType type)  const noexcept  { return ! operator== (type); }
 
-void* MouseCursor::getHandle() const noexcept
-{
-    return cursorHandle != nullptr ? cursorHandle->getHandle() : nullptr;
-}
-
 void MouseCursor::showWaitCursor()
 {
     Desktop::getInstance().getMainMouseSource().showMouseCursor (MouseCursor::WaitCursor);
@@ -213,3 +148,15 @@ void MouseCursor::hideWaitCursor()
 {
     Desktop::getInstance().getMainMouseSource().revealCursor();
 }
+
+MouseCursor::PlatformSpecificHandle* MouseCursor::getHandle() const noexcept
+{
+    return cursorHandle != nullptr ? cursorHandle->getHandle() : nullptr;
+}
+
+void MouseCursor::showInWindow (ComponentPeer* peer) const
+{
+    PlatformSpecificHandle::showInWindow (getHandle(), peer);
+}
+
+} // namespace juce

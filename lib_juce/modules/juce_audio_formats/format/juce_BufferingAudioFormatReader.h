@@ -1,29 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_BUFFERINGAUDIOFORMATREADER_H_INCLUDED
-#define JUCE_BUFFERINGAUDIOFORMATREADER_H_INCLUDED
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -31,6 +41,8 @@
     another reader.
 
     @see AudioFormatReader
+
+    @tags{Audio}
 */
 class JUCE_API  BufferingAudioReader  : public AudioFormatReader,
                                         private TimeSliceClient
@@ -50,44 +62,45 @@ public:
                           TimeSliceThread& timeSliceThread,
                           int samplesToBuffer);
 
-    ~BufferingAudioReader();
+    ~BufferingAudioReader() override;
 
     /** Sets a number of milliseconds that the reader can block for in its readSamples()
         method before giving up and returning silence.
-        A value of less that 0 means "wait forever".
-        The default timeout is 0.
+
+        A value of less that 0 means "wait forever". The default timeout is 0.
     */
     void setReadTimeout (int timeoutMilliseconds) noexcept;
 
-    bool readSamples (int** destSamples, int numDestChannels, int startOffsetInDestBuffer,
+    //==============================================================================
+    bool readSamples (int* const* destSamples, int numDestChannels, int startOffsetInDestBuffer,
                       int64 startSampleInFile, int numSamples) override;
 
 private:
-    ScopedPointer<AudioFormatReader> source;
-    TimeSliceThread& thread;
-    int64 nextReadPosition;
-    const int numBlocks;
-    int timeoutMs;
-
-    enum { samplesPerBlock = 32768 };
-
     struct BufferedBlock
     {
         BufferedBlock (AudioFormatReader& reader, int64 pos, int numSamples);
 
         Range<int64> range;
-        AudioSampleBuffer buffer;
+        AudioBuffer<float> buffer;
+        bool allSamplesRead = false;
     };
+
+    int useTimeSlice() override;
+    BufferedBlock* getBlockContaining (int64 pos) const noexcept;
+    bool readNextBufferChunk();
+
+    static constexpr int samplesPerBlock = 32768;
+
+    std::unique_ptr<AudioFormatReader> source;
+    TimeSliceThread& thread;
+    std::atomic<int64> nextReadPosition { 0 };
+    const int numBlocks;
+    int timeoutMs = 0;
 
     CriticalSection lock;
     OwnedArray<BufferedBlock> blocks;
 
-    BufferedBlock* getBlockContaining (int64 pos) const noexcept;
-    int useTimeSlice() override;
-    bool readNextBufferChunk();
-
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BufferingAudioReader)
 };
 
-
-#endif   // JUCE_BUFFERINGAUDIOFORMATREADER_H_INCLUDED
+} // namespace juce

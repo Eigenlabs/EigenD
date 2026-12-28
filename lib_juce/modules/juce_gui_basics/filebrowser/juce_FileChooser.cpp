@@ -1,41 +1,136 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
+namespace juce
+{
+
+//==============================================================================
+class FileChooser::NonNative final : public std::enable_shared_from_this<NonNative>,
+                                     public FileChooser::Pimpl
+{
+public:
+    NonNative (FileChooser& fileChooser, int flags, FilePreviewComponent* preview)
+        : owner (fileChooser),
+          selectsDirectories ((flags & FileBrowserComponent::canSelectDirectories)   != 0),
+          selectsFiles       ((flags & FileBrowserComponent::canSelectFiles)         != 0),
+          warnAboutOverwrite ((flags & FileBrowserComponent::warnAboutOverwriting)   != 0),
+
+          filter (selectsFiles ? owner.filters : String(), selectsDirectories ? "*" : String(), {}),
+          browserComponent (flags, owner.startingFile, &filter, preview),
+          dialogBox (owner.title, {}, browserComponent, warnAboutOverwrite,
+                     browserComponent.findColour (AlertWindow::backgroundColourId), owner.parent)
+    {}
+
+    ~NonNative() override
+    {
+        dialogBox.exitModalState (0);
+    }
+
+    void launch() override
+    {
+        dialogBox.centreWithDefaultSize (nullptr);
+
+        const std::weak_ptr<NonNative> ref (shared_from_this());
+        auto* callback = ModalCallbackFunction::create ([ref] (int r)
+        {
+            if (auto locked = ref.lock())
+                locked->modalStateFinished (r);
+        });
+
+        dialogBox.enterModalState (true, callback, true);
+    }
+
+    void runModally() override
+    {
+       #if JUCE_MODAL_LOOPS_PERMITTED
+        modalStateFinished (dialogBox.show() ? 1 : 0);
+       #else
+        jassertfalse;
+       #endif
+    }
+
+private:
+    void modalStateFinished (int returnValue)
+    {
+        Array<URL> result;
+
+        if (returnValue != 0)
+        {
+            for (int i = 0; i < browserComponent.getNumSelectedFiles(); ++i)
+                result.add (URL (browserComponent.getSelectedFile (i)));
+        }
+
+        owner.finished (result);
+    }
+
+    //==============================================================================
+    FileChooser& owner;
+    bool selectsDirectories, selectsFiles, warnAboutOverwrite;
+
+    WildcardFileFilter filter;
+    FileBrowserComponent browserComponent;
+    FileChooserDialogBox dialogBox;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NonNative)
+};
+
+//==============================================================================
 FileChooser::FileChooser (const String& chooserBoxTitle,
                           const File& currentFileOrDirectory,
                           const String& fileFilters,
-                          const bool useNativeBox)
+                          const bool useNativeBox,
+                          const bool treatFilePackagesAsDirectories,
+                          Component* parentComponentToUse)
     : title (chooserBoxTitle),
       filters (fileFilters),
       startingFile (currentFileOrDirectory),
-      useNativeDialogBox (useNativeBox && isPlatformDialogAvailable())
+      parent (parentComponentToUse),
+      useNativeDialogBox (useNativeBox && isPlatformDialogAvailable()),
+      treatFilePackagesAsDirs (treatFilePackagesAsDirectories)
 {
+   #ifndef JUCE_MAC
+    ignoreUnused (treatFilePackagesAsDirs);
+   #endif
+
     if (! fileFilters.containsNonWhitespaceChars())
         filters = "*";
 }
 
-FileChooser::~FileChooser() {}
+FileChooser::~FileChooser()
+{
+    asyncCallback = nullptr;
+}
 
 #if JUCE_MODAL_LOOPS_PERMITTED
 bool FileChooser::browseForFileToOpen (FilePreviewComponent* previewComp)
@@ -79,59 +174,90 @@ bool FileChooser::browseForDirectory()
 
 bool FileChooser::showDialog (const int flags, FilePreviewComponent* const previewComp)
 {
-    FocusRestorer focusRestorer;
+    detail::FocusRestorer focusRestorer;
 
-    results.clear();
+    pimpl = createPimpl (flags, previewComp);
+    pimpl->runModally();
 
-    // the preview component needs to be the right size before you pass it in here..
-    jassert (previewComp == nullptr || (previewComp->getWidth() > 10
-                                         && previewComp->getHeight() > 10));
+    // ensure that the finished function was invoked
+    jassert (pimpl == nullptr);
 
-    const bool selectsDirectories = (flags & FileBrowserComponent::canSelectDirectories) != 0;
-    const bool selectsFiles       = (flags & FileBrowserComponent::canSelectFiles) != 0;
-    const bool isSave             = (flags & FileBrowserComponent::saveMode) != 0;
-    const bool warnAboutOverwrite = (flags & FileBrowserComponent::warnAboutOverwriting) != 0;
-    const bool selectMultiple     = (flags & FileBrowserComponent::canSelectMultipleItems) != 0;
-
-    // You've set the flags for both saveMode and openMode!
-    jassert (! (isSave && (flags & FileBrowserComponent::openMode) != 0));
-
-   #if JUCE_WINDOWS
-    if (useNativeDialogBox && ! (selectsFiles && selectsDirectories))
-   #elif JUCE_MAC || JUCE_LINUX
-    if (useNativeDialogBox)
-   #else
-    if (false)
-   #endif
-    {
-        showPlatformDialog (results, title, startingFile, filters,
-                            selectsDirectories, selectsFiles, isSave,
-                            warnAboutOverwrite, selectMultiple, previewComp);
-    }
-    else
-    {
-        WildcardFileFilter wildcard (selectsFiles ? filters : String::empty,
-                                     selectsDirectories ? "*" : String::empty,
-                                     String::empty);
-
-        FileBrowserComponent browserComponent (flags, startingFile, &wildcard, previewComp);
-
-        FileChooserDialogBox box (title, String::empty,
-                                  browserComponent, warnAboutOverwrite,
-                                  browserComponent.findColour (AlertWindow::backgroundColourId));
-
-        if (box.show())
-        {
-            for (int i = 0; i < browserComponent.getNumSelectedFiles(); ++i)
-                results.add (browserComponent.getSelectedFile (i));
-        }
-    }
-
-    return results.size() > 0;
+    return (results.size() > 0);
 }
 #endif
 
+void FileChooser::launchAsync (int flags, std::function<void (const FileChooser&)> callback,
+                               FilePreviewComponent* previewComp)
+{
+    // You must specify a callback when using launchAsync
+    jassert (callback);
+
+    // you cannot run two file chooser dialog boxes at the same time
+    jassert (asyncCallback == nullptr);
+
+    asyncCallback = std::move (callback);
+
+    pimpl = createPimpl (flags, previewComp);
+    pimpl->launch();
+}
+
+std::shared_ptr<FileChooser::Pimpl> FileChooser::createPimpl (int flags, FilePreviewComponent* previewComp)
+{
+    results.clear();
+
+    // the preview component needs to be the right size before you pass it in here
+    jassert (previewComp == nullptr || (previewComp->getWidth() > 10
+                                         && previewComp->getHeight() > 10));
+
+    if (pimpl != nullptr)
+    {
+        // you cannot run two file chooser dialog boxes at the same time
+        jassertfalse;
+        pimpl.reset();
+    }
+
+    // You've set the flags for both saveMode and openMode!
+    jassert (! (((flags & FileBrowserComponent::saveMode) != 0)
+                && ((flags & FileBrowserComponent::openMode) != 0)));
+
+   #if JUCE_WINDOWS
+    const bool selectsFiles       = (flags & FileBrowserComponent::canSelectFiles) != 0;
+    const bool selectsDirectories = (flags & FileBrowserComponent::canSelectDirectories) != 0;
+
+    if (useNativeDialogBox && ! (selectsFiles && selectsDirectories))
+   #else
+    if (useNativeDialogBox)
+   #endif
+    {
+        return showPlatformDialog (*this, flags, previewComp);
+    }
+
+    return std::make_unique<NonNative> (*this, flags, previewComp);
+}
+
+Array<File> FileChooser::getResults() const noexcept
+{
+    Array<File> files;
+
+    for (auto url : getURLResults())
+        if (url.isLocalFile())
+            files.add (url.getLocalFile());
+
+    return files;
+}
+
 File FileChooser::getResult() const
+{
+    auto fileResults = getResults();
+
+    // if you've used a multiple-file select, you should use the getResults() method
+    // to retrieve all the files that were chosen.
+    jassert (fileResults.size() <= 1);
+
+    return fileResults.getFirst();
+}
+
+URL FileChooser::getURLResult() const
 {
     // if you've used a multiple-file select, you should use the getResults() method
     // to retrieve all the files that were chosen.
@@ -140,6 +266,27 @@ File FileChooser::getResult() const
     return results.getFirst();
 }
 
+void FileChooser::finished (const Array<URL>& asyncResults)
+{
+    const auto callback = std::exchange (asyncCallback, nullptr);
+
+    results = asyncResults;
+
+    pimpl.reset();
+
+    if (callback)
+        callback (*this);
+}
+
+#if ! JUCE_ANDROID
+void FileChooser::registerCustomMimeTypeForFileExtension ([[maybe_unused]] const String& mimeType,
+                                                          [[maybe_unused]] const String& fileExtension)
+{
+}
+#endif
+
 //==============================================================================
 FilePreviewComponent::FilePreviewComponent() {}
 FilePreviewComponent::~FilePreviewComponent() {}
+
+} // namespace juce

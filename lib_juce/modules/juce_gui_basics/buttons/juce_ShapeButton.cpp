@@ -1,30 +1,45 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
+namespace juce
+{
+
 ShapeButton::ShapeButton (const String& t, Colour n, Colour o, Colour d)
   : Button (t),
-    normalColour (n), overColour (o), downColour (d),
+    normalColour   (n), overColour   (o), downColour   (d),
+    normalColourOn (n), overColourOn (o), downColourOn (d),
+    useOnColours (false),
     maintainShapeProportions (false),
     outlineWidth (0.0f)
 {
@@ -35,8 +50,20 @@ ShapeButton::~ShapeButton() {}
 void ShapeButton::setColours (Colour newNormalColour, Colour newOverColour, Colour newDownColour)
 {
     normalColour = newNormalColour;
-    overColour = newOverColour;
-    downColour = newDownColour;
+    overColour   = newOverColour;
+    downColour   = newDownColour;
+}
+
+void ShapeButton::setOnColours (Colour newNormalColourOn, Colour newOverColourOn, Colour newDownColourOn)
+{
+    normalColourOn = newNormalColourOn;
+    overColourOn   = newOverColourOn;
+    downColourOn   = newDownColourOn;
+}
+
+void ShapeButton::shouldUseOnColours (bool shouldUse)
+{
+    useOnColours = shouldUse;
 }
 
 void ShapeButton::setOutline (Colour newOutlineColour, const float newOutlineWidth)
@@ -63,7 +90,7 @@ void ShapeButton::setShape (const Path& newShape,
 
     if (resizeNowToFitThisShape)
     {
-        Rectangle<float> newBounds (shape.getBounds());
+        auto newBounds = shape.getBounds();
 
         if (hasShadow)
             newBounds = newBounds.expanded (4.0f);
@@ -78,20 +105,22 @@ void ShapeButton::setShape (const Path& newShape,
     repaint();
 }
 
-void ShapeButton::paintButton (Graphics& g, bool isMouseOverButton, bool isButtonDown)
+void ShapeButton::paintButton (Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown)
 {
     if (! isEnabled())
     {
-        isMouseOverButton = false;
-        isButtonDown = false;
+        shouldDrawButtonAsHighlighted = false;
+        shouldDrawButtonAsDown = false;
     }
 
-    Rectangle<float> r (border.subtractedFrom (getLocalBounds()).toFloat().reduced (outlineWidth * 0.5f));
+    auto r = border.subtractedFrom (getLocalBounds())
+                   .toFloat()
+                   .reduced (outlineWidth * 0.5f);
 
     if (getComponentEffect() != nullptr)
         r = r.reduced (2.0f);
 
-    if (isButtonDown)
+    if (shouldDrawButtonAsDown)
     {
         const float sizeReductionWhenPressed = 0.04f;
 
@@ -99,11 +128,12 @@ void ShapeButton::paintButton (Graphics& g, bool isMouseOverButton, bool isButto
                        sizeReductionWhenPressed * r.getHeight());
     }
 
-    const AffineTransform trans (shape.getTransformToScaleToFit (r, maintainShapeProportions));
+    auto trans = shape.getTransformToScaleToFit (r, maintainShapeProportions);
 
-    g.setColour (isButtonDown ? downColour
-                              : isMouseOverButton ? overColour
-                                                  : normalColour);
+    if      (shouldDrawButtonAsDown)        g.setColour (getToggleState() && useOnColours ? downColourOn   : downColour);
+    else if (shouldDrawButtonAsHighlighted) g.setColour (getToggleState() && useOnColours ? overColourOn   : overColour);
+    else                                    g.setColour (getToggleState() && useOnColours ? normalColourOn : normalColour);
+
     g.fillPath (shape, trans);
 
     if (outlineWidth > 0.0f)
@@ -112,3 +142,5 @@ void ShapeButton::paintButton (Graphics& g, bool isMouseOverButton, bool isButto
         g.strokePath (shape, PathStrokeType (outlineWidth), trans);
     }
 }
+
+} // namespace juce

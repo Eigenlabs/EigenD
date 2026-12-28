@@ -1,36 +1,45 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
+
+namespace juce
+{
 
 ImageButton::ImageButton (const String& text_)
     : Button (text_),
       scaleImageToFit (true),
       preserveProportions (true),
       alphaThreshold (0)
-{
-}
-
-ImageButton::~ImageButton()
 {
 }
 
@@ -104,13 +113,15 @@ Image ImageButton::getDownImage() const
 }
 
 void ImageButton::paintButton (Graphics& g,
-                               bool isMouseOverButton,
-                               bool isButtonDown)
+                               bool shouldDrawButtonAsHighlighted,
+                               bool shouldDrawButtonAsDown)
 {
+    g.setImageResamplingQuality (resamplingQuality);
+
     if (! isEnabled())
     {
-        isMouseOverButton = false;
-        isButtonDown = false;
+        shouldDrawButtonAsHighlighted = false;
+        shouldDrawButtonAsDown = false;
     }
 
     Image im (getCurrentImage());
@@ -129,18 +140,18 @@ void ImageButton::paintButton (Graphics& g,
             if (preserveProportions)
             {
                 int newW, newH;
-                const float imRatio = ih / (float) iw;
-                const float destRatio = h / (float) w;
+                const float imRatio = (float) ih / (float) iw;
+                const float destRatio = (float) h / (float) w;
 
                 if (imRatio > destRatio)
                 {
-                    newW = roundToInt (h / imRatio);
+                    newW = roundToInt ((float) h / imRatio);
                     newH = h;
                 }
                 else
                 {
                     newW = w;
-                    newH = roundToInt (w * imRatio);
+                    newH = roundToInt ((float) w * imRatio);
                 }
 
                 x = (w - newW) / 2;
@@ -163,14 +174,14 @@ void ImageButton::paintButton (Graphics& g,
 
         imageBounds.setBounds (x, y, w, h);
 
-        const bool useDownImage = isButtonDown || getToggleState();
+        const bool useDownImage = shouldDrawButtonAsDown || getToggleState();
 
         getLookAndFeel().drawImageButton (g, &im, x, y, w, h,
                                           useDownImage ? downOverlay
-                                                       : (isMouseOverButton ? overOverlay
+                                                       : (shouldDrawButtonAsHighlighted ? overOverlay
                                                                             : normalOverlay),
                                           useDownImage ? downOpacity
-                                                       : (isMouseOverButton ? overOpacity
+                                                       : (shouldDrawButtonAsHighlighted ? overOpacity
                                                                             : normalOpacity),
                                           *this);
     }
@@ -190,3 +201,11 @@ bool ImageButton::hitTest (int x, int y)
                             && alphaThreshold < im.getPixelAt (((x - imageBounds.getX()) * im.getWidth()) / imageBounds.getWidth(),
                                                                ((y - imageBounds.getY()) * im.getHeight()) / imageBounds.getHeight()).getAlpha());
 }
+
+void ImageButton::setImageResamplingQuality (Graphics::ResamplingQuality newQuality)
+{
+    if (std::exchange (resamplingQuality, newQuality) != newQuality)
+        repaint();
+}
+
+} // namespace juce

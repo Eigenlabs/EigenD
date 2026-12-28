@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_ALERTWINDOW_H_INCLUDED
-#define JUCE_ALERTWINDOW_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /** A window that displays a message and has buttons for the user to react to it.
@@ -33,30 +42,17 @@
     some static methods for running these.
 
     For more complex dialogs, an AlertWindow can be created, then it can have some
-    buttons and components added to it, and its runModalLoop() method is then used to
-    show it. The value returned by runModalLoop() shows which button the
-    user pressed to dismiss the box.
+    buttons and components added to it, and its enterModalState() method is used to
+    show it. The value returned to the ModalComponentManager::Callback shows
+    which button the user pressed to dismiss the box.
 
-    @see ThreadWithProgressWindow
+    @see ThreadWithProgressWindow, Component::enterModalState
+
+    @tags{GUI}
 */
-class JUCE_API  AlertWindow  : public TopLevelWindow,
-                               private ButtonListener  // (can't use Button::Listener due to idiotic VC2005 bug)
+class JUCE_API  AlertWindow  : public TopLevelWindow
 {
 public:
-    //==============================================================================
-    /** The type of icon to show in the dialog box. */
-    enum AlertIconType
-    {
-        NoIcon,         /**< No icon will be shown on the dialog box. */
-        QuestionIcon,   /**< A question-mark icon, for dialog boxes that need the
-                             user to answer a question. */
-        WarningIcon,    /**< An exclamation mark to indicate that the dialog is a
-                             warning about something and shouldn't be ignored. */
-        InfoIcon        /**< An icon that indicates that the dialog box is just
-                             giving the user some information, which doesn't require
-                             a response from them. */
-    };
-
     //==============================================================================
     /** Creates an AlertWindow.
 
@@ -65,21 +61,23 @@ public:
                         headline
         @param iconType the type of icon to display
         @param associatedComponent   if this is non-null, it specifies the component that the
-                        alert window should be associated with. Depending on the look
-                        and feel, this might be used for positioning of the alert window.
+                        alert window should be associated with. The alert window is kept
+                        above the window containing this component, and depending on the
+                        look and feel, this might be used for positioning of the alert window.
+                        See TopLevelWindow::setAssociatedComponent().
     */
     AlertWindow (const String& title,
                  const String& message,
-                 AlertIconType iconType,
+                 MessageBoxIconType iconType,
                  Component* associatedComponent = nullptr);
 
     /** Destroys the AlertWindow */
-    ~AlertWindow();
+    ~AlertWindow() override;
 
     //==============================================================================
     /** Returns the type of alert icon that was specified when the window
         was created. */
-    AlertIconType getAlertType() const noexcept             { return alertIconType; }
+    MessageBoxIconType getAlertType() const noexcept  { return alertIconType; }
 
     //==============================================================================
     /** Changes the dialog box's message.
@@ -104,6 +102,22 @@ public:
 
     /** Returns the number of buttons that the window currently has. */
     int getNumButtons() const;
+
+    /** Returns a Button that was added to the AlertWindow.
+
+        @param index   the index of the button in order that it was added with the addButton() method.
+        @returns the Button component, or nullptr if the index is out of bounds.
+
+        @see getNumButtons
+    */
+    Button* getButton (int index) const;
+
+    /** Returns a Button that was added to the AlertWindow.
+
+        @param buttonName   the name that was passed into the addButton() method
+        @returns the Button component, or nullptr if none was found for the given name.
+    */
+    Button* getButton (const String& buttonName) const;
 
     /** Invokes a click of one of the buttons. */
     void triggerButtonClick (const String& buttonName);
@@ -131,7 +145,7 @@ public:
     */
     void addTextEditor (const String& name,
                         const String& initialContents,
-                        const String& onScreenLabel = String::empty,
+                        const String& onScreenLabel = String(),
                         bool isPasswordBox = false);
 
     /** Returns the contents of a named textbox.
@@ -161,7 +175,7 @@ public:
     */
     void addComboBox (const String& name,
                       const StringArray& items,
-                      const String& onScreenLabel = String::empty);
+                      const String& onScreenLabel = String());
 
     /** Returns a drop-down list that was added to the AlertWindow.
 
@@ -185,8 +199,13 @@ public:
         @param progressValue    a variable that will be repeatedly checked while the
                                 dialog box is visible, to see how far the process has
                                 got. The value should be in the range 0 to 1.0
+        @param style            determines the style the ProgressBar should adopt.
+                                By default this use a style automatically chosen by
+                                the LookAndFeel, but you can force a particular style
+                                by passing a non-optional value.
+        @see ProgressBar::setStyle
     */
-    void addProgressBarComponent (double& progressValue);
+    void addProgressBarComponent (double& progressValue, std::optional<ProgressBar::Style> style = std::nullopt);
 
     //==============================================================================
     /** Adds a user-defined component to the dialog box.
@@ -225,8 +244,6 @@ public:
     bool containsAnyExtraComponents() const;
 
     //==============================================================================
-    // easy-to-use message box functions:
-
    #if JUCE_MODAL_LOOPS_PERMITTED
     /** Shows a dialog box that just has a message and a single button to get rid of it.
 
@@ -243,12 +260,56 @@ public:
                             alert window should be associated with. Depending on the look
                             and feel, this might be used for positioning of the alert window.
     */
-    static void JUCE_CALLTYPE showMessageBox (AlertIconType iconType,
+    static void JUCE_CALLTYPE showMessageBox (MessageBoxIconType iconType,
                                               const String& title,
                                               const String& message,
-                                              const String& buttonText = String::empty,
+                                              const String& buttonText = String(),
                                               Component* associatedComponent = nullptr);
+
+    /** Shows a dialog box using the specified options.
+
+        The box is shown modally, and the method will block until the user dismisses it.
+
+        @param options  the options to use when creating the dialog.
+
+        @returns the result code associated with the button that was clicked
+
+        @see MessageBoxOptions
+    */
+    static int JUCE_CALLTYPE show (const MessageBoxOptions& options);
    #endif
+
+    /** Shows a dialog box using the specified options.
+
+        The box will be displayed and placed into a modal state, but this method will return
+        immediately, and the callback will be invoked later when the user dismisses the box.
+
+        @param options   the options to use when creating the dialog.
+        @param callback  if this is non-null, the callback will receive a call to its
+                         modalStateFinished() when the box is dismissed with the result code of the
+                         button that was clicked as its argument.
+                         The callback object will be owned and deleted by the system, so make sure
+                         that it works safely and doesn't keep any references to objects that might
+                         be deleted before it gets called.
+
+        @see MessageBoxOptions
+    */
+    static void JUCE_CALLTYPE showAsync (const MessageBoxOptions& options,
+                                         ModalComponentManager::Callback* callback);
+
+    /** Shows a dialog box using the specified options.
+
+        The box will be displayed and placed into a modal state, but this method will return
+        immediately, and the callback will be invoked later when the user dismisses the box.
+
+        @param options   the options to use when creating the dialog.
+        @param callback  if this is non-null, the callback will be called when the box is
+                         dismissed with the result code of the button that was clicked as its argument.
+
+        @see MessageBoxOptions
+    */
+    static void JUCE_CALLTYPE showAsync (const MessageBoxOptions& options,
+                                         std::function<void (int)> callback);
 
     /** Shows a dialog box that just has a message and a single button to get rid of it.
 
@@ -271,10 +332,10 @@ public:
                             safely and doesn't keep any references to objects that might be deleted
                             before it gets called.
     */
-    static void JUCE_CALLTYPE showMessageBoxAsync (AlertIconType iconType,
+    static void JUCE_CALLTYPE showMessageBoxAsync (MessageBoxIconType iconType,
                                                    const String& title,
                                                    const String& message,
-                                                   const String& buttonText = String::empty,
+                                                   const String& buttonText = String(),
                                                    Component* associatedComponent = nullptr,
                                                    ModalComponentManager::Callback* callback = nullptr);
 
@@ -283,11 +344,13 @@ public:
         Ideal for ok/cancel or yes/no choices. The return key can also be used
         to trigger the first button, and the escape key for the second button.
 
-        If the callback parameter is null, the box is shown modally, and the method will
-        block until the user has clicked the button (or pressed the escape or return keys).
-        If the callback parameter is non-null, the box will be displayed and placed into a
-        modal state, but this method will return immediately, and the callback will be invoked
-        later when the user dismisses the box.
+        If JUCE_MODAL_LOOPS_PERMITTED is not defined or the callback parameter is non-null,
+        this function will return immediately. The object passed as the callback argument will
+        receive the result of the alert window asynchronously.
+        Otherwise, if JUCE_MODAL_LOOPS_PERMITTED is defined and the callback parameter is null,
+        the box is shown modally, and the method will block until the user has clicked the button
+        (or pressed the escape or return keys). This mode of operation can cause problems,
+        especially in plugins, so it is not recommended.
 
         @param iconType     the type of icon to show
         @param title        the headline to show at the top of the box
@@ -313,20 +376,21 @@ public:
                  is not null, the method always returns false, and the user's choice is delivered
                  later by the callback.
     */
-    static bool JUCE_CALLTYPE showOkCancelBox (AlertIconType iconType,
+    [[deprecated ("Prefer AlertWindow::showScopedAsync()")]]
+    static bool JUCE_CALLTYPE showOkCancelBox (MessageBoxIconType iconType,
                                                const String& title,
                                                const String& message,
-                                            #if JUCE_MODAL_LOOPS_PERMITTED
-                                               const String& button1Text = String::empty,
-                                               const String& button2Text = String::empty,
+                                              #if JUCE_MODAL_LOOPS_PERMITTED
+                                               const String& button1Text = String(),
+                                               const String& button2Text = String(),
                                                Component* associatedComponent = nullptr,
                                                ModalComponentManager::Callback* callback = nullptr);
-                                            #else
+                                              #else
                                                const String& button1Text,
                                                const String& button2Text,
                                                Component* associatedComponent,
                                                ModalComponentManager::Callback* callback);
-                                            #endif
+                                              #endif
 
     /** Shows a dialog box with three buttons.
 
@@ -334,11 +398,13 @@ public:
 
         The escape key can be used to trigger the third button.
 
-        If the callback parameter is null, the box is shown modally, and the method will
-        block until the user has clicked the button (or pressed the escape or return keys).
-        If the callback parameter is non-null, the box will be displayed and placed into a
-        modal state, but this method will return immediately, and the callback will be invoked
-        later when the user dismisses the box.
+        If JUCE_MODAL_LOOPS_PERMITTED is not defined or the callback parameter is non-null,
+        this function will return immediately. The object passed as the callback argument will
+        receive the result of the alert window asynchronously.
+        Otherwise, if JUCE_MODAL_LOOPS_PERMITTED is defined and the callback parameter is null,
+        the box is shown modally, and the method will block until the user has clicked the button
+        (or pressed the escape or return keys). This mode of operation can cause problems,
+        especially in plugins, so it is not recommended.
 
         @param iconType     the type of icon to show
         @param title        the headline to show at the top of the box
@@ -367,24 +433,60 @@ public:
                  - 1 if the first button was pressed (normally used for 'yes')
                  - 2 if the middle button was pressed (normally used for 'no')
     */
-    static int JUCE_CALLTYPE showYesNoCancelBox (AlertIconType iconType,
+    [[deprecated ("Prefer AlertWindow::showScopedAsync()")]]
+    static int JUCE_CALLTYPE showYesNoCancelBox (MessageBoxIconType iconType,
                                                  const String& title,
                                                  const String& message,
-                                               #if JUCE_MODAL_LOOPS_PERMITTED
-                                                 const String& button1Text = String::empty,
-                                                 const String& button2Text = String::empty,
-                                                 const String& button3Text = String::empty,
+                                                #if JUCE_MODAL_LOOPS_PERMITTED
+                                                 const String& button1Text = String(),
+                                                 const String& button2Text = String(),
+                                                 const String& button3Text = String(),
                                                  Component* associatedComponent = nullptr,
                                                  ModalComponentManager::Callback* callback = nullptr);
-                                               #else
+                                                #else
                                                  const String& button1Text,
                                                  const String& button2Text,
                                                  const String& button3Text,
                                                  Component* associatedComponent,
                                                  ModalComponentManager::Callback* callback);
-                                               #endif
+                                                #endif
+
+    /** Shows an alert window using the specified options.
+
+        The box will be displayed and placed into a modal state, but this method will return
+        immediately, and the callback will be invoked later when the user dismisses the box.
+
+        This function is always asynchronous, even if the callback is null.
+
+        The result codes returned by the alert window are as follows.
+        - One button:
+            - button[0] returns 0
+        - Two buttons:
+            - button[0] returns 1
+            - button[1] returns 0
+        - Three buttons:
+            - button[0] returns 1
+            - button[1] returns 2
+            - button[2] returns 0
+
+        @param options   the options to use when creating the dialog.
+        @param callback  if this is non-null, the callback will receive a call to its
+                         modalStateFinished() when the box is dismissed with the result code of the
+                         button that was clicked as its argument.
+                         The callback object will be owned and deleted by the system, so make sure
+                         that it works safely and doesn't keep any references to objects that might
+                         be deleted before it gets called.
+        @returns         a ScopedMessageBox instance. The message box will remain visible for no
+                         longer than the ScopedMessageBox remains alive.
+
+        @see MessageBoxOptions
+    */
+    [[nodiscard]] static ScopedMessageBox showScopedAsync (const MessageBoxOptions& options,
+                                                           std::function<void (int)> callback);
 
     //==============================================================================
+   #if JUCE_MODAL_LOOPS_PERMITTED
+    /** @cond */
     /** Shows an operating-system native dialog box.
 
         @param title        the title to use at the top
@@ -393,10 +495,11 @@ public:
                             it'll show a box with just an ok button
         @returns true if the ok button was pressed, false if they pressed cancel.
     */
-   #if JUCE_MODAL_LOOPS_PERMITTED
+    [[deprecated ("Use the NativeMessageBox methods instead for more options")]]
     static bool JUCE_CALLTYPE showNativeDialogBox (const String& title,
                                                    const String& bodyText,
                                                    bool isOkCancel);
+    /** @endcond */
    #endif
 
 
@@ -421,26 +524,38 @@ public:
     */
     struct JUCE_API  LookAndFeelMethods
     {
-        virtual ~LookAndFeelMethods() {}
+        virtual ~LookAndFeelMethods() = default;
 
-        virtual AlertWindow* createAlertWindow (const String& title, const String& message,
-                                                const String& button1,
-                                                const String& button2,
-                                                const String& button3,
-                                                AlertWindow::AlertIconType iconType,
-                                                int numButtons,
-                                                Component* associatedComponent) = 0;
+        virtual std::unique_ptr<AlertWindow> createAlertWindowForOptions (const MessageBoxOptions&) = 0;
 
         virtual void drawAlertBox (Graphics&, AlertWindow&, const Rectangle<int>& textArea, TextLayout&) = 0;
 
         virtual int getAlertBoxWindowFlags() = 0;
 
+        virtual Array<int> getWidthsForTextButtons (AlertWindow&, const Array<TextButton*>&) = 0;
         virtual int getAlertWindowButtonHeight() = 0;
 
         virtual Font getAlertWindowTitleFont() = 0;
         virtual Font getAlertWindowMessageFont() = 0;
         virtual Font getAlertWindowFont() = 0;
+
+    private:
+        // Replaced by createAlertWindowForOptions()
+        virtual AlertWindow* createAlertWindow (const String&, const String&,
+                                                const String&, const String&, const String&,
+                                                MessageBoxIconType, int, Component*) final { return nullptr; }
     };
+
+    //==============================================================================
+    using AlertIconType = MessageBoxIconType;
+
+    static constexpr auto NoIcon       = MessageBoxIconType::NoIcon;
+    static constexpr auto QuestionIcon = MessageBoxIconType::QuestionIcon;
+    static constexpr auto WarningIcon  = MessageBoxIconType::WarningIcon;
+    static constexpr auto InfoIcon     = MessageBoxIconType::InfoIcon;
+
+    /** @internal */
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override;
 
 protected:
     //==============================================================================
@@ -453,19 +568,20 @@ protected:
     /** @internal */
     bool keyPressed (const KeyPress&) override;
     /** @internal */
-    void buttonClicked (Button*) override;
-    /** @internal */
     void lookAndFeelChanged() override;
     /** @internal */
     void userTriedToCloseWindow() override;
     /** @internal */
     int getDesktopWindowStyleFlags() const override;
+    /** @internal */
+    float getDesktopScaleFactor() const override { return desktopScale * Desktop::getInstance().getGlobalScaleFactor(); }
 
 private:
     //==============================================================================
     String text;
     TextLayout textLayout;
-    AlertIconType alertIconType;
+    Label accessibleMessageLabel;
+    MessageBoxIconType alertIconType;
     ComponentBoundsConstrainer constrainer;
     ComponentDragger dragger;
     Rectangle<int> textArea;
@@ -477,12 +593,14 @@ private:
     OwnedArray<Component> textBlocks;
     Array<Component*> allComps;
     StringArray textboxNames, comboBoxNames;
-    Component* associatedComponent;
-    bool escapeKeyCancels;
+    SafePointer<Component> associatedComponent;
+    bool escapeKeyCancels = true;
+    float desktopScale = 1.0f;
 
+    void exitAlert (Button* button);
     void updateLayout (bool onlyIncreaseSize);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AlertWindow)
 };
 
-#endif   // JUCE_ALERTWINDOW_H_INCLUDED
+} // namespace juce

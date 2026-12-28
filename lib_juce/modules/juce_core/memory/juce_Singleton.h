@@ -1,43 +1,158 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_SINGLETON_H_INCLUDED
-#define JUCE_SINGLETON_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
-    Macro to declare member variables and methods for a singleton class.
+    Used by the JUCE_DECLARE_SINGLETON macros to manage a static pointer
+    to a singleton instance.
 
-    To use this, add the line juce_DeclareSingleton (MyClass, doNotRecreateAfterDeletion)
+    You generally won't use this directly, but see the macros JUCE_DECLARE_SINGLETON,
+    JUCE_DECLARE_SINGLETON_SINGLETHREADED, JUCE_DECLARE_SINGLETON_SINGLETHREADED_MINIMAL,
+    and JUCE_IMPLEMENT_SINGLETON for how it is intended to be used.
+
+    @tags{Core}
+*/
+template <typename Type, typename MutexType, bool onlyCreateOncePerRun>
+struct SingletonHolder  : private MutexType // (inherited so we can use the empty-base-class optimisation)
+{
+    SingletonHolder() = default;
+
+    ~SingletonHolder()
+    {
+        /* The static singleton holder is being deleted before the object that it holds
+           has been deleted. This could mean that you've forgotten to call clearSingletonInstance()
+           in the class's destructor, or have failed to delete it before your app shuts down.
+           If you're having trouble cleaning up your singletons, perhaps consider using the
+           SharedResourcePointer class instead.
+        */
+        jassert (instance.load() == nullptr);
+    }
+
+    /** Returns the current instance, or creates a new instance if there isn't one. */
+    Type* get()
+    {
+        if (auto* ptr = instance.load())
+            return ptr;
+
+        typename MutexType::ScopedLockType sl (*this);
+
+        if (auto* ptr = instance.load())
+            return ptr;
+
+        auto once = onlyCreateOncePerRun; // (local copy avoids VS compiler warning about this being constant)
+
+        if (once)
+        {
+            static bool createdOnceAlready = false;
+
+            if (createdOnceAlready)
+            {
+                // This means that the doNotRecreateAfterDeletion flag was set
+                // and you tried to create the singleton more than once.
+                jassertfalse;
+                return nullptr;
+            }
+
+            createdOnceAlready = true;
+        }
+
+        static bool alreadyInside = false;
+
+        if (alreadyInside)
+        {
+            // This means that your object's constructor has done something which has
+            // ended up causing a recursive loop of singleton creation.
+            jassertfalse;
+            return nullptr;
+        }
+
+        const ScopedValueSetter<bool> scope (alreadyInside, true);
+        return getWithoutChecking();
+    }
+
+    /** Returns the current instance, or creates a new instance if there isn't one, but doesn't do
+        any locking, or checking for recursion or error conditions.
+    */
+    Type* getWithoutChecking()
+    {
+        if (auto* p = instance.load())
+            return p;
+
+        auto* newObject = new Type(); // (create into a local so that instance is still null during construction)
+        instance.store (newObject);
+        return newObject;
+    }
+
+    /** Deletes and resets the current instance, if there is one. */
+    void deleteInstance()
+    {
+        typename MutexType::ScopedLockType sl (*this);
+        delete instance.exchange (nullptr);
+    }
+
+    /** Called by the class's destructor to clear the pointer if it is currently set to the given object. */
+    void clear (Type* expectedObject) noexcept
+    {
+        instance.compare_exchange_strong (expectedObject, nullptr);
+    }
+
+    // This must be atomic, otherwise a late call to get() may attempt to read instance while it is
+    // being modified by the very first call to get().
+    std::atomic<Type*> instance { nullptr };
+};
+
+/** @cond */
+#define JUCE_PRIVATE_DECLARE_SINGLETON(Classname, mutex, doNotRecreate, inlineToken, getter) \
+    static inlineToken juce::SingletonHolder<Classname, mutex, doNotRecreate> singletonHolder; \
+    friend juce::SingletonHolder<Classname, mutex, doNotRecreate>; \
+    static Classname* JUCE_CALLTYPE getInstance()                           { return singletonHolder.getter(); } \
+    static Classname* JUCE_CALLTYPE getInstanceWithoutCreating() noexcept   { return singletonHolder.instance; } \
+    static void JUCE_CALLTYPE deleteInstance() noexcept                     { singletonHolder.deleteInstance(); } \
+    void clearSingletonInstance() noexcept                                  { singletonHolder.clear (this); }
+/** @endcond */
+
+//==============================================================================
+/**
+    Macro to generate the appropriate methods and boilerplate for a singleton class.
+
+    To use this, add the line JUCE_DECLARE_SINGLETON (MyClass, doNotRecreateAfterDeletion)
     to the class's definition.
 
-    Then put a macro juce_ImplementSingleton (MyClass) along with the class's
+    Then put a macro JUCE_IMPLEMENT_SINGLETON (MyClass) along with the class's
     implementation code.
 
     It's also a very good idea to also add the call clearSingletonInstance() in your class's
@@ -49,12 +164,9 @@
 
     e.g. @code
 
-        class MySingleton
+        struct MySingleton
         {
-        public:
-            MySingleton()
-            {
-            }
+            MySingleton() {}
 
             ~MySingleton()
             {
@@ -63,18 +175,19 @@
                 clearSingletonInstance();
             }
 
-            juce_DeclareSingleton (MySingleton, false)
+            JUCE_DECLARE_SINGLETON (MySingleton, false)
         };
 
-        juce_ImplementSingleton (MySingleton)
+        // ...and this goes in a suitable .cpp file:
+        JUCE_IMPLEMENT_SINGLETON (MySingleton)
 
 
         // example of usage:
-        MySingleton* m = MySingleton::getInstance(); // creates the singleton if there isn't already one.
+        auto* m = MySingleton::getInstance(); // creates the singleton if there isn't already one.
 
         ...
 
-        MySingleton::deleteInstance(); // safely deletes the singleton (if it's been created).
+        MySingleton::deleteInstance(); // safely deletes the singleton (if it's been created)
 
     @endcode
 
@@ -84,84 +197,39 @@
     objects being accidentally re-created during your app's shutdown code.
 
     If you know that your object will only be created and deleted by a single thread, you
-    can use the slightly more efficient juce_DeclareSingleton_SingleThreaded() macro instead
+    can use the slightly more efficient JUCE_DECLARE_SINGLETON_SINGLETHREADED macro instead
     of this one.
 
-    @see juce_ImplementSingleton, juce_DeclareSingleton_SingleThreaded
+    @see JUCE_IMPLEMENT_SINGLETON, JUCE_DECLARE_SINGLETON_SINGLETHREADED
 */
-#define juce_DeclareSingleton(classname, doNotRecreateAfterDeletion) \
-\
-    static classname* _singletonInstance;  \
-    static juce::CriticalSection _singletonLock; \
-\
-    static classname* JUCE_CALLTYPE getInstance() \
-    { \
-        if (_singletonInstance == nullptr) \
-        {\
-            const juce::ScopedLock sl (_singletonLock); \
-\
-            if (_singletonInstance == nullptr) \
-            { \
-                static bool alreadyInside = false; \
-                static bool createdOnceAlready = false; \
-\
-                const bool problem = alreadyInside || ((doNotRecreateAfterDeletion) && createdOnceAlready); \
-                jassert (! problem); \
-                if (! problem) \
-                { \
-                    createdOnceAlready = true; \
-                    alreadyInside = true; \
-                    classname* newObject = new classname();  /* (use a stack variable to avoid setting the newObject value before the class has finished its constructor) */ \
-                    alreadyInside = false; \
-\
-                    _singletonInstance = newObject; \
-                } \
-            } \
-        } \
-\
-        return _singletonInstance; \
-    } \
-\
-    static inline classname* JUCE_CALLTYPE getInstanceWithoutCreating() noexcept\
-    { \
-        return _singletonInstance; \
-    } \
-\
-    static void JUCE_CALLTYPE deleteInstance() \
-    { \
-        const juce::ScopedLock sl (_singletonLock); \
-        if (_singletonInstance != nullptr) \
-        { \
-            classname* const old = _singletonInstance; \
-            _singletonInstance = nullptr; \
-            delete old; \
-        } \
-    } \
-\
-    void clearSingletonInstance() noexcept\
-    { \
-        if (_singletonInstance == this) \
-            _singletonInstance = nullptr; \
-    }
+#define JUCE_DECLARE_SINGLETON(Classname, doNotRecreateAfterDeletion) \
+    JUCE_PRIVATE_DECLARE_SINGLETON (Classname, juce::CriticalSection, doNotRecreateAfterDeletion, , get)
 
+/**
+    The same as JUCE_DECLARE_SINGLETON, but does not require a matching
+    JUCE_IMPLEMENT_SINGLETON definition.
+*/
+#define JUCE_DECLARE_SINGLETON_INLINE(Classname, doNotRecreateAfterDeletion) \
+    JUCE_PRIVATE_DECLARE_SINGLETON (Classname, juce::CriticalSection, doNotRecreateAfterDeletion, inline, get)
 
 //==============================================================================
-/** This is a counterpart to the juce_DeclareSingleton macro.
+/** This is a counterpart to the JUCE_DECLARE_SINGLETON macros.
 
-    After adding the juce_DeclareSingleton to the class definition, this macro has
+    After adding the JUCE_DECLARE_SINGLETON to the class definition, this macro has
     to be used in the cpp file.
-*/
-#define juce_ImplementSingleton(classname) \
-\
-    classname* classname::_singletonInstance = nullptr; \
-    juce::CriticalSection classname::_singletonLock;
 
+    This macro is not required for singletons declared with the INLINE macros, specifically
+    JUCE_DECLARE_SINGLETON_INLINE, JUCE_DECLARE_SINGLETON_SINGLETHREADED_INLINE, and
+    JUCE_DECLARE_SINGLETON_SINGLETHREADED_MINIMAL_INLINE.
+*/
+#define JUCE_IMPLEMENT_SINGLETON(Classname) \
+    decltype (Classname::singletonHolder) Classname::singletonHolder;
 
 //==============================================================================
 /**
     Macro to declare member variables and methods for a singleton class.
 
-    This is exactly the same as juce_DeclareSingleton, but doesn't use a critical
+    This is exactly the same as JUCE_DECLARE_SINGLETON, but doesn't use a critical
     section to make access to it thread-safe. If you know that your object will
     only ever be created or deleted by a single thread, then this is a
     more efficient version to use.
@@ -171,122 +239,56 @@
     object, getInstance() will refuse to create another one. This can be useful to stop
     objects being accidentally re-created during your app's shutdown code.
 
-    See the documentation for juce_DeclareSingleton for more information about
-    how to use it, the only difference being that you have to use
-    juce_ImplementSingleton_SingleThreaded instead of juce_ImplementSingleton.
+    See the documentation for JUCE_DECLARE_SINGLETON for more information about
+    how to use it. Just like JUCE_DECLARE_SINGLETON you need to also have a
+    corresponding JUCE_IMPLEMENT_SINGLETON statement somewhere in your code.
 
-    @see juce_ImplementSingleton_SingleThreaded, juce_DeclareSingleton, juce_DeclareSingleton_SingleThreaded_Minimal
+    @see JUCE_IMPLEMENT_SINGLETON, JUCE_DECLARE_SINGLETON, JUCE_DECLARE_SINGLETON_SINGLETHREADED_MINIMAL
 */
-#define juce_DeclareSingleton_SingleThreaded(classname, doNotRecreateAfterDeletion) \
-\
-    static classname* _singletonInstance;  \
-\
-    static classname* getInstance() \
-    { \
-        if (_singletonInstance == nullptr) \
-        { \
-            static bool alreadyInside = false; \
-            static bool createdOnceAlready = false; \
-\
-            const bool problem = alreadyInside || ((doNotRecreateAfterDeletion) && createdOnceAlready); \
-            jassert (! problem); \
-            if (! problem) \
-            { \
-                createdOnceAlready = true; \
-                alreadyInside = true; \
-                classname* newObject = new classname();  /* (use a stack variable to avoid setting the newObject value before the class has finished its constructor) */ \
-                alreadyInside = false; \
-\
-                _singletonInstance = newObject; \
-            } \
-        } \
-\
-        return _singletonInstance; \
-    } \
-\
-    static inline classname* getInstanceWithoutCreating() noexcept\
-    { \
-        return _singletonInstance; \
-    } \
-\
-    static void deleteInstance() \
-    { \
-        if (_singletonInstance != nullptr) \
-        { \
-            classname* const old = _singletonInstance; \
-            _singletonInstance = nullptr; \
-            delete old; \
-        } \
-    } \
-\
-    void clearSingletonInstance() noexcept\
-    { \
-        if (_singletonInstance == this) \
-            _singletonInstance = nullptr; \
-    }
+#define JUCE_DECLARE_SINGLETON_SINGLETHREADED(Classname, doNotRecreateAfterDeletion) \
+    JUCE_PRIVATE_DECLARE_SINGLETON (Classname, juce::DummyCriticalSection, doNotRecreateAfterDeletion, , get)
+
+/**
+    The same as JUCE_DECLARE_SINGLETON_SINGLETHREADED, but does not require a matching
+    JUCE_IMPLEMENT_SINGLETON definition.
+*/
+#define JUCE_DECLARE_SINGLETON_SINGLETHREADED_INLINE(Classname, doNotRecreateAfterDeletion) \
+    JUCE_PRIVATE_DECLARE_SINGLETON (Classname, juce::DummyCriticalSection, doNotRecreateAfterDeletion, inline, get)
 
 //==============================================================================
 /**
     Macro to declare member variables and methods for a singleton class.
 
-    This is like juce_DeclareSingleton_SingleThreaded, but doesn't do any checking
+    This is like JUCE_DECLARE_SINGLETON_SINGLETHREADED, but doesn't do any checking
     for recursion or repeated instantiation. It's intended for use as a lightweight
     version of a singleton, where you're using it in very straightforward
     circumstances and don't need the extra checking.
 
-    Juce use the normal juce_ImplementSingleton_SingleThreaded as the counterpart
-    to this declaration, as you would with juce_DeclareSingleton_SingleThreaded.
+    See the documentation for JUCE_DECLARE_SINGLETON for more information about
+    how to use it. Just like JUCE_DECLARE_SINGLETON you need to also have a
+    corresponding JUCE_IMPLEMENT_SINGLETON statement somewhere in your code.
 
-    See the documentation for juce_DeclareSingleton for more information about
-    how to use it, the only difference being that you have to use
-    juce_ImplementSingleton_SingleThreaded instead of juce_ImplementSingleton.
-
-    @see juce_ImplementSingleton_SingleThreaded, juce_DeclareSingleton
+    @see JUCE_IMPLEMENT_SINGLETON, JUCE_DECLARE_SINGLETON
 */
-#define juce_DeclareSingleton_SingleThreaded_Minimal(classname) \
-\
-    static classname* _singletonInstance;  \
-\
-    static classname* getInstance() \
-    { \
-        if (_singletonInstance == nullptr) \
-            _singletonInstance = new classname(); \
-\
-        return _singletonInstance; \
-    } \
-\
-    static inline classname* getInstanceWithoutCreating() noexcept\
-    { \
-        return _singletonInstance; \
-    } \
-\
-    static void deleteInstance() \
-    { \
-        if (_singletonInstance != nullptr) \
-        { \
-            classname* const old = _singletonInstance; \
-            _singletonInstance = nullptr; \
-            delete old; \
-        } \
-    } \
-\
-    void clearSingletonInstance() noexcept\
-    { \
-        if (_singletonInstance == this) \
-            _singletonInstance = nullptr; \
-    }
+#define JUCE_DECLARE_SINGLETON_SINGLETHREADED_MINIMAL(Classname) \
+    JUCE_PRIVATE_DECLARE_SINGLETON (Classname, juce::DummyCriticalSection, false, , getWithoutChecking)
 
+/**
+    The same as JUCE_DECLARE_SINGLETON_SINGLETHREADED_MINIMAL, but does not require a matching
+    JUCE_IMPLEMENT_SINGLETON definition.
+*/
+#define JUCE_DECLARE_SINGLETON_SINGLETHREADED_MINIMAL_INLINE(Classname) \
+    JUCE_PRIVATE_DECLARE_SINGLETON (Classname, juce::DummyCriticalSection, false, inline, getWithoutChecking)
 
 //==============================================================================
-/** This is a counterpart to the juce_DeclareSingleton_SingleThreaded macro.
+/** @cond */
+// These are ancient macros, and have now been updated with new names to match the JUCE style guide,
+// so please update your code to use the newer versions!
+#define juce_DeclareSingleton(Classname, doNotRecreate)                JUCE_DECLARE_SINGLETON(Classname, doNotRecreate)
+#define juce_DeclareSingleton_SingleThreaded(Classname, doNotRecreate) JUCE_DECLARE_SINGLETON_SINGLETHREADED(Classname, doNotRecreate)
+#define juce_DeclareSingleton_SingleThreaded_Minimal(Classname)        JUCE_DECLARE_SINGLETON_SINGLETHREADED_MINIMAL(Classname)
+#define juce_ImplementSingleton(Classname)                             JUCE_IMPLEMENT_SINGLETON(Classname)
+#define juce_ImplementSingleton_SingleThreaded(Classname)              JUCE_IMPLEMENT_SINGLETON(Classname)
+/** @endcond */
 
-    After adding juce_DeclareSingleton_SingleThreaded or juce_DeclareSingleton_SingleThreaded_Minimal
-    to the class definition, this macro has to be used somewhere in the cpp file.
-*/
-#define juce_ImplementSingleton_SingleThreaded(classname) \
-\
-    classname* classname::_singletonInstance = nullptr;
-
-
-
-#endif   // JUCE_SINGLETON_H_INCLUDED
+} // namespace juce

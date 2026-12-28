@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_ANIMATEDAPPCOMPONENT_H_INCLUDED
-#define JUCE_ANIMATEDAPPCOMPONENT_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -33,9 +42,11 @@
     A subclass can inherit from this and implement just a few methods such as
     paint() and mouse-handling. The base class provides some simple abstractions
     to take care of continuously repainting itself.
+
+    @tags{GUI}
 */
-class AnimatedAppComponent   : public Component,
-                               private Timer
+class JUCE_API  AnimatedAppComponent   : public Component,
+                                         private Timer
 {
 public:
     AnimatedAppComponent();
@@ -44,6 +55,11 @@ public:
         call update() and repaint the component at the given frequency.
     */
     void setFramesPerSecond (int framesPerSecond);
+
+    /** You can use this function to synchronise animation updates with the current display's vblank
+        events. When this mode is enabled the value passed to setFramesPerSecond() is ignored.
+    */
+    void setSynchroniseToVBlank (bool syncToVBlank);
 
     /** Called periodically, at the frequency specified by setFramesPerSecond().
         This is a the best place to do things like advancing animation parameters,
@@ -64,14 +80,17 @@ public:
 
 private:
     //==============================================================================
-    Time lastUpdateTime;
-    int totalUpdates;
+    void updateSync();
+
+    Time lastUpdateTime = Time::getCurrentTime();
+    int totalUpdates = 0;
+    int framesPerSecond = 60;
+    bool useVBlank = false;
+    VBlankAttachment vBlankAttachment;
 
     void timerCallback() override;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AnimatedAppComponent)
 };
 
-
-
-#endif   // JUCE_ANIMATEDAPPCOMPONENT_H_INCLUDED
+} // namespace juce

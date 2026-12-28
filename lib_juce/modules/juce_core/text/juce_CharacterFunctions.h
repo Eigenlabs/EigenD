@@ -1,40 +1,47 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_CHARACTERFUNCTIONS_H_INCLUDED
-#define JUCE_CHARACTERFUNCTIONS_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
-#if JUCE_WINDOWS && ! DOXYGEN
+#if JUCE_WINDOWS
+ /** @cond */
  #define JUCE_NATIVE_WCHAR_IS_UTF8      0
  #define JUCE_NATIVE_WCHAR_IS_UTF16     1
  #define JUCE_NATIVE_WCHAR_IS_UTF32     0
+ /** @endcond */
 #else
  /** This macro will be set to 1 if the compiler's native wchar_t is an 8-bit type. */
  #define JUCE_NATIVE_WCHAR_IS_UTF8      0
@@ -46,15 +53,15 @@
 
 #if JUCE_NATIVE_WCHAR_IS_UTF32 || DOXYGEN
  /** A platform-independent 32-bit unicode character type. */
- typedef wchar_t        juce_wchar;
+ using juce_wchar = wchar_t;
 #else
- typedef uint32         juce_wchar;
+ using juce_wchar = uint32;
 #endif
 
-#ifndef DOXYGEN
- /** This macro is deprecated, but preserved for compatibility with old code. */
- #define JUCE_T(stringLiteral)   (L##stringLiteral)
-#endif
+// This macro is deprecated, but preserved for compatibility with old code.
+/** @cond */
+#define JUCE_T(stringLiteral)   (L##stringLiteral)
+/** @endcond */
 
 #if JUCE_DEFINE_T_MACRO
  /** The 'T' macro is an alternative for using the "L" prefix in front of a string literal.
@@ -67,6 +74,21 @@
  #define T(stringLiteral)   JUCE_T(stringLiteral)
 #endif
 
+/** @cond */
+//==============================================================================
+// GNU libstdc++ does not have std::make_unsigned
+namespace internal
+{
+    template <typename Type> struct make_unsigned               { using type = Type; };
+    template <> struct make_unsigned<signed char>               { using type = unsigned char; };
+    template <> struct make_unsigned<char>                      { using type = unsigned char; };
+    template <> struct make_unsigned<short>                     { using type = unsigned short; };
+    template <> struct make_unsigned<int>                       { using type = unsigned int; };
+    template <> struct make_unsigned<long>                      { using type = unsigned long; };
+    template <> struct make_unsigned<long long>                 { using type = unsigned long long; };
+}
+/** @endcond */
+
 //==============================================================================
 /**
     A collection of functions for manipulating characters and character strings.
@@ -74,7 +96,13 @@
     Most of these methods are designed for internal use by the String and CharPointer
     classes, but some of them may be useful to call directly.
 
+    On Windows, the methods that convert or classify a juce_wchar only know about
+    characters up to U+FFFF. A character above that has no upper or lower case, and is
+    never classed as whitespace, a digit, a letter or printable.
+
     @see String, CharPointer_UTF8, CharPointer_UTF16, CharPointer_UTF32
+
+    @tags{Core}
 */
 class JUCE_API  CharacterFunctions
 {
@@ -123,6 +151,73 @@ public:
     /** Returns 0 to 16 for '0' to 'F", or -1 for characters that aren't a legal hex digit. */
     static int getHexDigitValue (juce_wchar digit) noexcept;
 
+    /** Converts a byte of Windows 1252 codepage to unicode. */
+    static juce_wchar getUnicodeCharFromWindows1252Codepage (uint8 windows1252Char) noexcept;
+
+    /** Returns true if a unicode code point is part of the basic multilingual plane.
+
+        @see isAscii, isNonSurrogateCodePoint
+    */
+    static constexpr bool isPartOfBasicMultilingualPlane (juce_wchar character) noexcept
+    {
+        return (uint32) character < 0x10000;
+    }
+
+    /** Returns true if a unicode code point is in the range os ASCII characters.
+
+        @see isAsciiControlCharacter, isPartOfBasicMultilingualPlane
+    */
+    static constexpr bool isAscii (juce_wchar character) noexcept
+    {
+        return (uint32) character < 128;
+    }
+
+    /** Returns true if a unicode code point is in the range of ASCII control characters.
+
+        @see isAscii
+    */
+    static constexpr bool isAsciiControlCharacter (juce_wchar character) noexcept
+    {
+        return (uint32) character < 32;
+    }
+
+    /** Returns true if a unicode code point is in the range of UTF-16 surrogate code units.
+
+        @see isHighSurrogate, isLowSurrogate
+    */
+    static constexpr bool isSurrogate (juce_wchar character) noexcept
+    {
+        const auto n = (uint32) character;
+        return 0xd800 <= n && n <= 0xdfff;
+    }
+
+    /** Returns true if a unicode code point is in the range of UTF-16 high surrogate code units.
+
+        @see isLowSurrogate, isSurrogate
+    */
+    static constexpr bool isHighSurrogate (juce_wchar character) noexcept
+    {
+        const auto n = (uint32) character;
+        return 0xd800 <= n && n <= 0xdbff;
+    }
+
+    /** Returns true if a unicode code point is in the range of UTF-16 low surrogate code units.
+
+        @see isHighSurrogate, isSurrogate
+    */
+    static constexpr bool isLowSurrogate (juce_wchar character) noexcept
+    {
+        const auto n = (uint32) character;
+        return 0xdc00 <= n && n <= 0xdfff;
+    }
+
+    /** Returns true if a unicode code point is in the range of valid unicode code points. */
+    static constexpr bool isNonSurrogateCodePoint (juce_wchar character) noexcept
+    {
+        const auto n = (uint32) character;
+        return n <= 0x10ffff && ! isSurrogate (character);
+    }
+
     //==============================================================================
     /** Parses a character string to read a floating-point number.
         Note that this will advance the pointer that is passed in, leaving it at
@@ -131,96 +226,102 @@ public:
     template <typename CharPointerType>
     static double readDoubleValue (CharPointerType& text) noexcept
     {
-        double result[3] = { 0 }, accumulator[2] = { 0 };
-        int exponentAdjustment[2] = { 0 }, exponentAccumulator[2] = { -1, -1 };
-        int exponent = 0, decPointIndex = 0, digit = 0;
-        int lastDigit = 0, numSignificantDigits = 0;
-        bool isNegative = false, digitsFound = false;
-        const int maxSignificantDigits = 15 + 2;
+        constexpr auto inf = std::numeric_limits<double>::infinity();
 
-        text = text.findEndOfWhitespace();
-        juce_wchar c = *text;
+        bool isNegative = false;
+
+        constexpr const int maxSignificantDigits = 17 + 1; // An additional digit for rounding
+        constexpr const int bufferSize = maxSignificantDigits + 7 + 1; // -.E-XXX and a trailing null-terminator
+        char buffer[(size_t) bufferSize] = {};
+        char* writePtr = &(buffer[0]);
+
+        const auto endOfWhitspace = text.findEndOfWhitespace();
+        text = endOfWhitspace;
+
+        auto c = *text;
 
         switch (c)
         {
-            case '-':   isNegative = true; // fall-through..
-            case '+':   c = *++text;
+            case '-':
+                isNegative = true;
+                *writePtr++ = '-';
+                JUCE_FALLTHROUGH
+            case '+':
+                c = *++text;
+                break;
+            default:
+                break;
         }
 
         switch (c)
         {
             case 'n':
             case 'N':
+            {
                 if ((text[1] == 'a' || text[1] == 'A') && (text[2] == 'n' || text[2] == 'N'))
+                {
+                    text += 3;
                     return std::numeric_limits<double>::quiet_NaN();
-                break;
+                }
+
+                text = endOfWhitspace;
+                return 0.0;
+            }
 
             case 'i':
             case 'I':
+            {
                 if ((text[1] == 'n' || text[1] == 'N') && (text[2] == 'f' || text[2] == 'F'))
-                    return std::numeric_limits<double>::infinity();
+                {
+                    text += 3;
+                    return isNegative ? -inf : inf;
+                }
+
+                text = endOfWhitspace;
+                return 0.0;
+            }
+
+            default:
                 break;
         }
+
+        int numSigFigs = 0, extraExponent = 0;
+        bool decimalPointFound = false, leadingZeros = false;
 
         for (;;)
         {
             if (text.isDigit())
             {
-                lastDigit = digit;
-                digit = (int) text.getAndAdvance() - '0';
-                digitsFound = true;
+                auto digit = (int) text.getAndAdvance() - '0';
 
-                if (decPointIndex != 0)
-                    exponentAdjustment[1]++;
-
-                if (numSignificantDigits == 0 && digit == 0)
-                    continue;
-
-                if (++numSignificantDigits > maxSignificantDigits)
+                if (decimalPointFound)
                 {
-                    if (digit > 5)
-                        ++accumulator [decPointIndex];
-                    else if (digit == 5 && (lastDigit & 1) != 0)
-                        ++accumulator [decPointIndex];
-
-                    if (decPointIndex > 0)
-                        exponentAdjustment[1]--;
-                    else
-                        exponentAdjustment[0]++;
-
-                    while (text.isDigit())
-                    {
-                        ++text;
-                        if (decPointIndex == 0)
-                            exponentAdjustment[0]++;
-                    }
+                    if (numSigFigs >= maxSignificantDigits)
+                        continue;
                 }
                 else
                 {
-                    const double maxAccumulatorValue = (double) ((std::numeric_limits<unsigned int>::max() - 9) / 10);
-                    if (accumulator [decPointIndex] > maxAccumulatorValue)
+                    if (numSigFigs >= maxSignificantDigits)
                     {
-                        result [decPointIndex] = mulexp10 (result [decPointIndex], exponentAccumulator [decPointIndex])
-                                                    + accumulator [decPointIndex];
-                        accumulator [decPointIndex] = 0;
-                        exponentAccumulator [decPointIndex] = 0;
+                        ++extraExponent;
+                        continue;
                     }
 
-                    accumulator [decPointIndex] = accumulator[decPointIndex] * 10 + digit;
-                    exponentAccumulator [decPointIndex]++;
+                    if (numSigFigs == 0 && digit == 0)
+                    {
+                        leadingZeros = true;
+                        continue;
+                    }
                 }
+
+                *writePtr++ = (char) ('0' + (char) digit);
+                numSigFigs++;
             }
-            else if (decPointIndex == 0 && *text == '.')
+            else if ((! decimalPointFound) && *text == '.')
             {
                 ++text;
-                decPointIndex = 1;
-
-                if (numSignificantDigits > maxSignificantDigits)
-                {
-                    while (text.isDigit())
-                        ++text;
-                    break;
-                }
+                *writePtr++ = '.';
+                decimalPointFound = true;
             }
             else
             {
@@ -228,34 +329,95 @@ public:
             }
         }
 
-        result[0] = mulexp10 (result[0], exponentAccumulator[0]) + accumulator[0];
+        if ((! leadingZeros) && (numSigFigs == 0))
+        {
+            text = endOfWhitspace;
+            return 0.0;
+        }
 
-        if (decPointIndex != 0)
-            result[1] = mulexp10 (result[1], exponentAccumulator[1]) + accumulator[1];
+        auto writeExponentDigits = [] (int exponent, char* destination)
+        {
+            auto exponentDivisor = 100;
+
+            while (exponentDivisor > 1)
+            {
+                auto digit = exponent / exponentDivisor;
+                *destination++ = (char) ('0' + (char) digit);
+                exponent -= digit * exponentDivisor;
+                exponentDivisor /= 10;
+            }
+
+            *destination++ = (char) ('0' + (char) exponent);
+        };
 
         c = *text;
-        if ((c == 'e' || c == 'E') && digitsFound)
+
+        if (c == 'e' || c == 'E')
         {
-            bool negativeExponent = false;
+            const auto startOfExponent = text;
+            *writePtr++ = 'e';
+            bool parsedExponentIsPositive = true;
 
             switch (*++text)
             {
-                case '-':   negativeExponent = true; // fall-through..
-                case '+':   ++text;
+                case '-':
+                    parsedExponentIsPositive = false;
+                    JUCE_FALLTHROUGH
+                case '+':
+                    ++text;
+                    break;
+                default:
+                    break;
             }
 
-            while (text.isDigit())
-                exponent = (exponent * 10) + ((int) text.getAndAdvance() - '0');
+            int exponent = 0;
+            const auto startOfExponentDigits = text;
 
-            if (negativeExponent)
+            while (text.isDigit())
+            {
+                auto digit = (int) text.getAndAdvance() - '0';
+
+                if (digit != 0 || exponent != 0)
+                    exponent = (exponent * 10) + digit;
+            }
+
+            if (text == startOfExponentDigits)
+                text = startOfExponent;
+
+            exponent = extraExponent + (parsedExponentIsPositive ? exponent : -exponent);
+
+            if (exponent < 0)
+            {
+                if (exponent < std::numeric_limits<double>::min_exponent10 - 1)
+                    return isNegative ? -0.0 : 0.0;
+
+                *writePtr++ = '-';
                 exponent = -exponent;
+            }
+            else if (exponent > std::numeric_limits<double>::max_exponent10 + 1)
+            {
+                return isNegative ? -inf : inf;
+            }
+
+            writeExponentDigits (exponent, writePtr);
+        }
+        else if (extraExponent > 0)
+        {
+            *writePtr++ = 'e';
+            writeExponentDigits (extraExponent, writePtr);
         }
 
-        double r = mulexp10 (result[0], exponent + exponentAdjustment[0]);
-        if (decPointIndex != 0)
-            r += mulexp10 (result[1], exponent - exponentAdjustment[1]);
-
-        return isNegative ? -r : r;
+       #if JUCE_WINDOWS
+        static _locale_t locale = _create_locale (LC_ALL, "C");
+        return _strtod_l (&buffer[0], nullptr, locale);
+       #else
+        static locale_t locale = newlocale (LC_ALL_MASK, "C", nullptr);
+        #if JUCE_ANDROID
+        return (double) strtold_l (&buffer[0], nullptr, locale);
+        #else
+        return strtod_l (&buffer[0], nullptr, locale);
+        #endif
+       #endif
     }
 
     /** Parses a character string, to read a floating-point value. */
@@ -270,29 +432,35 @@ public:
     template <typename IntType, typename CharPointerType>
     static IntType getIntValue (const CharPointerType text) noexcept
     {
-        IntType v = 0;
-        CharPointerType s (text.findEndOfWhitespace());
+        using UIntType = typename internal::make_unsigned<IntType>::type;
 
+        UIntType v = 0;
+        auto s = text.findEndOfWhitespace();
         const bool isNeg = *s == '-';
+
         if (isNeg)
             ++s;
 
         for (;;)
         {
-            const juce_wchar c = s.getAndAdvance();
+            auto c = s.getAndAdvance();
 
             if (c >= '0' && c <= '9')
-                v = v * 10 + (IntType) (c - '0');
+                v = v * 10 + (UIntType) (c - '0');
             else
                 break;
         }
 
-        return isNeg ? -v : v;
+        return isNeg ? - (IntType) v : (IntType) v;
     }
 
+    /** Parses a character string, to read a hexadecimal value. */
     template <typename ResultType>
     struct HexParser
     {
+        static_assert (std::is_unsigned_v<ResultType>, "ResultType must be unsigned because "
+                                                       "left-shifting a negative value is UB");
+
         template <typename CharPointerType>
         static ResultType parse (CharPointerType t) noexcept
         {
@@ -300,10 +468,10 @@ public:
 
             while (! t.isEmpty())
             {
-                const int hexValue = CharacterFunctions::getHexDigitValue (t.getAndAdvance());
+                auto hexValue = CharacterFunctions::getHexDigitValue (t.getAndAdvance());
 
                 if (hexValue >= 0)
-                    result = (result << 4) | hexValue;
+                    result = static_cast<ResultType> (result << 4) | static_cast<ResultType> (hexValue);
             }
 
             return result;
@@ -341,7 +509,7 @@ public:
     template <typename DestCharPointerType, typename SrcCharPointerType>
     static void copyAll (DestCharPointerType& dest, SrcCharPointerType src) noexcept
     {
-        while (juce_wchar c = src.getAndAdvance())
+        while (auto c = src.getAndAdvance())
             dest.write (c);
 
         dest.writeNull();
@@ -352,16 +520,16 @@ public:
     template <typename DestCharPointerType, typename SrcCharPointerType>
     static size_t copyWithDestByteLimit (DestCharPointerType& dest, SrcCharPointerType src, size_t maxBytesToWrite) noexcept
     {
-        typename DestCharPointerType::CharType const* const startAddress = dest.getAddress();
-        ssize_t maxBytes = (ssize_t) maxBytesToWrite;
-        maxBytes -= sizeof (typename DestCharPointerType::CharType); // (allow for a terminating null)
+        auto startAddress = dest.getAddress();
+        auto maxBytes = (ssize_t) maxBytesToWrite;
+        maxBytes -= (ssize_t) sizeof (typename DestCharPointerType::CharType); // (allow for a terminating null)
 
         for (;;)
         {
-            const juce_wchar c = src.getAndAdvance();
-            const size_t bytesNeeded = DestCharPointerType::getBytesRequiredFor (c);
-
+            auto c = src.getAndAdvance();
+            auto bytesNeeded = (ssize_t) DestCharPointerType::getBytesRequiredFor (c);
             maxBytes -= bytesNeeded;
+
             if (c == 0 || maxBytes < 0)
                 break;
 
@@ -381,7 +549,8 @@ public:
     {
         while (--maxChars > 0)
         {
-            const juce_wchar c = src.getAndAdvance();
+            auto c = src.getAndAdvance();
+
             if (c == 0)
                 break;
 
@@ -391,38 +560,72 @@ public:
         dest.writeNull();
     }
 
+    /** Compares two characters. */
+    static int compare (juce_wchar char1, juce_wchar char2) noexcept
+    {
+        if (auto diff = static_cast<int> (char1) - static_cast<int> (char2))
+            return diff < 0 ? -1 : 1;
+
+        return 0;
+    }
+
     /** Compares two null-terminated character strings. */
     template <typename CharPointerType1, typename CharPointerType2>
     static int compare (CharPointerType1 s1, CharPointerType2 s2) noexcept
     {
-        for (;;)
+        using Char1 = typename CharPointerType1::CharType;
+        using Char2 = typename CharPointerType2::CharType;
+
+        if constexpr (std::is_same_v<Char1, char> && std::is_same_v<Char2, char>)
         {
-            const int c1 = (int) s1.getAndAdvance();
-            const int c2 = (int) s2.getAndAdvance();
-            const int diff = c1 - c2;
-
-            if (diff != 0)  return diff < 0 ? -1 : 1;
-            if (c1 == 0)    break;
+            return strcmp (s1.getAddress(), s2.getAddress());
         }
+        else if constexpr (std::is_same_v<Char1, wchar_t> && std::is_same_v<Char2, wchar_t>)
+        {
+            return wcscmp (s1.getAddress(), s2.getAddress());
+        }
+        else
+        {
+            for (;;)
+            {
+                auto c1 = s1.getAndAdvance();
 
-        return 0;
+                if (auto diff = compare (c1, s2.getAndAdvance()))
+                    return diff;
+
+                if (c1 == 0)
+                    break;
+            }
+
+            return 0;
+        }
     }
 
     /** Compares two null-terminated character strings, up to a given number of characters. */
     template <typename CharPointerType1, typename CharPointerType2>
     static int compareUpTo (CharPointerType1 s1, CharPointerType2 s2, int maxChars) noexcept
     {
+        // Must not be negative!
+        jassert (maxChars >= 0);
+
         while (--maxChars >= 0)
         {
-            const int c1 = (int) s1.getAndAdvance();
-            const int c2 = (int) s2.getAndAdvance();
-            const int diff = c1 - c2;
+            auto c1 = s1.getAndAdvance();
 
-            if (diff != 0)  return diff < 0 ? -1 : 1;
-            if (c1 == 0)    break;
+            if (auto diff = compare (c1, s2.getAndAdvance()))
+                return diff;
+
+            if (c1 == 0)
+                break;
         }
 
         return 0;
+    }
+
+    /** Compares two characters, using a case-independant match. */
+    static int compareIgnoreCase (juce_wchar char1, juce_wchar char2) noexcept
+    {
+        return char1 != char2 ? compare (toUpperCase (char1), toUpperCase (char2)) : 0;
     }
 
     /** Compares two null-terminated character strings, using a case-independant match. */
@@ -431,14 +634,13 @@ public:
     {
         for (;;)
         {
-            const int c1 = (int) s1.toUpperCase();
-            const int c2 = (int) s2.toUpperCase();
-            const int diff = c1 - c2;
+            auto c1 = s1.getAndAdvance();
 
-            if (diff != 0)  return diff < 0 ? -1 : 1;
-            if (c1 == 0)    break;
+            if (auto diff = compareIgnoreCase (c1, s2.getAndAdvance()))
+                return diff;
 
-             ++s1; ++s2;
+            if (c1 == 0)
+                break;
         }
 
         return 0;
@@ -450,14 +652,13 @@ public:
     {
         while (--maxChars >= 0)
         {
-            const int c1 = (int) s1.toUpperCase();
-            const int c2 = (int) s2.toUpperCase();
-            const int diff = c1 - c2;
+            auto c1 = s1.getAndAdvance();
 
-            if (diff != 0)  return diff < 0 ? -1 : 1;
-            if (c1 == 0)    break;
+            if (auto diff = compareIgnoreCase (c1, s2.getAndAdvance()))
+                return diff;
 
-             ++s1; ++s2;
+            if (c1 == 0)
+                break;
         }
 
         return 0;
@@ -470,7 +671,7 @@ public:
     static int indexOf (CharPointerType1 textToSearch, const CharPointerType2 substringToLookFor) noexcept
     {
         int index = 0;
-        const int substringLength = (int) substringToLookFor.length();
+        auto substringLength = (int) substringToLookFor.length();
 
         for (;;)
         {
@@ -491,7 +692,7 @@ public:
     template <typename CharPointerType1, typename CharPointerType2>
     static CharPointerType1 find (CharPointerType1 textToSearch, const CharPointerType2 substringToLookFor) noexcept
     {
-        const int substringLength = (int) substringToLookFor.length();
+        auto substringLength = (int) substringToLookFor.length();
 
         while (textToSearch.compareUpTo (substringToLookFor, substringLength) != 0
                  && ! textToSearch.isEmpty())
@@ -509,7 +710,7 @@ public:
     {
         for (;; ++textToSearch)
         {
-            const juce_wchar c = *textToSearch;
+            auto c = *textToSearch;
 
             if (c == charToLookFor || c == 0)
                 break;
@@ -526,7 +727,7 @@ public:
     static int indexOfIgnoreCase (CharPointerType1 haystack, const CharPointerType2 needle) noexcept
     {
         int index = 0;
-        const int needleLength = (int) needle.length();
+        auto needleLength = (int) needle.length();
 
         for (;;)
         {
@@ -581,6 +782,49 @@ public:
         return -1;
     }
 
+    /** Given a CharacterPointer range and a predicate, returns a pointer to the first
+        character in the range that does not satisfy the predicate.
+    */
+    template <typename Type, typename Predicate>
+    static Type trimBegin (Type begin, const Type end, Predicate&& shouldTrim)
+    {
+        while (begin != end && shouldTrim (begin))
+            ++begin;
+
+        return begin;
+    }
+
+    /** Given a CharacterPointer range and a predicate, returns a pointer one-past the
+        last character in the range that does not satisfy the predicate.
+    */
+    template <typename Type, typename Predicate>
+    static Type trimEnd (const Type begin, Type end, Predicate&& shouldTrim)
+    {
+        while (end > begin)
+        {
+            if (! shouldTrim (--end))
+            {
+                ++end;
+                break;
+            }
+        }
+
+        return end;
+    }
+
+    /** Increments a pointer until it points to the first non-whitespace character
+        in a string.
+
+        If the string contains only whitespace, the pointer will point to the
+        string's null terminator.
+    */
+    template <typename Type>
+    static void incrementToEndOfWhitespace (Type& text) noexcept
+    {
+        while (text.isWhitespace())
+            ++text;
+    }
+
     /** Returns a pointer to the first non-whitespace character in a string.
         If the string contains only whitespace, this will return a pointer
         to its null terminator.
@@ -588,9 +832,7 @@ public:
     template <typename Type>
     static Type findEndOfWhitespace (Type text) noexcept
     {
-        while (text.isWhitespace())
-            ++text;
-
+        incrementToEndOfWhitespace (text);
         return text;
     }
 
@@ -598,13 +840,13 @@ public:
         the breakCharacters string.
     */
     template <typename Type, typename BreakType>
-    static Type findEndOfToken (Type text, const BreakType breakCharacters, const Type quoteCharacters)
+    static Type findEndOfToken (Type text, BreakType breakCharacters, Type quoteCharacters)
     {
         juce_wchar currentQuoteChar = 0;
 
         while (! text.isEmpty())
         {
-            const juce_wchar c = text.getAndAdvance();
+            auto c = text.getAndAdvance();
 
             if (currentQuoteChar == 0 && breakCharacters.indexOf (c) >= 0)
             {
@@ -625,8 +867,7 @@ public:
     }
 
 private:
-    static double mulexp10 (const double value, int exponent) noexcept;
+    static double mulexp10 (double value, int exponent) noexcept;
 };
 
-
-#endif   // JUCE_CHARACTERFUNCTIONS_H_INCLUDED
+} // namespace juce

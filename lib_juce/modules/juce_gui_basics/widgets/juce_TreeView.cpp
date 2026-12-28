@@ -1,102 +1,503 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-class TreeView::ContentComponent  : public Component,
-                                    public TooltipClient,
-                                    public AsyncUpdater
+namespace juce
+{
+
+static int getItemDepth (const TreeViewItem* item)
+{
+    if (item == nullptr || item->getOwnerView() == nullptr)
+        return 0;
+
+    auto depth = item->getOwnerView()->isRootItemVisible() ? 0 : -1;
+
+    for (auto* parent = item->getParentItem(); parent != nullptr; parent = parent->getParentItem())
+        ++depth;
+
+    return depth;
+}
+
+//==============================================================================
+class TreeView::ItemComponent final : public Component,
+                                      public TooltipClient
 {
 public:
-    ContentComponent (TreeView& tree)
-        : owner (tree),
-          buttonUnderMouse (nullptr),
-          isDragging (false),
-          needSelectionOnMouseUp (false)
+    explicit ItemComponent (TreeViewItem& itemToRepresent)
+        : item (itemToRepresent),
+          customComponent (item.createItemComponent())
+    {
+        if (hasCustomComponent())
+            addAndMakeVisible (*customComponent);
+    }
+
+    void paint (Graphics& g) override
+    {
+        item.draw (g, getWidth(), mouseIsOverButton);
+    }
+
+    void resized() override
+    {
+        if (hasCustomComponent())
+        {
+            auto itemPosition = item.getItemPosition (false);
+
+            customComponent->setBounds (getLocalBounds().withX (itemPosition.getX())
+                                                        .withWidth (itemPosition.getWidth()));
+        }
+    }
+
+    void setMouseIsOverButton (bool isOver)
+    {
+        mouseIsOverButton = isOver;
+        repaint();
+    }
+
+    TreeViewItem& getRepresentedItem() const noexcept
+    {
+        return item;
+    }
+
+    String getTooltip() override
+    {
+        return item.getTooltip();
+    }
+
+private:
+    //==============================================================================
+    class ItemAccessibilityHandler final : public AccessibilityHandler
+    {
+    public:
+        explicit ItemAccessibilityHandler (ItemComponent& comp)
+            : AccessibilityHandler (comp,
+                                    AccessibilityRole::treeItem,
+                                    getAccessibilityActions (comp),
+                                    { std::make_unique<ItemCellInterface> (comp) }),
+              itemComponent (comp)
+        {
+        }
+
+        String getTitle() const override
+        {
+            return itemComponent.getRepresentedItem().getAccessibilityName();
+        }
+
+        String getHelp() const override
+        {
+            return itemComponent.getRepresentedItem().getTooltip();
+        }
+
+        AccessibleState getCurrentState() const override
+        {
+            auto& treeItem = itemComponent.getRepresentedItem();
+
+            auto state = AccessibilityHandler::getCurrentState().withAccessibleOffscreen();
+
+            if (auto* tree = treeItem.getOwnerView())
+            {
+                if (tree->isMultiSelectEnabled())
+                    state = state.withMultiSelectable();
+                else
+                    state = state.withSelectable();
+            }
+
+            if (treeItem.mightContainSubItems())
+            {
+                state = state.withExpandable();
+
+                if (treeItem.isOpen())
+                    state = state.withExpanded();
+                else
+                    state = state.withCollapsed();
+            }
+
+            if (treeItem.isSelected())
+                state = state.withSelected();
+
+            return state;
+        }
+
+        class ItemCellInterface final : public AccessibilityCellInterface
+        {
+        public:
+            explicit ItemCellInterface (ItemComponent& c)  : itemComponent (c)  {}
+
+            int getDisclosureLevel() const override
+            {
+                return getItemDepth (&itemComponent.getRepresentedItem());
+            }
+
+            std::vector<const AccessibilityHandler*> getDisclosedRows() const override
+            {
+                const auto& representedItem = itemComponent.getRepresentedItem();
+                const auto* tree = representedItem.getOwnerView();
+
+                if (tree == nullptr)
+                    return {};
+
+                const auto numSubItems = representedItem.isOpen() ? representedItem.getNumSubItems() : 0;
+
+                std::vector<const AccessibilityHandler*> result;
+                result.reserve ((size_t) numSubItems);
+
+                for (auto i = 0; i < numSubItems; ++i)
+                {
+                    result.push_back ([&]() -> const AccessibilityHandler*
+                    {
+                        if (auto* subItem = representedItem.getSubItem (i))
+                            if (auto* component = tree->getItemComponent (subItem))
+                                return component->getAccessibilityHandler();
+
+                        return nullptr;
+                    }());
+                }
+
+                return result;
+            }
+
+            const AccessibilityHandler* getTableHandler() const override
+            {
+                if (auto* tree = itemComponent.getRepresentedItem().getOwnerView())
+                    return tree->getAccessibilityHandler();
+
+                return nullptr;
+            }
+
+        private:
+            ItemComponent& itemComponent;
+        };
+
+    private:
+        static AccessibilityActions getAccessibilityActions (ItemComponent& itemComponent)
+        {
+            auto onFocus = [&itemComponent]
+            {
+                auto& treeItem = itemComponent.getRepresentedItem();
+
+                if (auto* tree = treeItem.getOwnerView())
+                    tree->scrollToKeepItemVisible (&treeItem);
+            };
+
+            auto onPress = [&itemComponent]
+            {
+                auto& treeItem = itemComponent.getRepresentedItem();
+
+                // A mouse click without modifiers always selects the item before calling
+                // itemClicked(), so a press action should do the same
+                treeItem.setSelected (true, true);
+                treeItem.itemClicked (generateMouseEvent (itemComponent, { ModifierKeys::leftButtonModifier }));
+            };
+
+            auto onShowMenu = [&itemComponent]
+            {
+                itemComponent.getRepresentedItem().itemClicked (generateMouseEvent (itemComponent, { ModifierKeys::popupMenuClickModifier }));
+            };
+
+            auto onToggle = [&itemComponent, onFocus]
+            {
+                if (auto* handler = itemComponent.getAccessibilityHandler())
+                {
+                    auto isSelected = handler->getCurrentState().isSelected();
+
+                    if (! isSelected)
+                        onFocus();
+
+                    itemComponent.getRepresentedItem().setSelected (! isSelected, true);
+                }
+            };
+
+            auto actions = AccessibilityActions().addAction (AccessibilityActionType::focus,    std::move (onFocus))
+                                                 .addAction (AccessibilityActionType::press,    std::move (onPress))
+                                                 .addAction (AccessibilityActionType::showMenu, std::move (onShowMenu))
+                                                 .addAction (AccessibilityActionType::toggle,   std::move (onToggle));
+
+            return actions;
+        }
+
+        ItemComponent& itemComponent;
+
+        static MouseEvent generateMouseEvent (ItemComponent& itemComp, ModifierKeys mods)
+        {
+            auto topLeft = itemComp.getRepresentedItem().getItemPosition (false).toFloat().getTopLeft();
+
+            return { Desktop::getInstance().getMainMouseSource(), topLeft, mods,
+                     MouseInputSource::defaultPressure, MouseInputSource::defaultOrientation, MouseInputSource::defaultRotation,
+                     MouseInputSource::defaultTiltX, MouseInputSource::defaultTiltY,
+                     &itemComp, &itemComp, Time::getCurrentTime(), topLeft, Time::getCurrentTime(), 0, false };
+        }
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ItemAccessibilityHandler)
+    };
+
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override
+    {
+        if (hasCustomComponent() && customComponent->getAccessibilityHandler() != nullptr)
+            return createIgnoredAccessibilityHandler (*this);
+
+        return std::make_unique<ItemAccessibilityHandler> (*this);
+    }
+
+    bool hasCustomComponent() const noexcept  { return customComponent.get() != nullptr; }
+
+    TreeViewItem& item;
+    std::unique_ptr<Component> customComponent;
+
+    bool mouseIsOverButton = false;
+
+    //==============================================================================
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ItemComponent)
+};
+
+//==============================================================================
+class TreeView::ContentComponent final : public Component,
+                                         public TooltipClient,
+                                         public AsyncUpdater
+{
+public:
+    ContentComponent (TreeView& tree)  : owner (tree)
     {
     }
 
-    void mouseDown (const MouseEvent& e) override
+    //==============================================================================
+    void resized() override
     {
-        updateButtonUnderMouse (e);
+        triggerAsyncUpdate();
+    }
+
+    String getTooltip() override
+    {
+        if (auto* itemComponent = getItemComponentAt (getMouseXYRelative()))
+            return itemComponent->getRepresentedItem().getTooltip();
+
+        return owner.getTooltip();
+    }
+
+    void mouseDown (const MouseEvent& e) override         { mouseDownInternal        (e.getEventRelativeTo (this)); }
+    void mouseUp (const MouseEvent& e) override           { mouseUpInternal          (e.getEventRelativeTo (this)); }
+    void mouseDoubleClick (const MouseEvent& e) override  { mouseDoubleClickInternal (e.getEventRelativeTo (this));}
+    void mouseDrag (const MouseEvent& e) override         { mouseDragInternal        (e.getEventRelativeTo (this));}
+    void mouseMove (const MouseEvent& e) override         { mouseMoveInternal        (e.getEventRelativeTo (this)); }
+    void mouseExit (const MouseEvent& e) override         { mouseExitInternal        (e.getEventRelativeTo (this)); }
+
+    //==============================================================================
+    ItemComponent* getItemComponentAt (Point<int> p)
+    {
+        auto iter = std::find_if (itemComponents.cbegin(), itemComponents.cend(),
+                                  [p] (const auto& c)
+                                  {
+                                      return c->getBounds().contains (p);
+                                  });
+
+        if (iter != itemComponents.cend())
+            return iter->get();
+
+        return nullptr;
+    }
+
+    ItemComponent* getComponentForItem (const TreeViewItem* item) const
+    {
+        const auto iter = std::find_if (itemComponents.begin(), itemComponents.end(),
+                                        [item] (const auto& c)
+                                        {
+                                            return &c->getRepresentedItem() == item;
+                                        });
+
+        if (iter != itemComponents.end())
+            return iter->get();
+
+        return nullptr;
+    }
+
+    void itemBeingDeleted (const TreeViewItem* item)
+    {
+        const auto iter = std::find_if (itemComponents.begin(), itemComponents.end(),
+                                        [item] (const auto& c)
+                                        {
+                                            return &c->getRepresentedItem() == item;
+                                        });
+
+        if (iter != itemComponents.end())
+        {
+            if (itemUnderMouse == iter->get())
+                itemUnderMouse = nullptr;
+
+            if (isMouseDraggingInChildComp (*(iter->get())))
+                owner.hideDragHighlight();
+
+            itemComponents.erase (iter);
+        }
+    }
+
+    const TreeViewItem* getItemForItemComponent (const Component* comp) const
+    {
+        const auto iter = itemForItemComponent.find (comp);
+        return iter != itemForItemComponent.cend() ? iter->second : nullptr;
+    }
+
+    void updateComponents()
+    {
+        std::set<ItemComponent*> componentsToKeep;
+
+        for (auto* treeItem : getAllVisibleItems())
+        {
+            if (auto* itemComp = getComponentForItem (treeItem))
+            {
+                componentsToKeep.insert (itemComp);
+            }
+            else
+            {
+                std::unique_ptr<ItemComponent, Deleter> newComp { new ItemComponent (*treeItem), Deleter { itemForItemComponent } };
+                itemForItemComponent.emplace (newComp.get(), treeItem);
+
+                addAndMakeVisible (*newComp);
+                newComp->addMouseListener (this, treeItem->customComponentUsesTreeViewMouseHandler());
+                componentsToKeep.insert (newComp.get());
+
+                itemComponents.push_back (std::move (newComp));
+            }
+        }
+
+        auto removePredicate = [&] (auto& item)
+        {
+            if (item == nullptr)
+                return true;
+
+            return componentsToKeep.find (item.get()) == componentsToKeep.end()
+                    && ! isMouseDraggingInChildComp (*item);
+        };
+
+        const auto iter = std::remove_if (itemComponents.begin(), itemComponents.end(), std::move (removePredicate));
+        itemComponents.erase (iter, itemComponents.end());
+
+        for (auto& comp : itemComponents)
+        {
+            auto& treeItem = comp->getRepresentedItem();
+            comp->setBounds ({ 0, treeItem.y, getWidth(), treeItem.itemHeight });
+        }
+    }
+
+private:
+    //==============================================================================
+    struct ScopedDisableViewportScroll
+    {
+        explicit ScopedDisableViewportScroll (ItemComponent& c)
+            : item (&c)
+        {
+            item->setViewportIgnoreDragFlag (true);
+        }
+
+        ~ScopedDisableViewportScroll()
+        {
+            if (item != nullptr)
+                item->setViewportIgnoreDragFlag (false);
+        }
+
+        SafePointer<ItemComponent> item;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopedDisableViewportScroll)
+    };
+
+    //==============================================================================
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return createIgnoredAccessibilityHandler (*this);
+    }
+
+    void mouseDownInternal (const MouseEvent& e)
+    {
+        updateItemUnderMouse (e);
 
         isDragging = false;
+        scopedScrollDisabler = nullopt;
         needSelectionOnMouseUp = false;
-        Rectangle<int> pos;
 
-        if (TreeViewItem* const item = findItemAt (e.y, pos))
+        if (! isEnabled())
+            return;
+
+        if (auto* itemComponent = getItemComponentAt (e.getPosition()))
         {
-            if (isEnabled())
+            auto& item = itemComponent->getRepresentedItem();
+            auto pos = item.getItemPosition (false);
+
+            // (if the open/close buttons are hidden, we'll treat clicks to the left of the item
+            // as selection clicks)
+            if (e.x < pos.getX() && owner.openCloseButtonsVisible)
             {
-                // (if the open/close buttons are hidden, we'll treat clicks to the left of the item
-                // as selection clicks)
-                if (e.x < pos.getX() && owner.openCloseButtonsVisible)
-                {
-                    if (e.x >= pos.getX() - owner.getIndentSize())
-                        item->setOpen (! item->isOpen());
-
-                    // (clicks to the left of an open/close button are ignored)
-                }
+                // (clicks to the left of an open/close button are ignored)
+                if (e.x >= pos.getX() - owner.getIndentSize())
+                    item.setOpen (! item.isOpen());
+            }
+            else
+            {
+                // mouse-down inside the body of the item
+                if (! owner.isMultiSelectEnabled())
+                    item.setSelected (true, true);
+                else if (item.isSelected())
+                    needSelectionOnMouseUp = ! e.mods.isPopupMenu();
                 else
-                {
-                    // mouse-down inside the body of the item..
-                    if (! owner.isMultiSelectEnabled())
-                        item->setSelected (true, true);
-                    else if (item->isSelected())
-                        needSelectionOnMouseUp = ! e.mods.isPopupMenu();
-                    else
-                        selectBasedOnModifiers (item, e.mods);
+                    selectBasedOnModifiers (item, e.mods);
 
-                    if (e.x >= pos.getX())
-                        item->itemClicked (e.withNewPosition (e.position - pos.getPosition().toFloat()));
-                }
+                if (e.x >= pos.getX())
+                    item.itemClicked (e.withNewPosition (e.position - pos.getPosition().toFloat()));
             }
         }
     }
 
-    void mouseUp (const MouseEvent& e) override
+    void mouseUpInternal (const MouseEvent& e)
     {
-        updateButtonUnderMouse (e);
+        updateItemUnderMouse (e);
 
-        if (needSelectionOnMouseUp && e.mouseWasClicked() && isEnabled())
-        {
-            Rectangle<int> pos;
-            if (TreeViewItem* const item = findItemAt (e.y, pos))
-                selectBasedOnModifiers (item, e.mods);
-        }
+        if (isEnabled() && needSelectionOnMouseUp && e.mouseWasClicked())
+            if (auto* itemComponent = getItemComponentAt (e.getPosition()))
+                selectBasedOnModifiers (itemComponent->getRepresentedItem(), e.mods);
     }
 
-    void mouseDoubleClick (const MouseEvent& e) override
+    void mouseDoubleClickInternal (const MouseEvent& e)
     {
-        if (e.getNumberOfClicks() != 3 && isEnabled())  // ignore triple clicks
+        if (isEnabled() && e.getNumberOfClicks() != 3)  // ignore triple clicks
         {
-            Rectangle<int> pos;
-            if (TreeViewItem* const item = findItemAt (e.y, pos))
+            if (auto* itemComponent = getItemComponentAt (e.getPosition()))
+            {
+                auto& item = itemComponent->getRepresentedItem();
+                auto pos = item.getItemPosition (false);
+
                 if (e.x >= pos.getX() || ! owner.openCloseButtonsVisible)
-                    item->itemDoubleClicked (e.withNewPosition (e.position - pos.getPosition().toFloat()));
+                    item.itemDoubleClicked (e.withNewPosition (e.position - pos.getPosition().toFloat()));
+            }
         }
     }
 
-    void mouseDrag (const MouseEvent& e) override
+    void mouseDragInternal (const MouseEvent& e)
     {
         if (isEnabled()
              && ! (isDragging || e.mouseWasClicked()
@@ -105,196 +506,121 @@ public:
         {
             isDragging = true;
 
-            Rectangle<int> pos;
-            TreeViewItem* const item = findItemAt (e.getMouseDownY(), pos);
-
-            if (item != nullptr && e.getMouseDownX() >= pos.getX())
+            if (auto* itemComponent = getItemComponentAt (e.getMouseDownPosition()))
             {
-                const var dragDescription (item->getDragSourceDescription());
+                auto& item = itemComponent->getRepresentedItem();
+                auto pos = item.getItemPosition (false);
 
-                if (! (dragDescription.isVoid() || (dragDescription.isString() && dragDescription.toString().isEmpty())))
+                if (e.getMouseDownX() >= pos.getX())
                 {
-                    if (DragAndDropContainer* const dragContainer = DragAndDropContainer::findParentDragContainerFor (this))
-                    {
-                        pos.setSize (pos.getWidth(), item->itemHeight);
-                        Image dragImage (Component::createComponentSnapshot (pos, true));
-                        dragImage.multiplyAllAlphas (0.6f);
+                    auto dragDescription = item.getDragSourceDescription();
 
-                        Point<int> imageOffset (pos.getPosition() - e.getPosition());
-                        dragContainer->startDragging (dragDescription, &owner, dragImage, true, &imageOffset);
-                    }
-                    else
+                    if (! (dragDescription.isVoid() || (dragDescription.isString() && dragDescription.toString().isEmpty())))
                     {
-                        // to be able to do a drag-and-drop operation, the treeview needs to
-                        // be inside a component which is also a DragAndDropContainer.
-                        jassertfalse;
+                        if (auto* dragContainer = DragAndDropContainer::findParentDragContainerFor (this))
+                        {
+                            pos.setSize (pos.getWidth(), item.itemHeight);
+
+                            const auto additionalScale = 2.0f;
+                            auto dragImage = Component::createComponentSnapshot (pos,
+                                                                                 true,
+                                                                                 Component::getApproximateScaleFactorForComponent (itemComponent) * additionalScale);
+
+                            dragImage.multiplyAllAlphas (0.6f);
+
+                            auto imageOffset = pos.getPosition() - e.getPosition();
+                            dragContainer->startDragging (dragDescription, &owner, { dragImage, additionalScale }, true, &imageOffset, &e.source);
+
+                            scopedScrollDisabler.emplace (*itemComponent);
+                        }
+                        else
+                        {
+                            // to be able to do a drag-and-drop operation, the treeview needs to
+                            // be inside a component which is also a DragAndDropContainer.
+                            jassertfalse;
+                        }
                     }
                 }
             }
         }
     }
 
-    void mouseMove (const MouseEvent& e) override    { updateButtonUnderMouse (e); }
-    void mouseExit (const MouseEvent& e) override    { updateButtonUnderMouse (e); }
+    void mouseMoveInternal (const MouseEvent& e)  { updateItemUnderMouse (e); }
+    void mouseExitInternal (const MouseEvent& e)  { updateItemUnderMouse (e); }
 
-    void paint (Graphics& g) override
+    static bool isMouseDraggingInChildComp (const Component& comp)
     {
-        if (owner.rootItem != nullptr)
-        {
-            owner.recalculateIfNeeded();
+        for (auto& ms : Desktop::getInstance().getMouseSources())
+            if (ms.isDragging())
+                if (auto* underMouse = ms.getComponentUnderMouse())
+                    return (&comp == underMouse || comp.isParentOf (underMouse));
 
-            if (! owner.rootItemVisible)
-                g.setOrigin (0, -owner.rootItem->itemHeight);
-
-            owner.rootItem->paintRecursively (g, getWidth());
-        }
+        return false;
     }
 
-    TreeViewItem* findItemAt (int y, Rectangle<int>& itemPosition) const
+    void updateItemUnderMouse (const MouseEvent& e)
     {
-        if (owner.rootItem != nullptr)
+        if (! owner.openCloseButtonsVisible)
+            return;
+
+        auto* newItem = [this, &e]() -> ItemComponent*
         {
-            owner.recalculateIfNeeded();
-
-            if (! owner.rootItemVisible)
-                y += owner.rootItem->itemHeight;
-
-            if (TreeViewItem* const ti = owner.rootItem->findItemRecursively (y))
+            if (auto* itemComponent = getItemComponentAt (e.getPosition()))
             {
-                itemPosition = ti->getItemPosition (false);
-                return ti;
-            }
-        }
+                auto& item = itemComponent->getRepresentedItem();
 
-        return nullptr;
-    }
-
-    void updateComponents()
-    {
-        const int visibleTop = -getY();
-        const int visibleBottom = visibleTop + getParentHeight();
-
-        for (int i = items.size(); --i >= 0;)
-            items.getUnchecked(i)->shouldKeep = false;
-
-        {
-            TreeViewItem* item = owner.rootItem;
-            int y = (item != nullptr && ! owner.rootItemVisible) ? -item->itemHeight : 0;
-
-            while (item != nullptr && y < visibleBottom)
-            {
-                y += item->itemHeight;
-
-                if (y >= visibleTop)
+                if (item.mightContainSubItems())
                 {
-                    if (RowItem* const ri = findItem (item->uid))
-                    {
-                        ri->shouldKeep = true;
-                    }
-                    else if (Component* const comp = item->createItemComponent())
-                    {
-                        items.add (new RowItem (item, comp, item->uid));
-                        addAndMakeVisible (comp);
-                    }
-                }
+                    const auto xPos = item.getItemPosition (false).getX();
 
-                item = item->getNextVisibleItem (true);
-            }
-        }
-
-        for (int i = items.size(); --i >= 0;)
-        {
-            RowItem* const ri = items.getUnchecked(i);
-            bool keep = false;
-
-            if (isParentOf (ri->component))
-            {
-                if (ri->shouldKeep)
-                {
-                    Rectangle<int> pos (ri->item->getItemPosition (false));
-                    pos.setSize (pos.getWidth(), ri->item->itemHeight);
-
-                    if (pos.getBottom() >= visibleTop && pos.getY() < visibleBottom)
-                    {
-                        keep = true;
-                        ri->component->setBounds (pos);
-                    }
-                }
-
-                if ((! keep) && isMouseDraggingInChildCompOf (ri->component))
-                {
-                    keep = true;
-                    ri->component->setSize (0, 0);
+                    if (xPos - owner.getIndentSize() <= e.x && e.x < xPos)
+                        return itemComponent;
                 }
             }
 
-            if (! keep)
-                items.remove (i);
+            return nullptr;
+        }();
+
+        if (itemUnderMouse != newItem)
+        {
+            if (itemUnderMouse != nullptr)
+                itemUnderMouse->setMouseIsOverButton (false);
+
+            if (newItem != nullptr)
+                newItem->setMouseIsOverButton (true);
+
+            itemUnderMouse = newItem;
         }
     }
 
-    bool isMouseOverButton (TreeViewItem* const item) const noexcept
+    void handleAsyncUpdate() override
     {
-        return item == buttonUnderMouse;
+        owner.updateVisibleItems();
     }
 
-    void resized() override
-    {
-        owner.itemsChanged();
-    }
-
-    String getTooltip() override
-    {
-        Rectangle<int> pos;
-        if (TreeViewItem* const item = findItemAt (getMouseXYRelative().y, pos))
-            return item->getTooltip();
-
-        return owner.getTooltip();
-    }
-
-private:
     //==============================================================================
-    TreeView& owner;
-
-    struct RowItem
-    {
-        RowItem (TreeViewItem* const it, Component* const c, const int itemUID)
-            : component (c), item (it), uid (itemUID), shouldKeep (true)
-        {
-        }
-
-        ~RowItem()
-        {
-            delete component.get();
-        }
-
-        WeakReference<Component> component;
-        TreeViewItem* item;
-        int uid;
-        bool shouldKeep;
-    };
-
-    OwnedArray <RowItem> items;
-
-    TreeViewItem* buttonUnderMouse;
-    bool isDragging, needSelectionOnMouseUp;
-
-    void selectBasedOnModifiers (TreeViewItem* const item, const ModifierKeys modifiers)
+    void selectBasedOnModifiers (TreeViewItem& item, const ModifierKeys modifiers)
     {
         TreeViewItem* firstSelected = nullptr;
 
         if (modifiers.isShiftDown() && ((firstSelected = owner.getSelectedItem (0)) != nullptr))
         {
-            TreeViewItem* const lastSelected = owner.getSelectedItem (owner.getNumSelectedItems() - 1);
-            jassert (lastSelected != nullptr);
+            auto* lastSelected = owner.getSelectedItem (owner.getNumSelectedItems() - 1);
 
-            int rowStart = firstSelected->getRowNumberInTree();
-            int rowEnd = lastSelected->getRowNumberInTree();
+            if (lastSelected == nullptr)
+            {
+                jassertfalse;
+                return;
+            }
+
+            auto rowStart = firstSelected->getRowNumberInTree();
+            auto rowEnd = lastSelected->getRowNumberInTree();
+
             if (rowStart > rowEnd)
                 std::swap (rowStart, rowEnd);
 
-            int ourRow = item->getRowNumberInTree();
-            int otherEnd = ourRow < rowEnd ? rowStart : rowEnd;
+            auto ourRow = item.getRowNumberInTree();
+            auto otherEnd = ourRow < rowEnd ? rowStart : rowEnd;
 
             if (ourRow > otherEnd)
                 std::swap (ourRow, otherEnd);
@@ -304,114 +630,131 @@ private:
         }
         else
         {
-            const bool cmd = modifiers.isCommandDown();
-            item->setSelected ((! cmd) || ! item->isSelected(), ! cmd);
+            const auto cmd = modifiers.isCommandDown();
+            item.setSelected ((! cmd) || ! item.isSelected(), ! cmd);
         }
     }
 
-    bool containsItem (TreeViewItem* const item) const noexcept
+    static TreeViewItem* getNextVisibleItem (TreeViewItem* item, bool forwards)
     {
-        for (int i = items.size(); --i >= 0;)
-            if (items.getUnchecked(i)->item == item)
-                return true;
+        if (item == nullptr || item->ownerView == nullptr)
+            return nullptr;
 
-        return false;
+        auto* nextItem = item->ownerView->getItemOnRow (item->getRowNumberInTree() + (forwards ? 1 : -1));
+
+        return nextItem == item->ownerView->rootItem && ! item->ownerView->rootItemVisible ? nullptr
+                                                                                           : nextItem;
     }
 
-    RowItem* findItem (const int uid) const noexcept
+    template <typename Fn>
+    static void forEachDepthFirst (TreeViewItem* item, bool includeItem, Fn&& callback)
     {
-        for (int i = items.size(); --i >= 0;)
+        if (includeItem)
+            callback (item);
+
+        if (item->isOpen())
+            for (auto i = 0; i < item->getNumSubItems(); ++i)
+                forEachDepthFirst (item->getSubItem (i), true, callback);
+    }
+
+    std::vector<TreeViewItem*> collectAllItems() const
+    {
+        size_t count{};
+        forEachDepthFirst (owner.rootItem, owner.rootItemVisible, [&] (auto*) { ++count; });
+
+        std::vector<TreeViewItem*> allItems;
+        allItems.reserve (count);
+        forEachDepthFirst (owner.rootItem, owner.rootItemVisible, [&] (auto* item) { allItems.push_back (item); });
+
+        return allItems;
+    }
+
+    std::vector<TreeViewItem*> getAllVisibleItems() const
+    {
+        if (owner.rootItem == nullptr)
+            return {};
+
+        const auto visibleTop = -getY();
+        const auto visibleBottom = visibleTop + getParentHeight();
+        auto allItems = collectAllItems();
+
+        const auto lower = std::lower_bound (allItems.begin(), allItems.end(), visibleTop, [] (TreeViewItem* item, const auto y)
         {
-            RowItem* const ri = items.getUnchecked(i);
-            if (ri->uid == uid)
-                return ri;
-        }
+            return item->y + item->getItemHeight() < y;
+        });
 
-        return nullptr;
-    }
-
-    void updateButtonUnderMouse (const MouseEvent& e)
-    {
-        TreeViewItem* newItem = nullptr;
-
-        if (owner.openCloseButtonsVisible)
+        const auto upper = std::upper_bound (allItems.begin(), allItems.end(), visibleBottom, [] (const auto y, TreeViewItem* item)
         {
-            Rectangle<int> pos;
-            TreeViewItem* item = findItemAt (e.y, pos);
+            return y < item->y;
+        });
 
-            if (item != nullptr && e.x < pos.getX() && e.x >= pos.getX() - owner.getIndentSize())
-            {
-                newItem = item;
+        const std::ptrdiff_t padding = 2;
 
-                if (! newItem->mightContainSubItems())
-                    newItem = nullptr;
-            }
-        }
+        const auto frontToErase = std::max (padding, std::distance (allItems.begin(), lower)) - padding;
+        const auto backToErase  = std::max (padding, std::distance (upper, allItems.end()))   - padding;
 
-        if (buttonUnderMouse != newItem)
-        {
-            repaintButtonUnderMouse();
-            buttonUnderMouse = newItem;
-            repaintButtonUnderMouse();
-        }
+        allItems.erase (allItems.begin(), std::next (allItems.begin(), frontToErase));
+        allItems.erase (std::prev (allItems.end(), backToErase), allItems.end());
+
+        return allItems;
     }
 
-    void repaintButtonUnderMouse()
+    //==============================================================================
+    class Deleter
     {
-        if (buttonUnderMouse != nullptr && containsItem (buttonUnderMouse))
-        {
-            const Rectangle<int> r (buttonUnderMouse->getItemPosition (false));
-            repaint (0, r.getY(), r.getX(), buttonUnderMouse->getItemHeight());
-        }
-    }
+    public:
+        explicit Deleter (std::map<const Component*, const TreeViewItem*>& map)
+            : itemForItemComponent (&map) {}
 
-    static bool isMouseDraggingInChildCompOf (Component* const comp)
-    {
-        const Array<MouseInputSource>& mouseSources = Desktop::getInstance().getMouseSources();
-
-        for (MouseInputSource* mi = mouseSources.begin(), * const e = mouseSources.end(); mi != e; ++mi)
+        void operator() (ItemComponent* ptr) const
         {
-            if (mi->isDragging())
-                if (Component* const underMouse = mi->getComponentUnderMouse())
-                    if (comp == underMouse || comp->isParentOf (underMouse))
-                        return true;
+            itemForItemComponent->erase (ptr);
+
+            if (ptr != nullptr)
+                delete ptr;
         }
 
-        return false;
-    }
+    private:
+        std::map<const Component*, const TreeViewItem*>* itemForItemComponent = nullptr;
+    };
 
-    void handleAsyncUpdate() override
-    {
-        owner.recalculateIfNeeded();
-    }
+    //==============================================================================
+    TreeView& owner;
+
+    std::map<const Component*, const TreeViewItem*> itemForItemComponent;
+    std::vector<std::unique_ptr<ItemComponent, Deleter>> itemComponents;
+    ItemComponent* itemUnderMouse = nullptr;
+    Optional<ScopedDisableViewportScroll> scopedScrollDisabler;
+    bool isDragging = false, needSelectionOnMouseUp = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ContentComponent)
 };
 
 //==============================================================================
-class TreeView::TreeViewport  : public Viewport
+class TreeView::TreeViewport final : public Viewport,
+                                     private AsyncUpdater
 {
 public:
-    TreeViewport() noexcept : lastX (-1)    {}
-
-    void updateComponents (const bool triggerResize)
-    {
-        if (ContentComponent* const tvc = getContentComp())
-        {
-            if (triggerResize)
-                tvc->resized();
-            else
-                tvc->updateComponents();
-        }
-
-        repaint();
-    }
+    explicit TreeViewport (TreeView& treeView)  : owner (treeView)  {}
 
     void visibleAreaChanged (const Rectangle<int>& newVisibleArea) override
     {
-        const bool hasScrolledSideways = (newVisibleArea.getX() != lastX);
+        const auto hasScrolledSideways = (newVisibleArea.getX() != lastX);
+
         lastX = newVisibleArea.getX();
         updateComponents (hasScrolledSideways);
+
+        structureChanged = true;
+        triggerAsyncUpdate();
+    }
+
+    bool keyPressed (const KeyPress& key) override
+    {
+        if (auto* tree = getParentComponent())
+            if (tree->keyPressed (key))
+                return true;
+
+        return Viewport::keyPressed (key);
     }
 
     ContentComponent* getContentComp() const noexcept
@@ -419,457 +762,75 @@ public:
         return static_cast<ContentComponent*> (getViewedComponent());
     }
 
-    bool keyPressed (const KeyPress& key) override
-    {
-        Component* const tree = getParentComponent();
+    enum class Async { yes, no };
 
-        return (tree != nullptr && tree->keyPressed (key))
-                 || Viewport::keyPressed (key);
+    void recalculatePositions (Async useAsyncUpdate, std::optional<Point<int>> viewportPosition)
+    {
+        needsRecalculating = true;
+        viewportAfterRecalculation = std::move (viewportPosition);
+
+        if (useAsyncUpdate == Async::yes)
+            triggerAsyncUpdate();
+        else
+            handleAsyncUpdate();
     }
 
 private:
-    int lastX;
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return createIgnoredAccessibilityHandler (*this);
+    }
+
+    void handleAsyncUpdate() override
+    {
+        if (std::exchange (structureChanged, false))
+        {
+            if (auto* handler = owner.getAccessibilityHandler())
+                handler->notifyAccessibilityEvent (AccessibilityEvent::structureChanged);
+        }
+
+        if (std::exchange (needsRecalculating, false))
+        {
+            if (auto* root = owner.rootItem)
+            {
+                const auto startY = owner.rootItemVisible ? 0 : -root->itemHeight;
+
+                root->updatePositions (startY);
+                getViewedComponent()->setSize (jmax (getMaximumVisibleWidth(), root->totalWidth + 50),
+                                               root->totalHeight + startY);
+            }
+            else
+            {
+                getViewedComponent()->setSize (0, 0);
+            }
+
+            updateComponents (false);
+
+            if (const auto viewportPosition = std::exchange (viewportAfterRecalculation, {}))
+                setViewPosition (viewportPosition->getX(), viewportPosition->getY());
+        }
+    }
+
+    void updateComponents (bool triggerResize)
+    {
+        if (auto* content = getContentComp())
+        {
+            if (triggerResize)
+                content->resized();
+            else
+                content->updateComponents();
+        }
+
+        repaint();
+    }
+
+    TreeView& owner;
+    int lastX = -1;
+    bool structureChanged = false, needsRecalculating = false;
+    std::optional<Point<int>> viewportAfterRecalculation;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TreeViewport)
 };
-
-
-//==============================================================================
-TreeView::TreeView (const String& name)
-    : Component (name),
-      viewport (new TreeViewport()),
-      rootItem (nullptr),
-      indentSize (-1),
-      defaultOpenness (false),
-      needsRecalculating (true),
-      rootItemVisible (true),
-      multiSelectEnabled (false),
-      openCloseButtonsVisible (true)
-{
-    addAndMakeVisible (viewport);
-    viewport->setViewedComponent (new ContentComponent (*this));
-    setWantsKeyboardFocus (true);
-}
-
-TreeView::~TreeView()
-{
-    if (rootItem != nullptr)
-        rootItem->setOwnerView (nullptr);
-}
-
-void TreeView::setRootItem (TreeViewItem* const newRootItem)
-{
-    if (rootItem != newRootItem)
-    {
-        if (newRootItem != nullptr)
-        {
-            jassert (newRootItem->ownerView == nullptr); // can't use a tree item in more than one tree at once..
-
-            if (newRootItem->ownerView != nullptr)
-                newRootItem->ownerView->setRootItem (nullptr);
-        }
-
-        if (rootItem != nullptr)
-            rootItem->setOwnerView (nullptr);
-
-        rootItem = newRootItem;
-
-        if (newRootItem != nullptr)
-            newRootItem->setOwnerView (this);
-
-        needsRecalculating = true;
-        recalculateIfNeeded();
-
-        if (rootItem != nullptr && (defaultOpenness || ! rootItemVisible))
-        {
-            rootItem->setOpen (false); // force a re-open
-            rootItem->setOpen (true);
-        }
-    }
-}
-
-void TreeView::deleteRootItem()
-{
-    const ScopedPointer<TreeViewItem> deleter (rootItem);
-    setRootItem (nullptr);
-}
-
-void TreeView::setRootItemVisible (const bool shouldBeVisible)
-{
-    rootItemVisible = shouldBeVisible;
-
-    if (rootItem != nullptr && (defaultOpenness || ! rootItemVisible))
-    {
-        rootItem->setOpen (false); // force a re-open
-        rootItem->setOpen (true);
-    }
-
-    itemsChanged();
-}
-
-void TreeView::colourChanged()
-{
-    setOpaque (findColour (backgroundColourId).isOpaque());
-    repaint();
-}
-
-void TreeView::setIndentSize (const int newIndentSize)
-{
-    if (indentSize != newIndentSize)
-    {
-        indentSize = newIndentSize;
-        resized();
-    }
-}
-
-int TreeView::getIndentSize() noexcept
-{
-    return indentSize >= 0 ? indentSize
-                           : getLookAndFeel().getTreeViewIndentSize (*this);
-}
-
-void TreeView::setDefaultOpenness (const bool isOpenByDefault)
-{
-    if (defaultOpenness != isOpenByDefault)
-    {
-        defaultOpenness = isOpenByDefault;
-        itemsChanged();
-    }
-}
-
-void TreeView::setMultiSelectEnabled (const bool canMultiSelect)
-{
-    multiSelectEnabled = canMultiSelect;
-}
-
-void TreeView::setOpenCloseButtonsVisible (const bool shouldBeVisible)
-{
-    if (openCloseButtonsVisible != shouldBeVisible)
-    {
-        openCloseButtonsVisible = shouldBeVisible;
-        itemsChanged();
-    }
-}
-
-Viewport* TreeView::getViewport() const noexcept
-{
-    return viewport;
-}
-
-//==============================================================================
-void TreeView::clearSelectedItems()
-{
-    if (rootItem != nullptr)
-        rootItem->deselectAllRecursively (nullptr);
-}
-
-int TreeView::getNumSelectedItems (int maximumDepthToSearchTo) const noexcept
-{
-    return rootItem != nullptr ? rootItem->countSelectedItemsRecursively (maximumDepthToSearchTo) : 0;
-}
-
-TreeViewItem* TreeView::getSelectedItem (const int index) const noexcept
-{
-    return rootItem != nullptr ? rootItem->getSelectedItemWithIndex (index) : 0;
-}
-
-int TreeView::getNumRowsInTree() const
-{
-    return rootItem != nullptr ? (rootItem->getNumRows() - (rootItemVisible ? 0 : 1)) : 0;
-}
-
-TreeViewItem* TreeView::getItemOnRow (int index) const
-{
-    if (! rootItemVisible)
-        ++index;
-
-    if (rootItem != nullptr && index >= 0)
-        return rootItem->getItemOnRow (index);
-
-    return nullptr;
-}
-
-TreeViewItem* TreeView::getItemAt (int y) const noexcept
-{
-    ContentComponent* const tc = viewport->getContentComp();
-    Rectangle<int> pos;
-    return tc->findItemAt (tc->getLocalPoint (this, Point<int> (0, y)).y, pos);
-}
-
-TreeViewItem* TreeView::findItemFromIdentifierString (const String& identifierString) const
-{
-    if (rootItem == nullptr)
-        return nullptr;
-
-    return rootItem->findItemFromIdentifierString (identifierString);
-}
-
-//==============================================================================
-static void addAllSelectedItemIds (TreeViewItem* item, XmlElement& parent)
-{
-    if (item->isSelected())
-        parent.createNewChildElement ("SELECTED")->setAttribute ("id", item->getItemIdentifierString());
-
-    const int numSubItems = item->getNumSubItems();
-
-    for (int i = 0; i < numSubItems; ++i)
-        addAllSelectedItemIds (item->getSubItem(i), parent);
-}
-
-XmlElement* TreeView::getOpennessState (const bool alsoIncludeScrollPosition) const
-{
-    XmlElement* e = nullptr;
-
-    if (rootItem != nullptr)
-    {
-        e = rootItem->getOpennessState (false);
-
-        if (e != nullptr)
-        {
-            if (alsoIncludeScrollPosition)
-                e->setAttribute ("scrollPos", viewport->getViewPositionY());
-
-            addAllSelectedItemIds (rootItem, *e);
-        }
-    }
-
-    return e;
-}
-
-void TreeView::restoreOpennessState (const XmlElement& newState, const bool restoreStoredSelection)
-{
-    if (rootItem != nullptr)
-    {
-        rootItem->restoreOpennessState (newState);
-
-        if (newState.hasAttribute ("scrollPos"))
-            viewport->setViewPosition (viewport->getViewPositionX(),
-                                       newState.getIntAttribute ("scrollPos"));
-
-        if (restoreStoredSelection)
-        {
-            clearSelectedItems();
-
-            forEachXmlChildElementWithTagName (newState, e, "SELECTED")
-            {
-                if (TreeViewItem* const item = rootItem->findItemFromIdentifierString (e->getStringAttribute ("id")))
-                    item->setSelected (true, false);
-            }
-        }
-    }
-}
-
-//==============================================================================
-void TreeView::paint (Graphics& g)
-{
-    g.fillAll (findColour (backgroundColourId));
-}
-
-void TreeView::resized()
-{
-    viewport->setBounds (getLocalBounds());
-
-    itemsChanged();
-    recalculateIfNeeded();
-}
-
-void TreeView::enablementChanged()
-{
-    repaint();
-}
-
-void TreeView::moveSelectedRow (const int delta)
-{
-    const int numRowsInTree = getNumRowsInTree();
-
-    if (numRowsInTree > 0)
-    {
-        int rowSelected = 0;
-
-        if (TreeViewItem* const firstSelected = getSelectedItem (0))
-            rowSelected = firstSelected->getRowNumberInTree();
-
-        rowSelected = jlimit (0, numRowsInTree - 1, rowSelected + delta);
-
-        for (;;)
-        {
-            if (TreeViewItem* const item = getItemOnRow (rowSelected))
-            {
-                if (! item->canBeSelected())
-                {
-                    // if the row we want to highlight doesn't allow it, try skipping
-                    // to the next item..
-                    const int nextRowToTry = jlimit (0, numRowsInTree - 1, rowSelected + (delta < 0 ? -1 : 1));
-
-                    if (rowSelected != nextRowToTry)
-                    {
-                        rowSelected = nextRowToTry;
-                        continue;
-                    }
-
-                    break;
-                }
-
-                item->setSelected (true, true);
-                scrollToKeepItemVisible (item);
-            }
-
-            break;
-        }
-    }
-}
-
-void TreeView::scrollToKeepItemVisible (TreeViewItem* item)
-{
-    if (item != nullptr && item->ownerView == this)
-    {
-        recalculateIfNeeded();
-
-        item = item->getDeepestOpenParentItem();
-
-        const int y = item->y;
-        const int viewTop = viewport->getViewPositionY();
-
-        if (y < viewTop)
-        {
-            viewport->setViewPosition (viewport->getViewPositionX(), y);
-        }
-        else if (y + item->itemHeight > viewTop + viewport->getViewHeight())
-        {
-            viewport->setViewPosition (viewport->getViewPositionX(),
-                                       (y + item->itemHeight) - viewport->getViewHeight());
-        }
-    }
-}
-
-bool TreeView::toggleOpenSelectedItem()
-{
-    if (TreeViewItem* const firstSelected = getSelectedItem (0))
-    {
-        if (firstSelected->mightContainSubItems())
-        {
-            firstSelected->setOpen (! firstSelected->isOpen());
-            return true;
-        }
-    }
-
-    return false;
-}
-
-void TreeView::moveOutOfSelectedItem()
-{
-    if (TreeViewItem* const firstSelected = getSelectedItem (0))
-    {
-        if (firstSelected->isOpen())
-        {
-            firstSelected->setOpen (false);
-        }
-        else
-        {
-            TreeViewItem* parent = firstSelected->parentItem;
-
-            if ((! rootItemVisible) && parent == rootItem)
-                parent = nullptr;
-
-            if (parent != nullptr)
-            {
-                parent->setSelected (true, true);
-                scrollToKeepItemVisible (parent);
-            }
-        }
-    }
-}
-
-void TreeView::moveIntoSelectedItem()
-{
-    if (TreeViewItem* const firstSelected = getSelectedItem (0))
-    {
-        if (firstSelected->isOpen() || ! firstSelected->mightContainSubItems())
-            moveSelectedRow (1);
-        else
-            firstSelected->setOpen (true);
-    }
-}
-
-void TreeView::moveByPages (int numPages)
-{
-    if (TreeViewItem* currentItem = getSelectedItem (0))
-    {
-        const Rectangle<int> pos (currentItem->getItemPosition (false));
-        const int targetY = pos.getY() + numPages * (getHeight() - pos.getHeight());
-        int currentRow = currentItem->getRowNumberInTree();
-
-        for (;;)
-        {
-            moveSelectedRow (numPages);
-            currentItem = getSelectedItem (0);
-
-            if (currentItem == nullptr)
-                break;
-
-            const int y = currentItem->getItemPosition (false).getY();
-            if ((numPages < 0 && y <= targetY) || (numPages > 0 && y >= targetY))
-                break;
-
-            const int newRow = currentItem->getRowNumberInTree();
-            if (newRow == currentRow)
-                break;
-
-            currentRow = newRow;
-        }
-    }
-}
-
-bool TreeView::keyPressed (const KeyPress& key)
-{
-    if (rootItem != nullptr)
-    {
-        if (key == KeyPress::upKey)       { moveSelectedRow (-1); return true; }
-        if (key == KeyPress::downKey)     { moveSelectedRow (1);  return true; }
-        if (key == KeyPress::homeKey)     { moveSelectedRow (-0x3fffffff); return true; }
-        if (key == KeyPress::endKey)      { moveSelectedRow (0x3fffffff);  return true; }
-        if (key == KeyPress::pageUpKey)   { moveByPages (-1); return true; }
-        if (key == KeyPress::pageDownKey) { moveByPages (1);  return true; }
-        if (key == KeyPress::returnKey)   { return toggleOpenSelectedItem(); }
-        if (key == KeyPress::leftKey)     { moveOutOfSelectedItem();  return true; }
-        if (key == KeyPress::rightKey)    { moveIntoSelectedItem();   return true; }
-    }
-
-    return false;
-}
-
-void TreeView::itemsChanged() noexcept
-{
-    needsRecalculating = true;
-    repaint();
-    viewport->getContentComp()->triggerAsyncUpdate();
-}
-
-void TreeView::recalculateIfNeeded()
-{
-    if (needsRecalculating)
-    {
-        needsRecalculating = false;
-
-        const ScopedLock sl (nodeAlterationLock);
-
-        if (rootItem != nullptr)
-            rootItem->updatePositions (rootItemVisible ? 0 : -rootItem->itemHeight);
-
-        viewport->updateComponents (false);
-
-        if (rootItem != nullptr)
-        {
-            viewport->getViewedComponent()
-                ->setSize (jmax (viewport->getMaximumVisibleWidth(), rootItem->totalWidth),
-                           rootItem->totalHeight - (rootItemVisible ? 0 : rootItem->itemHeight));
-        }
-        else
-        {
-            viewport->getViewedComponent()->setSize (0, 0);
-        }
-    }
-}
 
 //==============================================================================
 struct TreeView::InsertPoint
@@ -877,14 +838,13 @@ struct TreeView::InsertPoint
     InsertPoint (TreeView& view, const StringArray& files,
                  const DragAndDropTarget::SourceDetails& dragSourceDetails)
         : pos (dragSourceDetails.localPosition),
-          item (view.getItemAt (dragSourceDetails.localPosition.y)),
-          insertIndex (0)
+          item (view.getItemAt (dragSourceDetails.localPosition.y))
     {
         if (item != nullptr)
         {
-            Rectangle<int> itemPos (item->getItemPosition (true));
+            auto itemPos = item->getItemPosition (true);
             insertIndex = item->getIndexInParent();
-            const int oldY = pos.y;
+            auto oldY = pos.y;
             pos.y = itemPos.getY();
 
             if (item->getNumSubItems() == 0 || ! item->isOpen())
@@ -892,7 +852,7 @@ struct TreeView::InsertPoint
                 if (files.size() > 0 ? item->isInterestedInFileDrag (files)
                                      : item->isInterestedInDragSource (dragSourceDetails))
                 {
-                    // Check if we're trying to drag into an empty group item..
+                    // Check if we're trying to drag into an empty group item.
                     if (oldY > itemPos.getY() + itemPos.getHeight() / 4
                          && oldY < itemPos.getBottom() - itemPos.getHeight() / 4)
                     {
@@ -925,9 +885,9 @@ struct TreeView::InsertPoint
             pos.x = itemPos.getX();
             item = item->getParentItem();
         }
-        else if (TreeViewItem* root = view.getRootItem())
+        else if (auto* root = view.getRootItem())
         {
-            // If they're dragging beyond the bottom of the list, then insert at the end of the root item..
+            // If they're dragging beyond the bottom of the list, then insert at the end of the root item.
             item = root;
             insertIndex = root->getNumSubItems();
             pos = root->getItemPosition (true).getBottomLeft();
@@ -937,15 +897,14 @@ struct TreeView::InsertPoint
 
     Point<int> pos;
     TreeViewItem* item;
-    int insertIndex;
+    int insertIndex = 0;
 };
 
 //==============================================================================
-class TreeView::InsertPointHighlight   : public Component
+class TreeView::InsertPointHighlight final : public Component
 {
 public:
     InsertPointHighlight()
-        : lastItem (nullptr), lastIndex (0)
     {
         setSize (100, 12);
         setAlwaysOnTop (true);
@@ -956,7 +915,7 @@ public:
     {
         lastItem = insertPos.item;
         lastIndex = insertPos.insertIndex;
-        const int offset = getHeight() / 2;
+        auto offset = getHeight() / 2;
         setBounds (insertPos.pos.x - offset, insertPos.pos.y - offset,
                    width - (insertPos.pos.x - offset), getHeight());
     }
@@ -964,7 +923,7 @@ public:
     void paint (Graphics& g) override
     {
         Path p;
-        const float h = (float) getHeight();
+        auto h = (float) getHeight();
         p.addEllipse (2.0f, 2.0f, h - 4.0f, h - 4.0f);
         p.startNewSubPath (h - 2.0f, h / 2.0f);
         p.lineTo ((float) getWidth(), h / 2.0f);
@@ -973,15 +932,15 @@ public:
         g.strokePath (p, PathStrokeType (2.0f));
     }
 
-    TreeViewItem* lastItem;
-    int lastIndex;
+    TreeViewItem* lastItem = nullptr;
+    int lastIndex = 0;
 
 private:
     JUCE_DECLARE_NON_COPYABLE (InsertPointHighlight)
 };
 
 //==============================================================================
-class TreeView::TargetGroupHighlight   : public Component
+class TreeView::TargetGroupHighlight final : public Component
 {
 public:
     TargetGroupHighlight()
@@ -992,20 +951,426 @@ public:
 
     void setTargetPosition (TreeViewItem* const item) noexcept
     {
-        Rectangle<int> r (item->getItemPosition (true));
-        r.setHeight (item->getItemHeight());
-        setBounds (r);
+        setBounds (item->getItemPosition (true)
+                     .withHeight (item->getItemHeight()));
     }
 
     void paint (Graphics& g) override
     {
         g.setColour (findColour (TreeView::dragAndDropIndicatorColourId, true));
-        g.drawRoundedRectangle (1.0f, 1.0f, getWidth() - 2.0f, getHeight() - 2.0f, 3.0f, 2.0f);
+        g.drawRoundedRectangle (1.0f, 1.0f, (float) getWidth() - 2.0f, (float) getHeight() - 2.0f, 3.0f, 2.0f);
     }
 
 private:
     JUCE_DECLARE_NON_COPYABLE (TargetGroupHighlight)
 };
+
+//==============================================================================
+TreeView::TreeView (const String& name)  : Component (name)
+{
+    viewport = std::make_unique<TreeViewport> (*this);
+    addAndMakeVisible (viewport.get());
+    viewport->setViewedComponent (new ContentComponent (*this));
+
+    setWantsKeyboardFocus (true);
+    setFocusContainerType (FocusContainerType::focusContainer);
+}
+
+TreeView::~TreeView()
+{
+    if (rootItem != nullptr)
+        rootItem->setOwnerView (nullptr);
+}
+
+void TreeView::setRootItem (TreeViewItem* const newRootItem)
+{
+    if (rootItem != newRootItem)
+    {
+        if (newRootItem != nullptr)
+        {
+            // can't use a tree item in more than one tree at once
+            jassert (newRootItem->ownerView == nullptr);
+
+            if (newRootItem->ownerView != nullptr)
+                newRootItem->ownerView->setRootItem (nullptr);
+        }
+
+        if (rootItem != nullptr)
+            rootItem->setOwnerView (nullptr);
+
+        rootItem = newRootItem;
+
+        if (newRootItem != nullptr)
+            newRootItem->setOwnerView (this);
+
+        if (rootItem != nullptr && (defaultOpenness || ! rootItemVisible))
+        {
+            rootItem->setOpen (false); // force a re-open
+            rootItem->setOpen (true);
+        }
+
+        viewport->recalculatePositions (TreeViewport::Async::no, {});
+    }
+}
+
+void TreeView::deleteRootItem()
+{
+    const std::unique_ptr<TreeViewItem> deleter (rootItem);
+    setRootItem (nullptr);
+}
+
+void TreeView::setRootItemVisible (const bool shouldBeVisible)
+{
+    rootItemVisible = shouldBeVisible;
+
+    if (rootItem != nullptr && (defaultOpenness || ! rootItemVisible))
+    {
+        rootItem->setOpen (false); // force a re-open
+        rootItem->setOpen (true);
+    }
+
+    updateVisibleItems();
+}
+
+void TreeView::colourChanged()
+{
+    setOpaque (findColour (backgroundColourId).isOpaque());
+    repaint();
+}
+
+void TreeView::setIndentSize (const int newIndentSize)
+{
+    if (indentSize != newIndentSize)
+    {
+        indentSize = newIndentSize;
+        resized();
+    }
+}
+
+int TreeView::getIndentSize() noexcept
+{
+    return indentSize >= 0 ? indentSize
+                           : getLookAndFeel().getTreeViewIndentSize (*this);
+}
+
+void TreeView::setDefaultOpenness (const bool isOpenByDefault)
+{
+    if (defaultOpenness != isOpenByDefault)
+    {
+        defaultOpenness = isOpenByDefault;
+        updateVisibleItems();
+    }
+}
+
+void TreeView::setMultiSelectEnabled (const bool canMultiSelect)
+{
+    multiSelectEnabled = canMultiSelect;
+}
+
+void TreeView::setOpenCloseButtonsVisible (const bool shouldBeVisible)
+{
+    if (openCloseButtonsVisible != shouldBeVisible)
+    {
+        openCloseButtonsVisible = shouldBeVisible;
+        updateVisibleItems();
+    }
+}
+
+Viewport* TreeView::getViewport() const noexcept
+{
+    return viewport.get();
+}
+
+//==============================================================================
+void TreeView::clearSelectedItems()
+{
+    if (rootItem != nullptr)
+        rootItem->deselectAllRecursively (nullptr);
+}
+
+int TreeView::getNumSelectedItems (int maximumDepthToSearchTo) const noexcept
+{
+    return rootItem != nullptr ? rootItem->countSelectedItemsRecursively (maximumDepthToSearchTo) : 0;
+}
+
+TreeViewItem* TreeView::getSelectedItem (const int index) const noexcept
+{
+    return rootItem != nullptr ? rootItem->getSelectedItemWithIndex (index) : nullptr;
+}
+
+int TreeView::getNumRowsInTree() const
+{
+    return rootItem != nullptr ? (rootItem->getNumRows() - (rootItemVisible ? 0 : 1)) : 0;
+}
+
+TreeViewItem* TreeView::getItemOnRow (int index) const
+{
+    if (! rootItemVisible)
+        ++index;
+
+    if (rootItem != nullptr && index >= 0)
+        return rootItem->getItemOnRow (index);
+
+    return nullptr;
+}
+
+TreeViewItem* TreeView::getItemAt (int y) const noexcept
+{
+    if (auto* contentComp = viewport->getContentComp())
+        if (auto* itemComponent = contentComp->getItemComponentAt (contentComp->getLocalPoint (this, Point<int> (0, y))))
+            return &itemComponent->getRepresentedItem();
+
+    return nullptr;
+}
+
+TreeViewItem* TreeView::findItemFromIdentifierString (const String& identifierString) const
+{
+    if (rootItem == nullptr)
+        return nullptr;
+
+    return rootItem->findItemFromIdentifierString (identifierString);
+}
+
+Component* TreeView::getItemComponent (const TreeViewItem* item) const
+{
+    return viewport->getContentComp()->getComponentForItem (item);
+}
+
+//==============================================================================
+static void addAllSelectedItemIds (TreeViewItem* item, XmlElement& parent)
+{
+    if (item->isSelected())
+        parent.createNewChildElement ("SELECTED")->setAttribute ("id", item->getItemIdentifierString());
+
+    auto numSubItems = item->getNumSubItems();
+
+    for (int i = 0; i < numSubItems; ++i)
+        addAllSelectedItemIds (item->getSubItem (i), parent);
+}
+
+std::unique_ptr<XmlElement> TreeView::getOpennessState (bool alsoIncludeScrollPosition) const
+{
+    if (rootItem != nullptr)
+    {
+        if (auto rootOpenness = rootItem->getOpennessState (false))
+        {
+            if (alsoIncludeScrollPosition)
+                rootOpenness->setAttribute ("scrollPos", viewport->getViewPositionY());
+
+            addAllSelectedItemIds (rootItem, *rootOpenness);
+            return rootOpenness;
+        }
+    }
+
+    return {};
+}
+
+void TreeView::restoreOpennessState (const XmlElement& newState, bool restoreStoredSelection)
+{
+    if (rootItem != nullptr)
+    {
+        rootItem->restoreOpennessState (newState);
+
+        if (restoreStoredSelection)
+        {
+            clearSelectedItems();
+
+            for (auto* e : newState.getChildWithTagNameIterator ("SELECTED"))
+                if (auto* item = rootItem->findItemFromIdentifierString (e->getStringAttribute ("id")))
+                    item->setSelected (true, false);
+        }
+
+        const auto scrollPos = newState.hasAttribute ("scrollPos")
+                             ? std::make_optional<Point<int>> (viewport->getViewPositionX(), newState.getIntAttribute ("scrollPos"))
+                             : std::nullopt;
+
+        updateVisibleItems (std::move (scrollPos));
+    }
+}
+
+//==============================================================================
+void TreeView::paint (Graphics& g)
+{
+    g.fillAll (findColour (backgroundColourId));
+}
+
+void TreeView::resized()
+{
+    viewport->setBounds (getLocalBounds());
+    updateVisibleItems();
+}
+
+void TreeView::enablementChanged()
+{
+    repaint();
+}
+
+void TreeView::moveSelectedRow (int delta)
+{
+    auto numRowsInTree = getNumRowsInTree();
+
+    if (numRowsInTree > 0)
+    {
+        int rowSelected = 0;
+
+        if (auto* firstSelected = getSelectedItem (0))
+            rowSelected = firstSelected->getRowNumberInTree();
+
+        rowSelected = jlimit (0, numRowsInTree - 1, rowSelected + delta);
+
+        for (;;)
+        {
+            if (auto* item = getItemOnRow (rowSelected))
+            {
+                if (! item->canBeSelected())
+                {
+                    // if the row we want to highlight doesn't allow it, try skipping
+                    // to the next item
+                    auto nextRowToTry = jlimit (0, numRowsInTree - 1, rowSelected + (delta < 0 ? -1 : 1));
+
+                    if (rowSelected != nextRowToTry)
+                    {
+                        rowSelected = nextRowToTry;
+                        continue;
+                    }
+
+                    break;
+                }
+
+                item->setSelected (true, true);
+                scrollToKeepItemVisible (item);
+            }
+
+            break;
+        }
+    }
+}
+
+void TreeView::scrollToKeepItemVisible (const TreeViewItem* item)
+{
+    if (item != nullptr && item->ownerView == this)
+    {
+        updateVisibleItems();
+
+        item = item->getDeepestOpenParentItem();
+
+        auto y = item->y;
+        auto viewTop = viewport->getViewPositionY();
+
+        if (y < viewTop)
+        {
+            viewport->setViewPosition (viewport->getViewPositionX(), y);
+        }
+        else if (y + item->itemHeight > viewTop + viewport->getViewHeight())
+        {
+            viewport->setViewPosition (viewport->getViewPositionX(),
+                                       (y + item->itemHeight) - viewport->getViewHeight());
+        }
+    }
+}
+
+bool TreeView::toggleOpenSelectedItem()
+{
+    if (auto* firstSelected = getSelectedItem (0))
+    {
+        if (firstSelected->mightContainSubItems())
+        {
+            firstSelected->setOpen (! firstSelected->isOpen());
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void TreeView::moveOutOfSelectedItem()
+{
+    if (auto* firstSelected = getSelectedItem (0))
+    {
+        if (firstSelected->isOpen())
+        {
+            firstSelected->setOpen (false);
+        }
+        else
+        {
+            auto* parent = firstSelected->parentItem;
+
+            if ((! rootItemVisible) && parent == rootItem)
+                parent = nullptr;
+
+            if (parent != nullptr)
+            {
+                parent->setSelected (true, true);
+                scrollToKeepItemVisible (parent);
+            }
+        }
+    }
+}
+
+void TreeView::moveIntoSelectedItem()
+{
+    if (auto* firstSelected = getSelectedItem (0))
+    {
+        if (firstSelected->isOpen() || ! firstSelected->mightContainSubItems())
+            moveSelectedRow (1);
+        else
+            firstSelected->setOpen (true);
+    }
+}
+
+void TreeView::moveByPages (int numPages)
+{
+    if (auto* currentItem = getSelectedItem (0))
+    {
+        auto pos = currentItem->getItemPosition (false);
+        auto targetY = pos.getY() + numPages * (getHeight() - pos.getHeight());
+        auto currentRow = currentItem->getRowNumberInTree();
+
+        for (;;)
+        {
+            moveSelectedRow (numPages);
+            currentItem = getSelectedItem (0);
+
+            if (currentItem == nullptr)
+                break;
+
+            auto y = currentItem->getItemPosition (false).getY();
+
+            if ((numPages < 0 && y <= targetY) || (numPages > 0 && y >= targetY))
+                break;
+
+            auto newRow = currentItem->getRowNumberInTree();
+
+            if (newRow == currentRow)
+                break;
+
+            currentRow = newRow;
+        }
+    }
+}
+
+bool TreeView::keyPressed (const KeyPress& key)
+{
+    if (rootItem != nullptr)
+    {
+        if (key == KeyPress::upKey)       { moveSelectedRow (-1); return true; }
+        if (key == KeyPress::downKey)     { moveSelectedRow (1);  return true; }
+        if (key == KeyPress::homeKey)     { moveSelectedRow (-0x3fffffff); return true; }
+        if (key == KeyPress::endKey)      { moveSelectedRow (0x3fffffff);  return true; }
+        if (key == KeyPress::pageUpKey)   { moveByPages (-1); return true; }
+        if (key == KeyPress::pageDownKey) { moveByPages (1);  return true; }
+        if (key == KeyPress::returnKey)   { return toggleOpenSelectedItem(); }
+        if (key == KeyPress::leftKey)     { moveOutOfSelectedItem();  return true; }
+        if (key == KeyPress::rightKey)    { moveIntoSelectedItem();   return true; }
+    }
+
+    return false;
+}
+
+void TreeView::updateVisibleItems (std::optional<Point<int>> viewportPosition)
+{
+    viewport->recalculatePositions (TreeViewport::Async::yes, std::move (viewportPosition));
+}
 
 //==============================================================================
 void TreeView::showDragHighlight (const InsertPoint& insertPos) noexcept
@@ -1014,8 +1379,11 @@ void TreeView::showDragHighlight (const InsertPoint& insertPos) noexcept
 
     if (dragInsertPointHighlight == nullptr)
     {
-        addAndMakeVisible (dragInsertPointHighlight = new InsertPointHighlight());
-        addAndMakeVisible (dragTargetGroupHighlight = new TargetGroupHighlight());
+        dragInsertPointHighlight = std::make_unique<InsertPointHighlight>();
+        dragTargetGroupHighlight = std::make_unique<TargetGroupHighlight>();
+
+        addAndMakeVisible (dragInsertPointHighlight.get());
+        addAndMakeVisible (dragTargetGroupHighlight.get());
     }
 
     dragInsertPointHighlight->setTargetPosition (insertPos, viewport->getViewWidth());
@@ -1030,7 +1398,7 @@ void TreeView::hideDragHighlight() noexcept
 
 void TreeView::handleDrag (const StringArray& files, const SourceDetails& dragSourceDetails)
 {
-    const bool scrolled = viewport->autoScroll (dragSourceDetails.localPosition.x,
+    const auto scrolled = viewport->autoScroll (dragSourceDetails.localPosition.x,
                                                 dragSourceDetails.localPosition.y, 20, 10);
 
     InsertPoint insertPos (*this, files, dragSourceDetails);
@@ -1091,7 +1459,7 @@ void TreeView::fileDragEnter (const StringArray& files, int x, int y)
 
 void TreeView::fileDragMove (const StringArray& files, int x, int y)
 {
-    handleDrag (files, SourceDetails (String::empty, this, Point<int> (x, y)));
+    handleDrag (files, SourceDetails (var(), this, { x, y }));
 }
 
 void TreeView::fileDragExit (const StringArray&)
@@ -1101,7 +1469,7 @@ void TreeView::fileDragExit (const StringArray&)
 
 void TreeView::filesDropped (const StringArray& files, int x, int y)
 {
-    handleDrop (files, SourceDetails (String::empty, this, Point<int> (x, y)));
+    handleDrop (files, SourceDetails (var(), this, { x, y }));
 }
 
 bool TreeView::isInterestedInDragSource (const SourceDetails& /*dragSourceDetails*/)
@@ -1130,21 +1498,80 @@ void TreeView::itemDropped (const SourceDetails& dragSourceDetails)
 }
 
 //==============================================================================
+std::unique_ptr<AccessibilityHandler> TreeView::createAccessibilityHandler()
+{
+    class TableInterface final : public AccessibilityTableInterface
+    {
+    public:
+        explicit TableInterface (TreeView& treeViewToWrap)  : treeView (treeViewToWrap) {}
+
+        int getNumRows() const override     { return treeView.getNumRowsInTree(); }
+        int getNumColumns() const override  { return 1; }
+
+        const AccessibilityHandler* getHeaderHandler() const override
+        {
+            return nullptr;
+        }
+
+        const AccessibilityHandler* getRowHandler (int row) const override
+        {
+            if (auto* itemComp = treeView.getItemComponent (treeView.getItemOnRow (row)))
+                return itemComp->getAccessibilityHandler();
+
+            return nullptr;
+        }
+
+        const AccessibilityHandler* getCellHandler (int, int) const override
+        {
+            return nullptr;
+        }
+
+        Optional<Span> getRowSpan (const AccessibilityHandler& handler) const override
+        {
+            auto* item = getItemForHandler (handler);
+
+            if (item == nullptr)
+                return nullopt;
+
+            const auto rowNumber = item->getRowNumberInTree();
+
+            return rowNumber != -1 ? makeOptional (Span { rowNumber, 1 })
+                                   : nullopt;
+        }
+
+        Optional<Span> getColumnSpan (const AccessibilityHandler&) const override
+        {
+            return Span { 0, 1 };
+        }
+
+        void showCell (const AccessibilityHandler& cellHandler) const override
+        {
+            treeView.scrollToKeepItemVisible (getItemForHandler (cellHandler));
+        }
+
+    private:
+        const TreeViewItem* getItemForHandler (const AccessibilityHandler& handler) const
+        {
+            for (auto* comp = &handler.getComponent(); comp != &treeView; comp = comp->getParentComponent())
+                if (auto* result = treeView.viewport->getContentComp()->getItemForItemComponent (comp))
+                    return result;
+
+            return nullptr;
+        }
+
+        TreeView& treeView;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TableInterface)
+    };
+
+    return std::make_unique<AccessibilityHandler> (*this,
+                                                   AccessibilityRole::tree,
+                                                   AccessibilityActions{},
+                                                   AccessibilityHandler::Interfaces { std::make_unique<TableInterface> (*this) });
+}
+
+//==============================================================================
 TreeViewItem::TreeViewItem()
-    : ownerView (nullptr),
-      parentItem (nullptr),
-      y (0),
-      itemHeight (0),
-      totalHeight (0),
-      itemWidth (0),
-      totalWidth (0),
-      selected (false),
-      redrawNeeded (true),
-      drawLinesInside (false),
-      drawLinesSet (false),
-      drawsInLeftMargin (false),
-      drawsInRightMargin (false),
-      openness (opennessDefault)
 {
     static int nextUID = 0;
     uid = nextUID++;
@@ -1152,11 +1579,13 @@ TreeViewItem::TreeViewItem()
 
 TreeViewItem::~TreeViewItem()
 {
+    if (ownerView != nullptr)
+        ownerView->viewport->getContentComp()->itemBeingDeleted (this);
 }
 
 String TreeViewItem::getUniqueName() const
 {
-    return String::empty;
+    return {};
 }
 
 void TreeViewItem::itemOpennessChanged (bool)
@@ -1170,16 +1599,14 @@ int TreeViewItem::getNumSubItems() const noexcept
 
 TreeViewItem* TreeViewItem::getSubItem (const int index) const noexcept
 {
-    return subItems [index];
+    return subItems[index];
 }
 
 void TreeViewItem::clearSubItems()
 {
     if (ownerView != nullptr)
     {
-        const ScopedLock sl (ownerView->nodeAlterationLock);
-
-        if (subItems.size() > 0)
+        if (! subItems.isEmpty())
         {
             removeAllSubItemsFromList();
             treeHasChanged();
@@ -1201,17 +1628,17 @@ void TreeViewItem::addSubItem (TreeViewItem* const newItem, const int insertPosi
 {
     if (newItem != nullptr)
     {
-        newItem->parentItem = this;
+        newItem->parentItem = nullptr;
         newItem->setOwnerView (ownerView);
         newItem->y = 0;
         newItem->itemHeight = newItem->getItemHeight();
         newItem->totalHeight = 0;
         newItem->itemWidth = newItem->getItemWidth();
         newItem->totalWidth = 0;
+        newItem->parentItem = this;
 
         if (ownerView != nullptr)
         {
-            const ScopedLock sl (ownerView->nodeAlterationLock);
             subItems.insert (insertPosition, newItem);
             treeHasChanged();
 
@@ -1232,8 +1659,6 @@ void TreeViewItem::removeSubItem (int index, bool deleteItem)
 {
     if (ownerView != nullptr)
     {
-        const ScopedLock sl (ownerView->nodeAlterationLock);
-
         if (removeSubItemFromList (index, deleteItem))
             treeHasChanged();
     }
@@ -1245,10 +1670,11 @@ void TreeViewItem::removeSubItem (int index, bool deleteItem)
 
 bool TreeViewItem::removeSubItemFromList (int index, bool deleteItem)
 {
-    if (TreeViewItem* child = subItems [index])
+    if (auto* child = subItems[index])
     {
         child->parentItem = nullptr;
         subItems.remove (index, deleteItem);
+
         return true;
     }
 
@@ -1257,14 +1683,14 @@ bool TreeViewItem::removeSubItemFromList (int index, bool deleteItem)
 
 TreeViewItem::Openness TreeViewItem::getOpenness() const noexcept
 {
-    return (Openness) openness;
+    return openness;
 }
 
 void TreeViewItem::setOpenness (Openness newOpenness)
 {
-    const bool wasOpen = isOpen();
+    auto wasOpen = isOpen();
     openness = newOpenness;
-    const bool isNowOpen = isOpen();
+    auto isNowOpen = isOpen();
 
     if (isNowOpen != wasOpen)
     {
@@ -1275,17 +1701,17 @@ void TreeViewItem::setOpenness (Openness newOpenness)
 
 bool TreeViewItem::isOpen() const noexcept
 {
-    if (openness == opennessDefault)
+    if (openness == Openness::opennessDefault)
         return ownerView != nullptr && ownerView->defaultOpenness;
 
-    return openness == opennessOpen;
+    return openness == Openness::opennessOpen;
 }
 
 void TreeViewItem::setOpen (const bool shouldBeOpen)
 {
     if (isOpen() != shouldBeOpen)
-        setOpenness (shouldBeOpen ? opennessOpen
-                                  : opennessClosed);
+        setOpenness (shouldBeOpen ? Openness::opennessOpen
+                                  : Openness::opennessClosed);
 }
 
 bool TreeViewItem::isFullyOpen() const noexcept
@@ -1293,8 +1719,8 @@ bool TreeViewItem::isFullyOpen() const noexcept
     if (! isOpen())
         return false;
 
-    for (int i = 0; i < subItems.size(); ++i)
-        if (! subItems.getUnchecked(i)->isFullyOpen())
+    for (auto* i : subItems)
+        if (! i->isFullyOpen())
             return false;
 
     return true;
@@ -1302,7 +1728,7 @@ bool TreeViewItem::isFullyOpen() const noexcept
 
 void TreeViewItem::restoreToDefaultOpenness()
 {
-    setOpenness (opennessDefault);
+    setOpenness (Openness::opennessDefault);
 }
 
 bool TreeViewItem::isSelected() const noexcept
@@ -1315,8 +1741,8 @@ void TreeViewItem::deselectAllRecursively (TreeViewItem* itemToIgnore)
     if (this != itemToIgnore)
         setSelected (false, false);
 
-    for (int i = 0; i < subItems.size(); ++i)
-        subItems.getUnchecked(i)->deselectAllRecursively (itemToIgnore);
+    for (auto* i : subItems)
+        i->deselectAllRecursively (itemToIgnore);
 }
 
 void TreeViewItem::setSelected (const bool shouldBeSelected,
@@ -1332,8 +1758,21 @@ void TreeViewItem::setSelected (const bool shouldBeSelected,
     if (shouldBeSelected != selected)
     {
         selected = shouldBeSelected;
+
         if (ownerView != nullptr)
+        {
             ownerView->repaint();
+
+            if (selected)
+            {
+                if (auto* itemComponent = ownerView->getItemComponent (this))
+                    if (auto* itemHandler = itemComponent->getAccessibilityHandler())
+                        itemHandler->grabFocus();
+            }
+
+            if (auto* handler = ownerView->getAccessibilityHandler())
+                handler->notifyAccessibilityEvent (AccessibilityEvent::rowSelectionChanged);
+        }
 
         if (notify != dontSendNotification)
             itemSelectionChanged (shouldBeSelected);
@@ -1378,7 +1817,16 @@ void TreeViewItem::itemSelectionChanged (bool)
 
 String TreeViewItem::getTooltip()
 {
-    return String::empty;
+    return {};
+}
+
+String TreeViewItem::getAccessibilityName()
+{
+    auto tooltipString = getTooltip();
+
+    return tooltipString.isNotEmpty()
+      ? tooltipString
+      : "Level " + String (getItemDepth (this)) + " row " + String (getIndexInParent());
 }
 
 void TreeViewItem::ownerViewChanged (TreeView*)
@@ -1387,7 +1835,7 @@ void TreeViewItem::ownerViewChanged (TreeView*)
 
 var TreeViewItem::getDragSourceDescription()
 {
-    return var();
+    return {};
 }
 
 bool TreeViewItem::isInterestedInFileDrag (const StringArray&)
@@ -1410,8 +1858,8 @@ void TreeViewItem::itemDropped (const DragAndDropTarget::SourceDetails& /*dragSo
 
 Rectangle<int> TreeViewItem::getItemPosition (const bool relativeToTreeViewTopLeft) const noexcept
 {
-    const int indentX = getIndentX();
-    int width = itemWidth;
+    auto indentX = getIndentX();
+    auto width = itemWidth;
 
     if (ownerView != nullptr && width < 0)
         width = ownerView->viewport->getViewWidth() - indentX;
@@ -1427,17 +1875,14 @@ Rectangle<int> TreeViewItem::getItemPosition (const bool relativeToTreeViewTopLe
 void TreeViewItem::treeHasChanged() const noexcept
 {
     if (ownerView != nullptr)
-        ownerView->itemsChanged();
+        ownerView->updateVisibleItems();
 }
 
 void TreeViewItem::repaintItem() const
 {
     if (ownerView != nullptr && areAllParentsOpen())
-    {
-        Rectangle<int> r (getItemPosition (true));
-        r.setLeft (0);
-        ownerView->viewport->repaint (r);
-    }
+        if (auto* component = ownerView->getItemComponent (this))
+            component->repaint();
 }
 
 bool TreeViewItem::areAllParentsOpen() const noexcept
@@ -1458,22 +1903,20 @@ void TreeViewItem::updatePositions (int newY)
     {
         newY += totalHeight;
 
-        for (int i = 0; i < subItems.size(); ++i)
+        for (auto* i : subItems)
         {
-            TreeViewItem* const ti = subItems.getUnchecked(i);
-
-            ti->updatePositions (newY);
-            newY += ti->totalHeight;
-            totalHeight += ti->totalHeight;
-            totalWidth = jmax (totalWidth, ti->totalWidth);
+            i->updatePositions (newY);
+            newY += i->totalHeight;
+            totalHeight += i->totalHeight;
+            totalWidth = jmax (totalWidth, i->totalWidth);
         }
     }
 }
 
-TreeViewItem* TreeViewItem::getDeepestOpenParentItem() noexcept
+const TreeViewItem* TreeViewItem::getDeepestOpenParentItem() const noexcept
 {
-    TreeViewItem* result = this;
-    TreeViewItem* item = this;
+    auto* result = this;
+    auto* item = this;
 
     while (item->parentItem != nullptr)
     {
@@ -1490,22 +1933,24 @@ void TreeViewItem::setOwnerView (TreeView* const newOwner) noexcept
 {
     ownerView = newOwner;
 
-    for (int i = subItems.size(); --i >= 0;)
+    for (auto* i : subItems)
     {
-        TreeViewItem* subItem = subItems.getUnchecked(i);
-        subItem->setOwnerView (newOwner);
-        subItem->ownerViewChanged (newOwner);
+        i->setOwnerView (newOwner);
+        i->ownerViewChanged (newOwner);
     }
 }
 
 int TreeViewItem::getIndentX() const noexcept
 {
+    if (ownerView == nullptr)
+        return 0;
+
     int x = ownerView->rootItemVisible ? 1 : 0;
 
     if (! ownerView->openCloseButtonsVisible)
         --x;
 
-    for (TreeViewItem* p = parentItem; p != nullptr; p = p->parentItem)
+    for (auto* p = parentItem; p != nullptr; p = p->parentItem)
         ++x;
 
     return x * ownerView->getIndentSize();
@@ -1521,110 +1966,10 @@ void TreeViewItem::setDrawsInRightMargin (bool canDrawInRightMargin) noexcept
     drawsInRightMargin = canDrawInRightMargin;
 }
 
-namespace TreeViewHelpers
-{
-    static int calculateDepth (const TreeViewItem* item, const bool rootIsVisible) noexcept
-    {
-        jassert (item != nullptr);
-        int depth = rootIsVisible ? 0 : -1;
-
-        for (const TreeViewItem* p = item->getParentItem(); p != nullptr; p = p->getParentItem())
-            ++depth;
-
-        return depth;
-    }
-}
-
 bool TreeViewItem::areLinesDrawn() const
 {
     return drawLinesSet ? drawLinesInside
                         : (ownerView != nullptr && ownerView->getLookAndFeel().areLinesDrawnForTreeView (*ownerView));
-}
-
-void TreeViewItem::paintRecursively (Graphics& g, int width)
-{
-    jassert (ownerView != nullptr);
-    if (ownerView == nullptr)
-        return;
-
-    const int indent = getIndentX();
-    const int itemW = (itemWidth < 0 || drawsInRightMargin) ? width - indent : itemWidth;
-
-    {
-        Graphics::ScopedSaveState ss (g);
-        g.setOrigin (indent, 0);
-
-        if (g.reduceClipRegion (drawsInLeftMargin ? -indent : 0, 0,
-                                drawsInLeftMargin ? itemW + indent : itemW, itemHeight))
-        {
-            if (isSelected())
-                g.fillAll (ownerView->findColour (TreeView::selectedItemBackgroundColourId));
-
-            paintItem (g, itemWidth < 0 ? width - indent : itemWidth, itemHeight);
-        }
-    }
-
-    const float halfH = itemHeight * 0.5f;
-    const int indentWidth = ownerView->getIndentSize();
-    const int depth = TreeViewHelpers::calculateDepth (this, ownerView->rootItemVisible);
-
-    if (depth >= 0 && ownerView->openCloseButtonsVisible)
-    {
-        float x = (depth + 0.5f) * indentWidth;
-
-        const bool parentLinesDrawn = parentItem != nullptr && parentItem->areLinesDrawn();
-
-        if (parentLinesDrawn)
-            paintVerticalConnectingLine (g, Line<float> (x, 0, x, isLastOfSiblings() ? halfH : (float) itemHeight));
-
-        if (parentLinesDrawn || (parentItem == nullptr && areLinesDrawn()))
-            paintHorizontalConnectingLine (g, Line<float> (x, halfH, x + indentWidth / 2, halfH));
-
-        {
-            TreeViewItem* p = parentItem;
-            int d = depth;
-
-            while (p != nullptr && --d >= 0)
-            {
-                x -= (float) indentWidth;
-
-                if ((p->parentItem == nullptr || p->parentItem->areLinesDrawn()) && ! p->isLastOfSiblings())
-                    p->paintVerticalConnectingLine (g, Line<float> (x, 0, x, (float) itemHeight));
-
-                p = p->parentItem;
-            }
-        }
-
-        if (mightContainSubItems())
-            paintOpenCloseButton (g, Rectangle<float> ((float) (depth * indentWidth), 0, (float) indentWidth, (float) itemHeight),
-                                  Colours::white,
-                                  ownerView->viewport->getContentComp()->isMouseOverButton (this));
-    }
-
-    if (isOpen())
-    {
-        const Rectangle<int> clip (g.getClipBounds());
-
-        for (int i = 0; i < subItems.size(); ++i)
-        {
-            TreeViewItem* const ti = subItems.getUnchecked(i);
-
-            const int relY = ti->y - y;
-
-            if (relY >= clip.getBottom())
-                break;
-
-            if (relY + ti->totalHeight >= clip.getY())
-            {
-                Graphics::ScopedSaveState ss (g);
-
-                g.setOrigin (0, relY);
-
-                if (g.reduceClipRegion (0, 0, width, ti->totalHeight))
-                    ti->paintRecursively (g, width);
-            }
-        }
-    }
 }
 
 bool TreeViewItem::isLastOfSiblings() const noexcept
@@ -1650,10 +1995,8 @@ int TreeViewItem::getNumRows() const noexcept
     int num = 1;
 
     if (isOpen())
-    {
-        for (int i = subItems.size(); --i >= 0;)
-            num += subItems.getUnchecked(i)->getNumRows();
-    }
+        for (auto* i : subItems)
+            num += i->getNumRows();
 
     return num;
 }
@@ -1667,47 +2010,17 @@ TreeViewItem* TreeViewItem::getItemOnRow (int index) noexcept
     {
         --index;
 
-        for (int i = 0; i < subItems.size(); ++i)
+        for (auto* i : subItems)
         {
-            TreeViewItem* const item = subItems.getUnchecked(i);
-
             if (index == 0)
-                return item;
+                return i;
 
-            const int numRows = item->getNumRows();
+            auto numRows = i->getNumRows();
 
             if (numRows > index)
-                return item->getItemOnRow (index);
+                return i->getItemOnRow (index);
 
             index -= numRows;
-        }
-    }
-
-    return nullptr;
-}
-
-TreeViewItem* TreeViewItem::findItemRecursively (int targetY) noexcept
-{
-    if (isPositiveAndBelow (targetY, totalHeight))
-    {
-        const int h = itemHeight;
-
-        if (targetY < h)
-            return this;
-
-        if (isOpen())
-        {
-            targetY -= h;
-
-            for (int i = 0; i < subItems.size(); ++i)
-            {
-                TreeViewItem* const ti = subItems.getUnchecked(i);
-
-                if (targetY < ti->totalHeight)
-                    return ti->findItemRecursively (targetY);
-
-                targetY -= ti->totalHeight;
-            }
         }
     }
 
@@ -1719,8 +2032,8 @@ int TreeViewItem::countSelectedItemsRecursively (int depth) const noexcept
     int total = isSelected() ? 1 : 0;
 
     if (depth != 0)
-        for (int i = subItems.size(); --i >= 0;)
-            total += subItems.getUnchecked(i)->countSelectedItemsRecursively (depth - 1);
+        for (auto* i : subItems)
+            total += i->countSelectedItemsRecursively (depth - 1);
 
     return total;
 }
@@ -1737,14 +2050,12 @@ TreeViewItem* TreeViewItem::getSelectedItemWithIndex (int index) noexcept
 
     if (index >= 0)
     {
-        for (int i = 0; i < subItems.size(); ++i)
+        for (auto* i : subItems)
         {
-            TreeViewItem* const item = subItems.getUnchecked(i);
-
-            if (TreeViewItem* const found = item->getSelectedItemWithIndex (index))
+            if (auto* found = i->getSelectedItemWithIndex (index))
                 return found;
 
-            index -= item->countSelectedItemsRecursively (-1);
+            index -= i->countSelectedItemsRecursively (-1);
         }
     }
 
@@ -1755,9 +2066,12 @@ int TreeViewItem::getRowNumberInTree() const noexcept
 {
     if (parentItem != nullptr && ownerView != nullptr)
     {
-        int n = 1 + parentItem->getRowNumberInTree();
+        if (! parentItem->isOpen())
+            return parentItem->getRowNumberInTree();
 
-        int ourIndex = parentItem->subItems.indexOf (this);
+        auto n = 1 + parentItem->getRowNumberInTree();
+
+        auto ourIndex = parentItem->subItems.indexOf (this);
         jassert (ourIndex >= 0);
 
         while (--ourIndex >= 0)
@@ -1773,28 +2087,10 @@ int TreeViewItem::getRowNumberInTree() const noexcept
     return 0;
 }
 
-void TreeViewItem::setLinesDrawnForSubItems (const bool drawLines) noexcept
+void TreeViewItem::setLinesDrawnForSubItems (bool drawLines) noexcept
 {
     drawLinesInside = drawLines;
     drawLinesSet = true;
-}
-
-TreeViewItem* TreeViewItem::getNextVisibleItem (const bool recurse) const noexcept
-{
-    if (recurse && isOpen() && subItems.size() > 0)
-        return subItems [0];
-
-    if (parentItem != nullptr)
-    {
-        const int nextIndex = parentItem->subItems.indexOf (this) + 1;
-
-        if (nextIndex >= parentItem->subItems.size())
-            return parentItem->getNextVisibleItem (false);
-
-        return parentItem->subItems [nextIndex];
-    }
-
-    return nullptr;
 }
 
 static String escapeSlashesInTreeViewItemName (const String& s)
@@ -1814,20 +2110,20 @@ String TreeViewItem::getItemIdentifierString() const
 
 TreeViewItem* TreeViewItem::findItemFromIdentifierString (const String& identifierString)
 {
-    const String thisId ("/" + escapeSlashesInTreeViewItemName (getUniqueName()));
+    auto thisId = "/" + escapeSlashesInTreeViewItemName (getUniqueName());
 
     if (thisId == identifierString)
         return this;
 
     if (identifierString.startsWith (thisId + "/"))
     {
-        const String remainingPath (identifierString.substring (thisId.length()));
+        auto remainingPath = identifierString.substring (thisId.length());
 
-        const bool wasOpen = isOpen();
+        const auto wasOpen = isOpen();
         setOpen (true);
 
-        for (int i = subItems.size(); --i >= 0;)
-            if (TreeViewItem* item = subItems.getUnchecked(i)->findItemFromIdentifierString (remainingPath))
+        for (auto* i : subItems)
+            if (auto* item = i->findItemFromIdentifierString (remainingPath))
                 return item;
 
         setOpen (wasOpen);
@@ -1849,13 +2145,13 @@ void TreeViewItem::restoreOpennessState (const XmlElement& e)
         Array<TreeViewItem*> items;
         items.addArray (subItems);
 
-        forEachXmlChildElement (e, n)
+        for (auto* n : e.getChildIterator())
         {
-            const String id (n->getStringAttribute ("id"));
+            auto id = n->getStringAttribute ("id");
 
             for (int i = 0; i < items.size(); ++i)
             {
-                TreeViewItem* const ti = items.getUnchecked(i);
+                auto* ti = items.getUnchecked (i);
 
                 if (ti->getUniqueName() == id)
                 {
@@ -1867,40 +2163,40 @@ void TreeViewItem::restoreOpennessState (const XmlElement& e)
         }
 
         // for any items that weren't mentioned in the XML, reset them to default:
-        for (int i = 0; i < items.size(); ++i)
-            items.getUnchecked(i)->restoreToDefaultOpenness();
+        for (auto* i : items)
+            i->restoreToDefaultOpenness();
     }
 }
 
-XmlElement* TreeViewItem::getOpennessState() const
+std::unique_ptr<XmlElement> TreeViewItem::getOpennessState() const
 {
     return getOpennessState (true);
 }
 
-XmlElement* TreeViewItem::getOpennessState (const bool canReturnNull) const
+std::unique_ptr<XmlElement> TreeViewItem::getOpennessState (bool canReturnNull) const
 {
-    const String name (getUniqueName());
+    auto name = getUniqueName();
 
     if (name.isNotEmpty())
     {
-        XmlElement* e;
+        std::unique_ptr<XmlElement> e;
 
         if (isOpen())
         {
             if (canReturnNull && ownerView != nullptr && ownerView->defaultOpenness && isFullyOpen())
                 return nullptr;
 
-            e = new XmlElement ("OPEN");
+            e = std::make_unique<XmlElement> ("OPEN");
 
             for (int i = subItems.size(); --i >= 0;)
-                e->prependChildElement (subItems.getUnchecked(i)->getOpennessState (true));
+                e->prependChildElement (subItems.getUnchecked (i)->getOpennessState (true).release());
         }
         else
         {
             if (canReturnNull && ownerView != nullptr && ! ownerView->defaultOpenness)
                 return nullptr;
 
-            e = new XmlElement ("CLOSED");
+            e = std::make_unique<XmlElement> ("CLOSED");
         }
 
         e->setAttribute ("id", name);
@@ -1910,7 +2206,7 @@ XmlElement* TreeViewItem::getOpennessState (const bool canReturnNull) const
     // trying to save the openness for an element that has no name - this won't
     // work because it needs the names to identify what to open.
     jassertfalse;
-    return nullptr;
+    return {};
 }
 
 //==============================================================================
@@ -1925,3 +2221,71 @@ TreeViewItem::OpennessRestorer::~OpennessRestorer()
     if (oldOpenness != nullptr)
         treeViewItem.restoreOpennessState (*oldOpenness);
 }
+
+void TreeViewItem::draw (Graphics& g, int width, bool isMouseOverButton)
+{
+    if (ownerView == nullptr)
+        return;
+
+    const auto indent = getIndentX();
+    const auto itemW = (itemWidth < 0 || drawsInRightMargin) ? width - indent : itemWidth;
+
+    {
+        Graphics::ScopedSaveState ss (g);
+        g.setOrigin (indent, 0);
+
+        if (g.reduceClipRegion (drawsInLeftMargin ? -indent : 0, 0,
+                                drawsInLeftMargin ? itemW + indent : itemW, itemHeight))
+        {
+            if (isSelected())
+                g.fillAll (ownerView->findColour (TreeView::selectedItemBackgroundColourId));
+            else
+                g.fillAll ((getRowNumberInTree() % 2 == 0) ? ownerView->findColour (TreeView::oddItemsColourId)
+                                                           : ownerView->findColour (TreeView::evenItemsColourId));
+
+            paintItem (g, itemWidth < 0 ? width - indent : itemWidth, itemHeight);
+        }
+    }
+
+    const auto halfH = (float) itemHeight * 0.5f;
+    const auto indentWidth = ownerView->getIndentSize();
+    const auto depth = getItemDepth (this);
+
+    if (depth >= 0 && ownerView->openCloseButtonsVisible)
+    {
+        auto x = ((float) depth + 0.5f) * (float) indentWidth;
+        const auto parentLinesDrawn = parentItem != nullptr && parentItem->areLinesDrawn();
+
+        if (parentLinesDrawn)
+            paintVerticalConnectingLine (g, Line<float> (x, 0, x, isLastOfSiblings() ? halfH : (float) itemHeight));
+
+        if (parentLinesDrawn || (parentItem == nullptr && areLinesDrawn()))
+            paintHorizontalConnectingLine (g, Line<float> (x, halfH, x + (float) indentWidth * 0.5f, halfH));
+
+        {
+            auto* p = parentItem;
+            auto d = depth;
+
+            while (p != nullptr && --d >= 0)
+            {
+                x -= (float) indentWidth;
+
+                if ((p->parentItem == nullptr || p->parentItem->areLinesDrawn()) && ! p->isLastOfSiblings())
+                    p->paintVerticalConnectingLine (g, Line<float> (x, 0, x, (float) itemHeight));
+
+                p = p->parentItem;
+            }
+        }
+
+        if (mightContainSubItems())
+        {
+            auto backgroundColour = ownerView->findColour (TreeView::backgroundColourId);
+
+            paintOpenCloseButton (g, Rectangle<float> ((float) (depth * indentWidth), 0, (float) indentWidth, (float) itemHeight),
+                                  backgroundColour.isTransparent() ? Colours::white : backgroundColour,
+                                  isMouseOverButton);
+        }
+    }
+}
+
+} // namespace juce

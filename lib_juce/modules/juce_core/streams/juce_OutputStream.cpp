@@ -1,36 +1,46 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
+namespace juce
+{
+
 #if JUCE_DEBUG
 
+//==============================================================================
 struct DanglingStreamChecker
 {
-    DanglingStreamChecker() {}
+    DanglingStreamChecker() = default;
 
     ~DanglingStreamChecker()
     {
@@ -38,15 +48,23 @@ struct DanglingStreamChecker
             It's always a bad idea to leak any object, but if you're leaking output
             streams, then there's a good chance that you're failing to flush a file
             to disk properly, which could result in corrupted data and other similar
-            nastiness..
+            nastiness.
         */
         jassert (activeStreams.size() == 0);
+
+        // We need to flag when this helper struct has been destroyed to prevent some
+        // nasty order-of-static-destruction issues
+        hasBeenDestroyed = true;
     }
 
     Array<void*, CriticalSection> activeStreams;
+
+    static bool hasBeenDestroyed;
 };
 
+bool DanglingStreamChecker::hasBeenDestroyed = false;
 static DanglingStreamChecker danglingStreamChecker;
+
 #endif
 
 //==============================================================================
@@ -54,19 +72,21 @@ OutputStream::OutputStream()
     : newLineString (NewLine::getDefault())
 {
    #if JUCE_DEBUG
-    danglingStreamChecker.activeStreams.add (this);
+    if (! DanglingStreamChecker::hasBeenDestroyed)
+        danglingStreamChecker.activeStreams.add (this);
    #endif
 }
 
 OutputStream::~OutputStream()
 {
    #if JUCE_DEBUG
-    danglingStreamChecker.activeStreams.removeFirstMatchingValue (this);
+    if (! DanglingStreamChecker::hasBeenDestroyed)
+        danglingStreamChecker.activeStreams.removeFirstMatchingValue (this);
    #endif
 }
 
 //==============================================================================
-bool OutputStream::writeBool (const bool b)
+bool OutputStream::writeBool (bool b)
 {
     return writeByte (b ? (char) 1
                         : (char) 0);
@@ -88,32 +108,32 @@ bool OutputStream::writeRepeatedByte (uint8 byte, size_t numTimesToRepeat)
 
 bool OutputStream::writeShort (short value)
 {
-    const unsigned short v = ByteOrder::swapIfBigEndian ((unsigned short) value);
+    auto v = ByteOrder::swapIfBigEndian ((uint16) value);
     return write (&v, 2);
 }
 
 bool OutputStream::writeShortBigEndian (short value)
 {
-    const unsigned short v = ByteOrder::swapIfLittleEndian ((unsigned short) value);
+    auto v = ByteOrder::swapIfLittleEndian ((uint16) value);
     return write (&v, 2);
 }
 
 bool OutputStream::writeInt (int value)
 {
-    const unsigned int v = ByteOrder::swapIfBigEndian ((unsigned int) value);
+    auto v = ByteOrder::swapIfBigEndian ((uint32) value);
     return write (&v, 4);
 }
 
 bool OutputStream::writeIntBigEndian (int value)
 {
-    const unsigned int v = ByteOrder::swapIfLittleEndian ((unsigned int) value);
+    auto v = ByteOrder::swapIfLittleEndian ((uint32) value);
     return write (&v, 4);
 }
 
 bool OutputStream::writeCompressedInt (int value)
 {
-    unsigned int un = (value < 0) ? (unsigned int) -value
-                                  : (unsigned int) value;
+    auto un = (value < 0) ? (unsigned int) -value
+                          : (unsigned int) value;
 
     uint8 data[5];
     int num = 0;
@@ -134,13 +154,13 @@ bool OutputStream::writeCompressedInt (int value)
 
 bool OutputStream::writeInt64 (int64 value)
 {
-    const uint64 v = ByteOrder::swapIfBigEndian ((uint64) value);
+    auto v = ByteOrder::swapIfBigEndian ((uint64) value);
     return write (&v, 8);
 }
 
 bool OutputStream::writeInt64BigEndian (int64 value)
 {
-    const uint64 v = ByteOrder::swapIfLittleEndian ((uint64) value);
+    auto v = ByteOrder::swapIfLittleEndian ((uint64) value);
     return write (&v, 8);
 }
 
@@ -174,78 +194,117 @@ bool OutputStream::writeDoubleBigEndian (double value)
 
 bool OutputStream::writeString (const String& text)
 {
+    auto numBytes = text.getNumBytesAsUTF8() + 1;
+
    #if (JUCE_STRING_UTF_TYPE == 8)
-    return write (text.toRawUTF8(), text.getNumBytesAsUTF8() + 1);
+    return write (text.toRawUTF8(), numBytes);
    #else
     // (This avoids using toUTF8() to prevent the memory bloat that it would leave behind
     // if lots of large, persistent strings were to be written to streams).
-    const size_t numBytes = text.getNumBytesAsUTF8() + 1;
     HeapBlock<char> temp (numBytes);
     text.copyToUTF8 (temp, numBytes);
     return write (temp, numBytes);
    #endif
 }
 
-bool OutputStream::writeText (const String& text, const bool asUTF16,
-                              const bool writeUTF16ByteOrderMark)
+bool OutputStream::writeText (const String& text, bool asUTF16, bool writeUTF16ByteOrderMark, const char* lf)
 {
+    bool replaceLineFeedWithUnix    = lf != nullptr && lf[0] == '\n' && lf[1] == 0;
+    bool replaceLineFeedWithWindows = lf != nullptr && lf[0] == '\r' && lf[1] == '\n' && lf[2] == 0;
+
+    // The line-feed passed in must be either nullptr, or "\n" or "\r\n"
+    jassert (lf == nullptr || replaceLineFeedWithWindows || replaceLineFeedWithUnix);
+
     if (asUTF16)
     {
         if (writeUTF16ByteOrderMark)
             write ("\x0ff\x0fe", 2);
 
-        String::CharPointerType src (text.getCharPointer());
+        auto src = text.getCharPointer();
         bool lastCharWasReturn = false;
 
         for (;;)
         {
-            const juce_wchar c = src.getAndAdvance();
+            auto c = src.getAndAdvance();
 
             if (c == 0)
                 break;
 
-            if (c == '\n' && ! lastCharWasReturn)
-                writeShort ((short) '\r');
+            if (replaceLineFeedWithWindows)
+            {
+                if (c == '\n' && ! lastCharWasReturn)
+                    writeShort ((short) '\r');
 
-            lastCharWasReturn = (c == L'\r');
+                lastCharWasReturn = (c == L'\r');
+            }
+            else if (replaceLineFeedWithUnix && c == '\r')
+            {
+                continue;
+            }
 
-            if (! writeShort ((short) c))
-                return false;
+            CharPointer_UTF16::CharType buffer[2]{};
+            CharPointer_UTF16 begin { buffer };
+            auto end = begin;
+            end.write (c);
+
+            for (const auto unit : makeRange (begin.getAddress(), end.getAddress()))
+                if (! writeShort ((short) unit))
+                    return false;
         }
     }
     else
     {
-        const char* src = text.toUTF8();
-        const char* t = src;
+        const char* src = text.toRawUTF8();
 
-        for (;;)
+        if (replaceLineFeedWithWindows)
         {
-            if (*t == '\n')
+            for (auto t = src;;)
             {
-                if (t > src)
-                    if (! write (src, (size_t) (t - src)))
+                if (*t == '\n')
+                {
+                    if (t > src)
+                        if (! write (src, (size_t) (t - src)))
+                            return false;
+
+                    if (! write ("\r\n", 2))
                         return false;
 
-                if (! write ("\r\n", 2))
-                    return false;
+                    src = t + 1;
+                }
+                else if (*t == '\r')
+                {
+                    if (t[1] == '\n')
+                        ++t;
+                }
+                else if (*t == 0)
+                {
+                    if (t > src)
+                        if (! write (src, (size_t) (t - src)))
+                            return false;
 
-                src = t + 1;
+                    break;
+                }
+
+                ++t;
             }
-            else if (*t == '\r')
+        }
+        else if (replaceLineFeedWithUnix)
+        {
+            for (;;)
             {
-                if (t[1] == '\n')
-                    ++t;
-            }
-            else if (*t == 0)
-            {
-                if (t > src)
-                    if (! write (src, (size_t) (t - src)))
+                auto c = *src++;
+
+                if (c == 0)
+                    break;
+
+                if (c != '\r')
+                    if (! writeByte (c))
                         return false;
-
-                break;
             }
-
-            ++t;
+        }
+        else
+        {
+            return write (src, text.getNumBytesAsUTF8());
         }
     }
 
@@ -261,8 +320,8 @@ int64 OutputStream::writeFromInputStream (InputStream& source, int64 numBytesToW
 
     while (numBytesToWrite > 0)
     {
-        char buffer [8192];
-        const int num = source.read (buffer, (int) jmin (numBytesToWrite, (int64) sizeof (buffer)));
+        char buffer[8192];
+        auto num = source.read (buffer, (int) jmin (numBytesToWrite, (int64) sizeof (buffer)));
 
         if (num <= 0)
             break;
@@ -277,16 +336,16 @@ int64 OutputStream::writeFromInputStream (InputStream& source, int64 numBytesToW
 }
 
 //==============================================================================
-void OutputStream::setNewLineString (const String& newLineString_)
+void OutputStream::setNewLineString (const String& newLineStringToUse)
 {
-    newLineString = newLineString_;
+    newLineString = newLineStringToUse;
 }
 
 //==============================================================================
 template <typename IntegerType>
 static void writeIntToStream (OutputStream& stream, IntegerType number)
 {
-    char buffer [NumberToStringConverters::charsNeededForInt];
+    char buffer[NumberToStringConverters::charsNeededForInt];
     char* end = buffer + numElementsInArray (buffer);
     const char* start = NumberToStringConverters::numberToString (end, number);
     stream.write (start, (size_t) (end - start - 1));
@@ -317,13 +376,17 @@ JUCE_API OutputStream& JUCE_CALLTYPE operator<< (OutputStream& stream, const cha
 
 JUCE_API OutputStream& JUCE_CALLTYPE operator<< (OutputStream& stream, const char* const text)
 {
-    stream.write (text, strlen (text));
+    if (text != nullptr)
+        stream.write (text, strlen (text));
+    else
+        jassertfalse;
+
     return stream;
 }
 
 JUCE_API OutputStream& JUCE_CALLTYPE operator<< (OutputStream& stream, const MemoryBlock& data)
 {
-    if (data.getSize() > 0)
+    if (! data.isEmpty())
         stream.write (data.getData(), data.getSize());
 
     return stream;
@@ -349,3 +412,44 @@ JUCE_API OutputStream& JUCE_CALLTYPE operator<< (OutputStream& stream, const New
 {
     return stream << stream.getNewLineString();
 }
+
+#if JUCE_UNIT_TESTS
+
+class OutputStreamUTF16Test final : public UnitTest
+{
+public:
+    OutputStreamUTF16Test() : UnitTest { "OutputStream::writeText UTF16", UnitTestCategories::streams } {}
+
+    void runTest() final
+    {
+        beginTest ("writeText UTF16 - Can support full unicode codepoints");
+        {
+            static constexpr juce_wchar stringA[] { 0x1F600, 0x00 }; // Grinning face emoji
+            static constexpr juce_wchar stringB[] { 0xA, 0xB, 0xC, 0x0 }; // ASCII
+            static constexpr juce_wchar stringC[] { 0xAAAA, 0xBBBB, 0xCCCC, 0x0 }; // two-byte characters
+
+            CharPointer_UTF32 pointers[] { CharPointer_UTF32 (stringA),
+                                           CharPointer_UTF32 (stringB),
+                                           CharPointer_UTF32 (stringC) };
+
+            for (auto originalPtr : pointers)
+            {
+                MemoryOutputStream stream;
+                stream.writeText (originalPtr, true, false, "\n");
+
+                expect (stream.getDataSize() != 0);
+
+                CharPointer_UTF16 writtenPtr { reinterpret_cast<const CharPointer_UTF16::CharType*> (stream.getData()) };
+
+                for (; *originalPtr != 0; ++originalPtr, ++writtenPtr)
+                    expect (*originalPtr == *writtenPtr);
+            }
+        }
+    }
+};
+
+static OutputStreamUTF16Test outputStreamUTF16Test;
+
+#endif
+
+} // namespace juce

@@ -1,49 +1,50 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-ComponentBoundsConstrainer::ComponentBoundsConstrainer() noexcept
-    : minW (0), maxW (0x3fffffff),
-      minH (0), maxH (0x3fffffff),
-      minOffTop (0),
-      minOffLeft (0),
-      minOffBottom (0),
-      minOffRight (0),
-      aspectRatio (0.0)
+namespace juce
 {
-}
 
-ComponentBoundsConstrainer::~ComponentBoundsConstrainer()
-{
-}
+ComponentBoundsConstrainer::ComponentBoundsConstrainer() noexcept {}
+ComponentBoundsConstrainer::~ComponentBoundsConstrainer() {}
 
 //==============================================================================
-void ComponentBoundsConstrainer::setMinimumWidth  (const int minimumWidth) noexcept   { minW = minimumWidth; }
-void ComponentBoundsConstrainer::setMaximumWidth  (const int maximumWidth) noexcept   { maxW = maximumWidth; }
-void ComponentBoundsConstrainer::setMinimumHeight (const int minimumHeight) noexcept  { minH = minimumHeight; }
-void ComponentBoundsConstrainer::setMaximumHeight (const int maximumHeight) noexcept  { maxH = maximumHeight; }
+void ComponentBoundsConstrainer::setMinimumWidth  (int minimumWidth) noexcept   { minW = minimumWidth; }
+void ComponentBoundsConstrainer::setMaximumWidth  (int maximumWidth) noexcept   { maxW = maximumWidth; }
+void ComponentBoundsConstrainer::setMinimumHeight (int minimumHeight) noexcept  { minH = minimumHeight; }
+void ComponentBoundsConstrainer::setMaximumHeight (int maximumHeight) noexcept  { maxH = maximumHeight; }
 
-void ComponentBoundsConstrainer::setMinimumSize (const int minimumWidth, const int minimumHeight) noexcept
+void ComponentBoundsConstrainer::setMinimumSize (int minimumWidth, int minimumHeight) noexcept
 {
     jassert (maxW >= minimumWidth);
     jassert (maxH >= minimumHeight);
@@ -56,7 +57,7 @@ void ComponentBoundsConstrainer::setMinimumSize (const int minimumWidth, const i
     if (minH > maxH)  maxH = minH;
 }
 
-void ComponentBoundsConstrainer::setMaximumSize (const int maximumWidth, const int maximumHeight) noexcept
+void ComponentBoundsConstrainer::setMaximumSize (int maximumWidth, int maximumHeight) noexcept
 {
     jassert (maximumWidth >= minW);
     jassert (maximumHeight >= minH);
@@ -66,10 +67,10 @@ void ComponentBoundsConstrainer::setMaximumSize (const int maximumWidth, const i
     maxH = jmax (minH, maximumHeight);
 }
 
-void ComponentBoundsConstrainer::setSizeLimits (const int minimumWidth,
-                                                const int minimumHeight,
-                                                const int maximumWidth,
-                                                const int maximumHeight) noexcept
+void ComponentBoundsConstrainer::setSizeLimits (int minimumWidth,
+                                                int minimumHeight,
+                                                int maximumWidth,
+                                                int maximumHeight) noexcept
 {
     jassert (maximumWidth >= minimumWidth);
     jassert (maximumHeight >= minimumHeight);
@@ -82,10 +83,10 @@ void ComponentBoundsConstrainer::setSizeLimits (const int minimumWidth,
     maxH = jmax (minH, maximumHeight);
 }
 
-void ComponentBoundsConstrainer::setMinimumOnscreenAmounts (const int minimumWhenOffTheTop,
-                                                            const int minimumWhenOffTheLeft,
-                                                            const int minimumWhenOffTheBottom,
-                                                            const int minimumWhenOffTheRight) noexcept
+void ComponentBoundsConstrainer::setMinimumOnscreenAmounts (int minimumWhenOffTheTop,
+                                                            int minimumWhenOffTheLeft,
+                                                            int minimumWhenOffTheBottom,
+                                                            int minimumWhenOffTheRight) noexcept
 {
     minOffTop    = minimumWhenOffTheTop;
     minOffLeft   = minimumWhenOffTheLeft;
@@ -93,7 +94,7 @@ void ComponentBoundsConstrainer::setMinimumOnscreenAmounts (const int minimumWhe
     minOffRight  = minimumWhenOffTheRight;
 }
 
-void ComponentBoundsConstrainer::setFixedAspectRatio (const double widthOverHeight) noexcept
+void ComponentBoundsConstrainer::setFixedAspectRatio (double widthOverHeight) noexcept
 {
     aspectRatio = jmax (0.0, widthOverHeight);
 }
@@ -103,29 +104,40 @@ double ComponentBoundsConstrainer::getFixedAspectRatio() const noexcept
     return aspectRatio;
 }
 
-void ComponentBoundsConstrainer::setBoundsForComponent (Component* const component,
-                                                        const Rectangle<int>& targetBounds,
-                                                        const bool isStretchingTop,
-                                                        const bool isStretchingLeft,
-                                                        const bool isStretchingBottom,
-                                                        const bool isStretchingRight)
+void ComponentBoundsConstrainer::setBoundsForComponent (Component* component,
+                                                        Rectangle<int> targetBounds,
+                                                        bool isStretchingTop,
+                                                        bool isStretchingLeft,
+                                                        bool isStretchingBottom,
+                                                        bool isStretchingRight)
 {
     jassert (component != nullptr);
 
-    Rectangle<int> limits, bounds (targetBounds);
-    BorderSize<int> border;
+    auto bounds = targetBounds;
 
-    if (Component* const parent = component->getParentComponent())
+    auto limits = std::invoke ([&]() -> Rectangle<int>
     {
-        limits.setSize (parent->getWidth(), parent->getHeight());
-    }
-    else
-    {
-        if (ComponentPeer* const peer = component->getPeer())
-            border = peer->getFrameSize();
+        if (auto* parent = component->getParentComponent())
+            return { parent->getWidth(), parent->getHeight() };
 
-        limits = Desktop::getInstance().getDisplays().getDisplayContaining (bounds.getCentre()).userArea;
-    }
+        const auto globalBounds = component->localAreaToGlobal (targetBounds - component->getPosition());
+
+        if (auto* display = Desktop::getInstance().getDisplays().getDisplayForPoint (globalBounds.toFloat().getCentre()))
+            return component->getLocalArea (nullptr, display->userBounds).toNearestInt() + component->getPosition();
+
+        const auto max = std::numeric_limits<int>::max();
+        return { max, max };
+    });
+
+    auto border = std::invoke ([&]() -> BorderSize<int>
+    {
+        if (component->getParentComponent() == nullptr)
+            if (auto* peer = component->getPeer())
+                if (const auto frameSize = peer->getFrameSizeIfPresent())
+                    return *frameSize;
+
+        return {};
+    });
 
     border.addTo (bounds);
 
@@ -136,7 +148,7 @@ void ComponentBoundsConstrainer::setBoundsForComponent (Component* const compone
 
     border.subtractFrom (bounds);
 
-    applyBoundsToComponent (component, bounds);
+    applyBoundsToComponent (*component, bounds);
 }
 
 void ComponentBoundsConstrainer::checkComponentBounds (Component* component)
@@ -145,13 +157,12 @@ void ComponentBoundsConstrainer::checkComponentBounds (Component* component)
                            false, false, false, false);
 }
 
-void ComponentBoundsConstrainer::applyBoundsToComponent (Component* component,
-                                                         const Rectangle<int>& bounds)
+void ComponentBoundsConstrainer::applyBoundsToComponent (Component& component, Rectangle<int> bounds)
 {
-    if (Component::Positioner* const positioner = component->getPositioner())
+    if (auto* positioner = component.getPositioner())
         positioner->applyNewBounds (bounds);
     else
-        component->setBounds (bounds);
+        component.setBounds (bounds);
 }
 
 //==============================================================================
@@ -167,20 +178,19 @@ void ComponentBoundsConstrainer::resizeEnd()
 void ComponentBoundsConstrainer::checkBounds (Rectangle<int>& bounds,
                                               const Rectangle<int>& old,
                                               const Rectangle<int>& limits,
-                                              const bool isStretchingTop,
-                                              const bool isStretchingLeft,
-                                              const bool isStretchingBottom,
-                                              const bool isStretchingRight)
+                                              bool isStretchingTop,
+                                              bool isStretchingLeft,
+                                              bool isStretchingBottom,
+                                              bool isStretchingRight)
 {
+    bounds.setWidth (jlimit (minW, maxW, bounds.getWidth()));
+    bounds.setHeight (jlimit (minH, maxH, bounds.getHeight()));
+
     if (isStretchingLeft)
-        bounds.setLeft (jlimit (old.getRight() - maxW, old.getRight() - minW, bounds.getX()));
-    else
-        bounds.setWidth (jlimit (minW, maxW, bounds.getWidth()));
+        bounds = bounds.withRightX (old.getRight());
 
     if (isStretchingTop)
-        bounds.setTop (jlimit (old.getBottom() - maxH, old.getBottom() - minH, bounds.getY()));
-    else
-        bounds.setHeight (jlimit (minH, maxH, bounds.getHeight()));
+        bounds = bounds.withBottomY (old.getBottom());
 
     if (bounds.isEmpty())
         return;
@@ -237,7 +247,7 @@ void ComponentBoundsConstrainer::checkBounds (Rectangle<int>& bounds,
         }
     }
 
-    // constrain the aspect ratio if one has been specified..
+    // constrain the aspect ratio if one has been specified
     if (aspectRatio > 0.0)
     {
         bool adjustWidth;
@@ -299,3 +309,5 @@ void ComponentBoundsConstrainer::checkBounds (Rectangle<int>& bounds,
 
     jassert (! bounds.isEmpty());
 }
+
+} // namespace juce

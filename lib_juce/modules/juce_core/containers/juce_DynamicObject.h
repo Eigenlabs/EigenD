@@ -1,34 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_DYNAMICOBJECT_H_INCLUDED
-#define JUCE_DYNAMICOBJECT_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -40,6 +45,8 @@
     An instance of a DynamicObject can be used to store named properties, and
     by subclassing hasMethod() and invokeMethod(), you can give your object
     methods.
+
+    @tags{Core}
 */
 class JUCE_API  DynamicObject  : public ReferenceCountedObject
 {
@@ -47,52 +54,45 @@ public:
     //==============================================================================
     DynamicObject();
     DynamicObject (const DynamicObject&);
-    ~DynamicObject();
 
-    typedef ReferenceCountedObjectPtr<DynamicObject> Ptr;
+    using Ptr = ReferenceCountedObjectPtr<DynamicObject>;
 
     //==============================================================================
     /** Returns true if the object has a property with this name.
         Note that if the property is actually a method, this will return false.
     */
-    virtual bool hasProperty (const Identifier& propertyName) const;
+    bool hasProperty (const Identifier& propertyName) const;
 
     /** Returns a named property.
-        This returns var::null if no such property exists.
+        This returns var() if no such property exists.
     */
-    virtual const var& getProperty (const Identifier& propertyName) const;
+    const var& getProperty (const Identifier& propertyName) const;
 
     /** Sets a named property. */
-    virtual void setProperty (const Identifier& propertyName, const var& newValue);
+    void setProperty (const Identifier& propertyName, const var& newValue);
 
     /** Removes a named property. */
-    virtual void removeProperty (const Identifier& propertyName);
+    void removeProperty (const Identifier& propertyName);
 
     //==============================================================================
-    /** Checks whether this object has the specified method.
-
-        The default implementation of this just checks whether there's a property
-        with this name that's actually a method, but this can be overridden for
-        building objects with dynamic invocation.
+    /** Checks whether this object has a property with the given name that has a
+        value of type NativeFunction.
     */
-    virtual bool hasMethod (const Identifier& methodName) const;
+    bool hasMethod (const Identifier& methodName) const;
 
     /** Invokes a named method on this object.
 
         The default implementation looks up the named property, and if it's a method
         call, then it invokes it.
-
-        This method is virtual to allow more dynamic invocation to used for objects
-        where the methods may not already be set as properies.
     */
-    virtual var invokeMethod (Identifier methodName,
-                              const var::NativeFunctionArgs& args);
+    var invokeMethod (Identifier methodName,
+                      const var::NativeFunctionArgs& args);
 
     /** Adds a method to the class.
 
         This is basically the same as calling setProperty (methodName, (var::NativeFunction) myFunction), but
         helps to avoid accidentally invoking the wrong type of var constructor. It also makes
-        the code easier to read,
+        the code easier to read.
     */
     void setMethod (Identifier methodName, var::NativeFunction function);
 
@@ -101,7 +101,10 @@ public:
     void clear();
 
     /** Returns the NamedValueSet that holds the object's properties. */
-    NamedValueSet& getProperties() noexcept     { return properties; }
+    NamedValueSet& getProperties() noexcept                 { return properties; }
+
+    /** Returns the NamedValueSet that holds the object's properties. */
+    const NamedValueSet& getProperties() const noexcept     { return properties; }
 
     /** Calls var::clone() on all the properties that this object contains. */
     void cloneAllProperties();
@@ -112,7 +115,7 @@ public:
         with a (deep) copy of all of its properties. Subclasses can override this to
         implement their own custom copy routines.
     */
-    virtual Ptr clone();
+    virtual std::unique_ptr<DynamicObject> clone() const;
 
     //==============================================================================
     /** Writes this object to a text stream in JSON format.
@@ -120,20 +123,36 @@ public:
         never need to call it directly, but it's virtual so that custom object types
         can stringify themselves appropriately.
     */
-    virtual void writeAsJSON (OutputStream&, int indentLevel, bool allOnOneLine);
+    virtual void writeAsJSON (OutputStream&, const JSON::FormatOptions&);
+
+    /** Returns true if the properties of this object match the properties of the specified object,
+        or false otherwise.
+    */
+    bool equals (const DynamicObject& other) const;
+
+    /** Returns true if the properties of this object match the properties of the specified object,
+        or false otherwise.
+    */
+    bool operator== (const DynamicObject& other) const { return equals (other); }
+
+    /** The inverse of operator==() */
+    bool operator!= (const DynamicObject& other) const { return ! operator== (other); }
 
 private:
+    /** Derived classes may override this function to take additional actions after
+        properties are assigned or removed.
+
+        @param name         the name of the property that changed
+        @param value        if non-null, the value of the property after assignment
+                            if null, indicates that the property was removed
+    */
+    virtual void didModifyProperty ([[maybe_unused]] const Identifier& name,
+                                    [[maybe_unused]] const std::optional<var>& value) {}
+
     //==============================================================================
     NamedValueSet properties;
-
-   #if JUCE_CATCH_DEPRECATED_CODE_MISUSE
-    // These methods have been deprecated - use var::invoke instead
-    virtual void invokeMethod (const Identifier&, const var*, int) {}
-   #endif
 
     JUCE_LEAK_DETECTOR (DynamicObject)
 };
 
-
-
-#endif   // JUCE_DYNAMICOBJECT_H_INCLUDED
+} // namespace juce

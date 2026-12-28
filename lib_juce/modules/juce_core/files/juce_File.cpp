@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
+
+namespace juce
+{
 
 File::File (const String& fullPathName)
     : fullPath (parseAbsolutePath (fullPathName))
@@ -55,51 +64,139 @@ File& File::operator= (const File& other)
     return *this;
 }
 
-#if JUCE_COMPILER_SUPPORTS_MOVE_SEMANTICS
 File::File (File&& other) noexcept
-    : fullPath (static_cast<String&&> (other.fullPath))
+    : fullPath (std::move (other.fullPath))
 {
 }
 
 File& File::operator= (File&& other) noexcept
 {
-    fullPath = static_cast<String&&> (other.fullPath);
+    fullPath = std::move (other.fullPath);
     return *this;
+}
+
+//==============================================================================
+#if JUCE_WINDOWS
+static bool startsWithDriveLetter (String::CharPointerType p)
+{
+    return CharacterFunctions::isLetter (p[0]) && p[1] == ':';
+}
+
+static bool startsWithDriveRoot (String::CharPointerType p)
+{
+    return startsWithDriveLetter (p) && (p[2] == 0 || p[2] == '\\' || p[2] == '/');
+}
+
+static bool isUncPath (String::CharPointerType p)
+{
+    return p[0] == '\\' && p[1] == '\\';
 }
 #endif
 
-const File File::nonexistent;
+static String getRootOfAbsolutePath (const String& path)
+{
+    const auto p = path.getCharPointer();
 
+   #if JUCE_WINDOWS
+    if (startsWithDriveRoot (p))
+        return path.substring (0, 2);
 
-//==============================================================================
+    if (isUncPath (p))
+    {
+        const auto serverEnd = path.indexOfChar (2, '\\');
+
+        if (serverEnd < 0)
+            return path;
+
+        const auto shareEnd = path.indexOfChar (serverEnd + 1, '\\');
+
+        return shareEnd < 0 ? path : path.substring (0, shareEnd);
+    }
+   #endif
+
+    return p[0] == File::getSeparatorChar() ? String (File::getSeparatorString()) : String();
+}
+
+static String removeEllipsisFromNormalisedPath (const String& path)
+{
+    const String separator (File::getSeparatorString());
+
+    // This will quickly find both "." and ".." elements at the expense of a minor
+    // false-positive performance hit when path elements start with a dot.
+    if (! path.contains (separator + "."))
+        return path;
+
+    const auto root = getRootOfAbsolutePath (path);
+    const auto elements = path.substring (root.length()).trimCharactersAtStart (separator);
+
+    StringArray result;
+
+    for (const auto& element : StringArray::fromTokens (elements, separator, {}))
+    {
+        if (element == ".")
+            continue;
+
+        if (element == "..")
+        {
+            const auto lastParsedIndex = result.size() - 1;
+
+            if (! result.isEmpty() && result[lastParsedIndex] != "..")
+            {
+                result.remove (lastParsedIndex);
+                continue;
+            }
+
+            if (root.isNotEmpty())
+                continue;
+        }
+
+        result.add (element);
+    }
+
+    const auto joined = result.joinIntoString (separator);
+    return root.isEmpty() ? joined : File::addTrailingSeparator (root) + joined;
+}
+
+static String normaliseSeparators (const String& path)
+{
+    auto normalisedPath = path;
+
+    String separator (File::getSeparatorString());
+    String doubleSeparator (separator + separator);
+
+    auto uncPath = normalisedPath.startsWith (doubleSeparator)
+                  && ! normalisedPath.fromFirstOccurrenceOf (doubleSeparator, false, false).startsWith (separator);
+
+    if (uncPath)
+        normalisedPath = normalisedPath.fromFirstOccurrenceOf (doubleSeparator, false, false);
+
+    while (normalisedPath.contains (doubleSeparator))
+         normalisedPath = normalisedPath.replace (doubleSeparator, separator);
+
+    return uncPath ? doubleSeparator + normalisedPath
+                   : normalisedPath;
+}
+
+bool File::isRoot() const
+{
+    return fullPath.isNotEmpty() && *this == getParentDirectory();
+}
+
 String File::parseAbsolutePath (const String& p)
 {
     if (p.isEmpty())
-        return String();
+        return {};
 
-#if JUCE_WINDOWS
-    // Windows..
-    String path (p.replaceCharacter ('/', '\\'));
+   #if JUCE_WINDOWS
+    // Windows
+    auto path = normaliseSeparators (p.replaceCharacter ('/', '\\'));
 
-    if (path.startsWithChar (separator))
-    {
-        if (path[1] != separator)
-        {
-            /*  When you supply a raw string to the File object constructor, it must be an absolute path.
-                If you're trying to parse a string that may be either a relative path or an absolute path,
-                you MUST provide a context against which the partial path can be evaluated - you can do
-                this by simply using File::getChildFile() instead of the File constructor. E.g. saying
-                "File::getCurrentWorkingDirectory().getChildFile (myUnknownPath)" would return an absolute
-                path if that's what was supplied, or would evaluate a partial path relative to the CWD.
-            */
-            jassertfalse;
-
-            path = File::getCurrentWorkingDirectory().getFullPathName().substring (0, 2) + path;
-        }
-    }
-    else if (! path.containsChar (':'))
+    if (const auto start = path.getCharPointer(); ! (startsWithDriveRoot (start) || isUncPath (start)))
     {
         /*  When you supply a raw string to the File object constructor, it must be an absolute path.
+            On Windows that means a path that starts with a drive such as "C:\" or a share such as
+            "\\server\share". A path with a leading separator but no drive, such as "\foo", or a
+            drive-relative path such as "C:foo", is not absolute.
             If you're trying to parse a string that may be either a relative path or an absolute path,
             you MUST provide a context against which the partial path can be evaluated - you can do
             this by simply using File::getChildFile() instead of the File constructor. E.g. saying
@@ -110,19 +207,19 @@ String File::parseAbsolutePath (const String& p)
 
         return File::getCurrentWorkingDirectory().getChildFile (path).getFullPathName();
     }
-#else
-    // Mac or Linux..
+   #else
+    // Mac or Linux
 
     // Yes, I know it's legal for a unix pathname to contain a backslash, but this assertion is here
     // to catch anyone who's trying to run code that was written on Windows with hard-coded path names.
     // If that's why you've ended up here, use File::getChildFile() to build your paths instead.
     jassert ((! p.containsChar ('\\')) || (p.indexOfChar ('/') >= 0 && p.indexOfChar ('/') < p.indexOfChar ('\\')));
 
-    String path (p);
+    auto path = normaliseSeparators (p);
 
     if (path.startsWithChar ('~'))
     {
-        if (path[1] == separator || path[1] == 0)
+        if (path[1] == getSeparatorChar() || path[1] == 0)
         {
             // expand a name of the form "~/abc"
             path = File::getSpecialLocation (File::userHomeDirectory).getFullPathName()
@@ -131,13 +228,13 @@ String File::parseAbsolutePath (const String& p)
         else
         {
             // expand a name of type "~dave/abc"
-            const String userName (path.substring (1).upToFirstOccurrenceOf ("/", false, false));
+            auto userName = path.substring (1).upToFirstOccurrenceOf ("/", false, false);
 
-            if (struct passwd* const pw = getpwnam (userName.toUTF8()))
+            if (auto* pw = getpwnam (userName.toUTF8()))
                 path = addTrailingSeparator (pw->pw_dir) + path.fromFirstOccurrenceOf ("/", false, false);
         }
     }
-    else if (! path.startsWithChar (separator))
+    else if (! path.startsWithChar (getSeparatorChar()))
     {
        #if JUCE_DEBUG || JUCE_LOG_ASSERTIONS
         if (! (path.startsWith ("./") || path.startsWith ("../")))
@@ -159,9 +256,11 @@ String File::parseAbsolutePath (const String& p)
 
         return File::getCurrentWorkingDirectory().getChildFile (path).getFullPathName();
     }
-#endif
+   #endif
 
-    while (path.endsWithChar (separator) && path != separatorString) // careful not to turn a single "/" into an empty string.
+    path = removeEllipsisFromNormalisedPath (path);
+
+    while (path.endsWithChar (getSeparatorChar()) && path != getSeparatorString()) // careful not to turn a single "/" into an empty string
         path = path.dropLastCharacters (1);
 
     return path;
@@ -169,12 +268,12 @@ String File::parseAbsolutePath (const String& p)
 
 String File::addTrailingSeparator (const String& path)
 {
-    return path.endsWithChar (separator) ? path
-                                         : path + separator;
+    return path.endsWithChar (getSeparatorChar()) ? path
+                                                  : path + getSeparatorChar();
 }
 
 //==============================================================================
-#if JUCE_LINUX
+#if JUCE_LINUX || JUCE_BSD
  #define NAMES_ARE_CASE_SENSITIVE 1
 #endif
 
@@ -208,13 +307,8 @@ bool File::setReadOnly (const bool shouldBeReadOnly,
     bool worked = true;
 
     if (applyRecursively && isDirectory())
-    {
-        Array <File> subFiles;
-        findChildFiles (subFiles, File::findFilesAndDirectories, false);
-
-        for (int i = subFiles.size(); --i >= 0;)
-            worked = subFiles.getReference(i).setReadOnly (shouldBeReadOnly, true) && worked;
-    }
+        for (auto& f : findChildFiles (File::findFilesAndDirectories, false))
+            worked = f.setReadOnly (shouldBeReadOnly, true) && worked;
 
     return setFileReadOnlyInternal (shouldBeReadOnly) && worked;
 }
@@ -224,18 +318,13 @@ bool File::setExecutePermission (bool shouldBeExecutable) const
     return setFileExecutableInternal (shouldBeExecutable);
 }
 
-bool File::deleteRecursively() const
+bool File::deleteRecursively (bool followSymlinks) const
 {
     bool worked = true;
 
-    if (isDirectory())
-    {
-        Array<File> subFiles;
-        findChildFiles (subFiles, File::findFilesAndDirectories, false);
-
-        for (int i = subFiles.size(); --i >= 0;)
-            worked = subFiles.getReference(i).deleteRecursively() && worked;
-    }
+    if (isDirectory() && (followSymlinks || ! isSymbolicLink()))
+        for (auto& f : findChildFiles (File::findFilesAndDirectories, false))
+            worked = f.deleteRecursively (followSymlinks) && worked;
 
     return deleteFile() && worked;
 }
@@ -263,22 +352,31 @@ bool File::copyFileTo (const File& newFile) const
             || (exists() && newFile.deleteFile() && copyInternal (newFile));
 }
 
+bool File::replaceFileIn (const File& newFile) const
+{
+    if (newFile.fullPath == fullPath)
+        return true;
+
+    if (! newFile.exists())
+        return moveFileTo (newFile);
+
+    if (! replaceInternal (newFile))
+        return false;
+
+    deleteFile();
+    return true;
+}
+
 bool File::copyDirectoryTo (const File& newDirectory) const
 {
     if (isDirectory() && newDirectory.createDirectory())
     {
-        Array<File> subFiles;
-        findChildFiles (subFiles, File::findFiles, false);
-
-        for (int i = 0; i < subFiles.size(); ++i)
-            if (! subFiles.getReference(i).copyFileTo (newDirectory.getChildFile (subFiles.getReference(i).getFileName())))
+        for (auto& f : findChildFiles (File::findFiles, false))
+            if (! f.copyFileTo (newDirectory.getChildFile (f.getFileName())))
                 return false;
 
-        subFiles.clear();
-        findChildFiles (subFiles, File::findDirectories, false);
-
-        for (int i = 0; i < subFiles.size(); ++i)
-            if (! subFiles.getReference(i).copyDirectoryTo (newDirectory.getChildFile (subFiles.getReference(i).getFileName())))
+        for (auto& f : findChildFiles (File::findDirectories, false))
+            if (! f.copyDirectoryTo (newDirectory.getChildFile (f.getFileName())))
                 return false;
 
         return true;
@@ -290,34 +388,43 @@ bool File::copyDirectoryTo (const File& newDirectory) const
 //==============================================================================
 String File::getPathUpToLastSlash() const
 {
-    const int lastSlash = fullPath.lastIndexOfChar (separator);
+    if (getRootOfAbsolutePath (fullPath) == fullPath)
+        return fullPath;
+
+    auto lastSlash = fullPath.lastIndexOfChar (getSeparatorChar());
 
     if (lastSlash > 0)
         return fullPath.substring (0, lastSlash);
 
     if (lastSlash == 0)
-        return separatorString;
+        return getSeparatorString();
 
     return fullPath;
 }
 
 File File::getParentDirectory() const
 {
-    File f;
-    f.fullPath = getPathUpToLastSlash();
-    return f;
+    return createFileWithoutCheckingPath (getPathUpToLastSlash());
+}
+
+bool File::isNonEmptyDirectory() const
+{
+    if (! isDirectory())
+        return false;
+
+    return RangedDirectoryIterator (*this, false, "*", findFilesAndDirectories) != RangedDirectoryIterator();
 }
 
 //==============================================================================
 String File::getFileName() const
 {
-    return fullPath.substring (fullPath.lastIndexOfChar (separator) + 1);
+    return fullPath.substring (fullPath.lastIndexOfChar (getSeparatorChar()) + 1);
 }
 
 String File::getFileNameWithoutExtension() const
 {
-    const int lastSlash = fullPath.lastIndexOfChar (separator) + 1;
-    const int lastDot   = fullPath.lastIndexOfChar ('.');
+    auto lastSlash = fullPath.lastIndexOfChar (getSeparatorChar()) + 1;
+    auto lastDot   = fullPath.lastIndexOfChar ('.');
 
     if (lastDot > lastSlash)
         return fullPath.substring (lastSlash, lastDot);
@@ -330,12 +437,15 @@ bool File::isAChildOf (const File& potentialParent) const
     if (potentialParent.fullPath.isEmpty())
         return false;
 
-    const String ourPath (getPathUpToLastSlash());
+    auto ourPath = getPathUpToLastSlash();
 
     if (compareFilenames (potentialParent.fullPath, ourPath) == 0)
         return true;
 
     if (potentialParent.fullPath.length() >= ourPath.length())
+        return false;
+
+    if (ourPath == fullPath)
         return false;
 
     return getParentDirectory().isAChildOf (potentialParent);
@@ -347,62 +457,47 @@ int64 File::hashCode64() const  { return fullPath.hashCode64(); }
 //==============================================================================
 bool File::isAbsolutePath (StringRef path)
 {
-    return path.text[0] == separator
+    auto firstChar = *(path.text);
+
+    return firstChar == getSeparatorChar()
            #if JUCE_WINDOWS
-            || (path.isNotEmpty() && path.text[1] == ':');
+            || firstChar == '/'
+            || startsWithDriveRoot (path.text);
            #else
-            || path.text[0] == '~';
+            || firstChar == '~';
            #endif
 }
 
 File File::getChildFile (StringRef relativePath) const
 {
-    if (isAbsolutePath (relativePath))
-        return File (String (relativePath.text));
+    auto r = relativePath.text;
 
-    if (relativePath[0] != '.')
-        return File (addTrailingSeparator (fullPath) + relativePath);
-
-    String path (fullPath);
-
-    // It's relative, so remove any ../ or ./ bits at the start..
    #if JUCE_WINDOWS
-    if (relativePath.text.indexOf ((juce_wchar) '/') >= 0)
-        return getChildFile (String (relativePath.text).replaceCharacter ('/', '\\'));
-   #endif
+    if (r.indexOf ((juce_wchar) '/') >= 0)
+        return getChildFile (String (r).replaceCharacter ('/', '\\'));
 
-    while (relativePath[0] == '.')
+    // A path with a single leading separator names a location on the root of a drive or share
+    // without saying which one, so it is resolved against the drive or share of this file.
+    if (*r == getSeparatorChar() && r[1] != getSeparatorChar())
     {
-        const juce_wchar secondChar = relativePath[1];
-
-        if (secondChar == '.')
-        {
-            const juce_wchar thirdChar = relativePath[2];
-
-            if (thirdChar == 0 || thirdChar == separator)
-            {
-                const int lastSlash = path.lastIndexOfChar (separator);
-                if (lastSlash >= 0)
-                    path = path.substring (0, lastSlash);
-
-                relativePath = relativePath.text + (thirdChar == 0 ? 2 : 3);
-            }
-            else
-            {
-                break;
-            }
-        }
-        else if (secondChar == separator)
-        {
-            relativePath = relativePath.text + 2;
-        }
-        else
-        {
-            break;
-        }
+        return File (getRootOfAbsolutePath (fullPath) + String (r));
     }
 
-    return File (addTrailingSeparator (path) + relativePath);
+    if (startsWithDriveLetter (r) && ! startsWithDriveRoot (r))
+    {
+        // A drive-relative path such as "C:foo" names a location on drive C relative to some unspecified
+        // directory, which can't be resolved against this file. Supply either a full path, or a path
+        // relative to this file.
+        jassertfalse;
+
+        return File (String (r).substring (0, 2)).getChildFile (String (r + 2));
+    }
+   #endif
+
+    if (isAbsolutePath (r))
+        return File (String (r));
+
+    return File (addTrailingSeparator (fullPath) + String (r));
 }
 
 File File::getSiblingFile (StringRef fileName) const
@@ -422,7 +517,7 @@ String File::descriptionOfSizeInBytes (const int64 bytes)
     else if (bytes < 1024 * 1024 * 1024)  { suffix = " MB"; divisor = 1024.0 * 1024.0; }
     else                                  { suffix = " GB"; divisor = 1024.0 * 1024.0 * 1024.0; }
 
-    return (divisor > 0 ? String (bytes / divisor, 1) : String (bytes)) + suffix;
+    return (divisor > 0 ? String ((double) bytes / divisor, 1) : String (bytes)) + suffix;
 }
 
 //==============================================================================
@@ -431,12 +526,12 @@ Result File::create() const
     if (exists())
         return Result::ok();
 
-    const File parentDir (getParentDirectory());
+    auto parentDir = getParentDirectory();
 
     if (parentDir == *this)
         return Result::fail ("Cannot create parent directory");
 
-    Result r (parentDir.createDirectory());
+    auto r = parentDir.createDirectory();
 
     if (r.wasOk())
     {
@@ -452,15 +547,15 @@ Result File::createDirectory() const
     if (isDirectory())
         return Result::ok();
 
-    const File parentDir (getParentDirectory());
+    auto parentDir = getParentDirectory();
 
     if (parentDir == *this)
         return Result::fail ("Cannot create parent directory");
 
-    Result r (parentDir.createDirectory());
+    auto r = parentDir.createDirectory();
 
     if (r.wasOk())
-        r = createDirectoryInternal (fullPath.trimCharactersAtEnd (separatorString));
+        r = createDirectoryInternal (fullPath.trimCharactersAtEnd (getSeparatorString()));
 
     return r;
 }
@@ -487,7 +582,7 @@ bool File::loadFileAsData (MemoryBlock& destBlock) const
 String File::loadFileAsString() const
 {
     if (! existsAsFile())
-        return String();
+        return {};
 
     FileInputStream in (*this);
     return in.openedOk() ? in.readEntireStreamAsString()
@@ -500,14 +595,18 @@ void File::readLines (StringArray& destLines) const
 }
 
 //==============================================================================
-int File::findChildFiles (Array<File>& results,
-                          const int whatToLookFor,
-                          const bool searchRecursively,
-                          const String& wildCardPattern) const
+Array<File> File::findChildFiles (int whatToLookFor, bool searchRecursively, const String& wildcard, FollowSymlinks followSymlinks) const
+{
+    Array<File> results;
+    findChildFiles (results, whatToLookFor, searchRecursively, wildcard, followSymlinks);
+    return results;
+}
+
+int File::findChildFiles (Array<File>& results, int whatToLookFor, bool searchRecursively, const String& wildcard, FollowSymlinks followSymlinks) const
 {
     int total = 0;
 
-    for (DirectoryIterator di (*this, searchRecursively, wildCardPattern, whatToLookFor); di.next();)
+    for (const auto& di : RangedDirectoryIterator (*this, searchRecursively, wildcard, whatToLookFor, followSymlinks))
     {
         results.add (di.getFile());
         ++total;
@@ -518,12 +617,10 @@ int File::findChildFiles (Array<File>& results,
 
 int File::getNumberOfChildFiles (const int whatToLookFor, const String& wildCardPattern) const
 {
-    int total = 0;
-
-    for (DirectoryIterator di (*this, false, wildCardPattern, whatToLookFor); di.next();)
-        ++total;
-
-    return total;
+    return std::accumulate (RangedDirectoryIterator (*this, false, wildCardPattern, whatToLookFor),
+                            RangedDirectoryIterator(),
+                            0,
+                            [] (int acc, const DirectoryEntry&) { return acc + 1; });
 }
 
 bool File::containsSubDirectories() const
@@ -531,8 +628,7 @@ bool File::containsSubDirectories() const
     if (! isDirectory())
         return false;
 
-    DirectoryIterator di (*this, false, "*", findDirectories);
-    return di.next();
+    return RangedDirectoryIterator (*this, false, "*", findDirectories) != RangedDirectoryIterator();
 }
 
 //==============================================================================
@@ -540,20 +636,20 @@ File File::getNonexistentChildFile (const String& suggestedPrefix,
                                     const String& suffix,
                                     bool putNumbersInBrackets) const
 {
-    File f (getChildFile (suggestedPrefix + suffix));
+    auto f = getChildFile (suggestedPrefix + suffix);
 
     if (f.exists())
     {
         int number = 1;
-        String prefix (suggestedPrefix);
+        auto prefix = suggestedPrefix;
 
-        // remove any bracketed numbers that may already be on the end..
+        // remove any bracketed numbers that may already be on the end
         if (prefix.trim().endsWithChar (')'))
         {
             putNumbersInBrackets = true;
 
-            const int openBracks  = prefix.lastIndexOfChar ('(');
-            const int closeBracks = prefix.lastIndexOfChar (')');
+            auto openBracks  = prefix.lastIndexOfChar ('(');
+            auto closeBracks = prefix.lastIndexOfChar (')');
 
             if (openBracks > 0
                  && closeBracks > openBracks
@@ -564,18 +660,21 @@ File File::getNonexistentChildFile (const String& suggestedPrefix,
             }
         }
 
-        // also use brackets if it ends in a digit.
-        putNumbersInBrackets = putNumbersInBrackets
-                                 || CharacterFunctions::isDigit (prefix.getLastCharacter());
-
         do
         {
-            String newName (prefix);
+            auto newName = prefix;
 
             if (putNumbersInBrackets)
+            {
                 newName << '(' << ++number << ')';
+            }
             else
+            {
+                if (CharacterFunctions::isDigit (prefix.getLastCharacter()))
+                    newName << '_'; // pad with an underscore if the name already ends in a digit
+
                 newName << ++number;
+            }
 
             f = getChildFile (newName + suffix);
 
@@ -598,20 +697,20 @@ File File::getNonexistentSibling (const bool putNumbersInBrackets) const
 //==============================================================================
 String File::getFileExtension() const
 {
-    const int indexOfDot = fullPath.lastIndexOfChar ('.');
+    auto indexOfDot = fullPath.lastIndexOfChar ('.');
 
-    if (indexOfDot > fullPath.lastIndexOfChar (separator))
+    if (indexOfDot > fullPath.lastIndexOfChar (getSeparatorChar()))
         return fullPath.substring (indexOfDot);
 
-    return String();
+    return {};
 }
 
 bool File::hasFileExtension (StringRef possibleSuffix) const
 {
     if (possibleSuffix.isEmpty())
-        return fullPath.lastIndexOfChar ('.') <= fullPath.lastIndexOfChar (separator);
+        return fullPath.lastIndexOfChar ('.') <= fullPath.lastIndexOfChar (getSeparatorChar());
 
-    const int semicolon = possibleSuffix.text.indexOf ((juce_wchar) ';');
+    auto semicolon = possibleSuffix.text.indexOf ((juce_wchar) ';');
 
     if (semicolon >= 0)
         return hasFileExtension (String (possibleSuffix.text).substring (0, semicolon).trimEnd())
@@ -622,10 +721,10 @@ bool File::hasFileExtension (StringRef possibleSuffix) const
         if (possibleSuffix.text[0] == '.')
             return true;
 
-        const int dotPos = fullPath.length() - possibleSuffix.length() - 1;
+        auto dotPos = fullPath.length() - possibleSuffix.length() - 1;
 
         if (dotPos >= 0)
-            return fullPath [dotPos] == '.';
+            return fullPath[dotPos] == '.';
     }
 
     return false;
@@ -634,13 +733,14 @@ bool File::hasFileExtension (StringRef possibleSuffix) const
 File File::withFileExtension (StringRef newExtension) const
 {
     if (fullPath.isEmpty())
-        return File();
+        return {};
 
-    String filePart (getFileName());
+    auto filePart = getFileName();
 
-    const int i = filePart.lastIndexOfChar ('.');
-    if (i >= 0)
-        filePart = filePart.substring (0, i);
+    auto lastDot = filePart.lastIndexOfChar ('.');
+
+    if (lastDot >= 0)
+        filePart = filePart.substring (0, lastDot);
 
     if (newExtension.isNotEmpty() && newExtension.text[0] != '.')
         filePart << '.';
@@ -655,22 +755,24 @@ bool File::startAsProcess (const String& parameters) const
 }
 
 //==============================================================================
-FileInputStream* File::createInputStream() const
+std::unique_ptr<FileInputStream> File::createInputStream() const
 {
-    ScopedPointer<FileInputStream> fin (new FileInputStream (*this));
+    auto fin = std::make_unique<FileInputStream> (*this);
 
     if (fin->openedOk())
-        return fin.release();
+        return fin;
 
     return nullptr;
 }
 
-FileOutputStream* File::createOutputStream (const size_t bufferSize) const
+std::unique_ptr<FileOutputStream> File::createOutputStream (size_t bufferSize) const
 {
-    ScopedPointer<FileOutputStream> out (new FileOutputStream (*this, bufferSize));
+    auto fout = std::make_unique<FileOutputStream> (*this, bufferSize);
 
-    return out->failedToOpen() ? nullptr
-                               : out.release();
+    if (fout->openedOk())
+        return fout;
+
+    return nullptr;
 }
 
 //==============================================================================
@@ -682,8 +784,8 @@ bool File::appendData (const void* const dataToAppend,
     if (numberOfBytes == 0)
         return true;
 
-    FileOutputStream out (*this, 8192);
-    return out.openedOk() && out.write (dataToAppend, numberOfBytes);
+    FileOutputStream fout (*this, 8192);
+    return fout.openedOk() && fout.write (dataToAppend, numberOfBytes);
 }
 
 bool File::replaceWithData (const void* const dataToWrite,
@@ -697,25 +799,20 @@ bool File::replaceWithData (const void* const dataToWrite,
     return tempFile.overwriteTargetFileWithTemporary();
 }
 
-bool File::appendText (const String& text,
-                       const bool asUnicode,
-                       const bool writeUnicodeHeaderBytes) const
+bool File::appendText (const String& text, bool asUnicode, bool writeHeaderBytes, const char* lineFeed) const
 {
-    FileOutputStream out (*this);
+    FileOutputStream fout (*this);
 
-    if (out.failedToOpen())
+    if (fout.failedToOpen())
         return false;
 
-    out.writeText (text, asUnicode, writeUnicodeHeaderBytes);
-    return true;
+    return fout.writeText (text, asUnicode, writeHeaderBytes, lineFeed);
 }
 
-bool File::replaceWithText (const String& textToWrite,
-                            const bool asUnicode,
-                            const bool writeUnicodeHeaderBytes) const
+bool File::replaceWithText (const String& textToWrite, bool asUnicode, bool writeHeaderBytes, const char* lineFeed) const
 {
     TemporaryFile tempFile (*this, TemporaryFile::useHiddenFile);
-    tempFile.getFile().appendText (textToWrite, asUnicode, writeUnicodeHeaderBytes);
+    tempFile.getFile().appendText (textToWrite, asUnicode, writeHeaderBytes, lineFeed);
     return tempFile.overwriteTargetFileWithTemporary();
 }
 
@@ -735,8 +832,8 @@ bool File::hasIdenticalContentTo (const File& other) const
 
             for (;;)
             {
-                const int num1 = in1.read (buffer1, bufferSize);
-                const int num2 = in2.read (buffer2, bufferSize);
+                auto num1 = in1.read (buffer1, bufferSize);
+                auto num2 = in2.read (buffer2, bufferSize);
 
                 if (num1 != num2)
                     break;
@@ -756,7 +853,7 @@ bool File::hasIdenticalContentTo (const File& other) const
 //==============================================================================
 String File::createLegalPathName (const String& original)
 {
-    String s (original);
+    auto s = original;
     String start;
 
     if (s.isNotEmpty() && s[1] == ':')
@@ -771,14 +868,14 @@ String File::createLegalPathName (const String& original)
 
 String File::createLegalFileName (const String& original)
 {
-    String s (original.removeCharacters ("\"#@,;:<>*^|?\\/"));
+    auto s = original.removeCharacters ("\"#@,;:<>*^|?\\/");
 
     const int maxLength = 128; // only the length of the filename, not the whole path
-    const int len = s.length();
+    auto len = s.length();
 
     if (len > maxLength)
     {
-        const int lastDot = s.lastIndexOfChar ('.');
+        auto lastDot = s.lastIndexOfChar ('.');
 
         if (lastDot > jmax (0, len - 12))
         {
@@ -801,40 +898,39 @@ static int countNumberOfSeparators (String::CharPointerType s)
 
     for (;;)
     {
-        const juce_wchar c = s.getAndAdvance();
+        auto c = s.getAndAdvance();
 
         if (c == 0)
             break;
 
-        if (c == File::separator)
+        if (c == File::getSeparatorChar())
             ++num;
     }
 
     return num;
 }
 
-String File::getRelativePathFrom (const File& dir)  const
+String File::getRelativePathFrom (const File& dir) const
 {
-    String thisPath (fullPath);
+    if (dir == *this)
+        return ".";
 
-    while (thisPath.endsWithChar (separator))
-        thisPath = thisPath.dropLastCharacters (1);
-
-    String dirPath (addTrailingSeparator (dir.existsAsFile() ? dir.getParentDirectory().getFullPathName()
-                                                             : dir.fullPath));
+    const auto thisPath = addTrailingSeparator (fullPath);
+    const auto dirPath = addTrailingSeparator (dir.existsAsFile() ? dir.getParentDirectory().getFullPathName()
+                                                                  : dir.fullPath);
 
     int commonBitLength = 0;
-    String::CharPointerType thisPathAfterCommon (thisPath.getCharPointer());
-    String::CharPointerType dirPathAfterCommon  (dirPath.getCharPointer());
+    auto thisPathAfterCommon = thisPath.getCharPointer();
+    auto dirPathAfterCommon  = dirPath.getCharPointer();
 
     {
-        String::CharPointerType thisPathIter (thisPath.getCharPointer());
-        String::CharPointerType dirPathIter  (dirPath.getCharPointer());
+        auto thisPathIter = thisPath.getCharPointer();
+        auto dirPathIter = dirPath.getCharPointer();
 
         for (int i = 0;;)
         {
-            const juce_wchar c1 = thisPathIter.getAndAdvance();
-            const juce_wchar c2 = dirPathIter.getAndAdvance();
+            auto c1 = thisPathIter.getAndAdvance();
+            auto c2 = dirPathIter.getAndAdvance();
 
            #if NAMES_ARE_CASE_SENSITIVE
             if (c1 != c2
@@ -846,7 +942,7 @@ String File::getRelativePathFrom (const File& dir)  const
 
             ++i;
 
-            if (c1 == separator)
+            if (c1 == getSeparatorChar())
             {
                 thisPathAfterCommon = thisPathIter;
                 dirPathAfterCommon  = dirPathIter;
@@ -855,30 +951,26 @@ String File::getRelativePathFrom (const File& dir)  const
         }
     }
 
-    // if the only common bit is the root, then just return the full path..
-    if (commonBitLength == 0 || (commonBitLength == 1 && thisPath[1] == separator))
+    // If the paths share nothing beyond a root, there is no relative path between them
+    if (commonBitLength < addTrailingSeparator (getRootOfAbsolutePath (fullPath)).length())
         return fullPath;
 
-    const int numUpDirectoriesNeeded = countNumberOfSeparators (dirPathAfterCommon);
+    auto relativePath = String::repeatedString (String ("..") + getSeparatorString(),
+                                                countNumberOfSeparators (dirPathAfterCommon));
+    relativePath.appendCharPointer (thisPathAfterCommon);
 
-    if (numUpDirectoriesNeeded == 0)
-        return thisPathAfterCommon;
+    if (relativePath.isEmpty())
+        return ".";
 
-   #if JUCE_WINDOWS
-    String s (String::repeatedString ("..\\", numUpDirectoriesNeeded));
-   #else
-    String s (String::repeatedString ("../",  numUpDirectoriesNeeded));
-   #endif
-    s.appendCharPointer (thisPathAfterCommon);
-    return s;
+    return relativePath.dropLastCharacters (1);
 }
 
 //==============================================================================
 File File::createTempFile (StringRef fileNameEnding)
 {
-    const File tempFile (getSpecialLocation (tempDirectory)
-                            .getChildFile ("temp_" + String::toHexString (Random::getSystemRandom().nextInt()))
-                            .withFileExtension (fileNameEnding));
+    auto tempFile = getSpecialLocation (tempDirectory)
+                      .getChildFile ("temp_" + String::toHexString (Random::getSystemRandom().nextInt()))
+                      .withFileExtension (fileNameEnding);
 
     if (tempFile.exists())
         return createTempFile (fileNameEnding);
@@ -886,7 +978,9 @@ File File::createTempFile (StringRef fileNameEnding)
     return tempFile;
 }
 
-bool File::createSymbolicLink (const File& linkFileToCreate, bool overwriteExisting) const
+bool File::createSymbolicLink (const File& linkFileToCreate,
+                               [[maybe_unused]] const String& nativePathOfTarget,
+                               bool overwriteExisting)
 {
     if (linkFileToCreate.exists())
     {
@@ -902,9 +996,9 @@ bool File::createSymbolicLink (const File& linkFileToCreate, bool overwriteExist
             linkFileToCreate.deleteFile();
     }
 
-   #if JUCE_MAC || JUCE_LINUX
+   #if JUCE_MAC || JUCE_LINUX || JUCE_BSD
     // one common reason for getting an error here is that the file already exists
-    if (symlink (fullPath.toRawUTF8(), linkFileToCreate.getFullPathName().toRawUTF8()) == -1)
+    if (symlink (nativePathOfTarget.toRawUTF8(), linkFileToCreate.getFullPathName().toRawUTF8()) == -1)
     {
         jassertfalse;
         return false;
@@ -912,220 +1006,454 @@ bool File::createSymbolicLink (const File& linkFileToCreate, bool overwriteExist
 
     return true;
    #elif JUCE_MSVC
+    File targetFile (linkFileToCreate.getSiblingFile (nativePathOfTarget));
+
     return CreateSymbolicLink (linkFileToCreate.getFullPathName().toWideCharPointer(),
-                               fullPath.toWideCharPointer(),
-                               isDirectory() ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0) != FALSE;
+                               nativePathOfTarget.toWideCharPointer(),
+                               targetFile.isDirectory() ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0) != FALSE;
    #else
     jassertfalse; // symbolic links not supported on this platform!
     return false;
    #endif
 }
 
+bool File::createSymbolicLink (const File& linkFileToCreate, bool overwriteExisting) const
+{
+    return createSymbolicLink (linkFileToCreate, getFullPathName(), overwriteExisting);
+}
+
+#if ! JUCE_WINDOWS
+File File::getLinkedTarget() const
+{
+    if (isSymbolicLink())
+        return getSiblingFile (getNativeLinkedTarget());
+
+    return *this;
+}
+#endif
+
+File File::withSymbolicLinksResolved() const
+{
+    // Only the part of the path that exists can be resolved
+    auto existing = *this;
+
+    while (! existing.exists())
+    {
+        const auto parent = existing.getParentDirectory();
+
+        // A link that leads nowhere is still followed when a file is created through it
+        if (existing.isSymbolicLink() || parent == existing)
+            return {};
+
+        existing = parent;
+    }
+
+    const auto resolved = existing.getResolvedPathInternal();
+
+    if (resolved.isEmpty())
+        return {};
+
+    const auto missing = fullPath.substring (existing.fullPath.length())
+                                 .trimCharactersAtStart (getSeparatorString());
+
+    return missing.isEmpty() ? File (resolved)
+                             : File (addTrailingSeparator (resolved) + missing);
+}
+
 //==============================================================================
-MemoryMappedFile::MemoryMappedFile (const File& file, MemoryMappedFile::AccessMode mode)
-    : address (nullptr), range (0, file.getSize()), fileHandle (0)
+#if JUCE_ALLOW_STATIC_NULL_VARIABLES
+
+JUCE_BEGIN_IGNORE_DEPRECATION_WARNINGS
+
+const File File::nonexistent{};
+
+JUCE_END_IGNORE_DEPRECATION_WARNINGS
+
+#endif
+
+//==============================================================================
+MemoryMappedFile::MemoryMappedFile (const File& file, MemoryMappedFile::AccessMode mode, bool exclusive)
+    : range (0, file.getSize())
 {
-    openInternal (file, mode);
+    openInternal (file, mode, exclusive);
 }
 
-MemoryMappedFile::MemoryMappedFile (const File& file, const Range<int64>& fileRange, AccessMode mode)
-    : address (nullptr), range (fileRange.getIntersectionWith (Range<int64> (0, file.getSize()))), fileHandle (0)
+MemoryMappedFile::MemoryMappedFile (const File& file, const Range<int64>& fileRange, AccessMode mode, bool exclusive)
+    : range (fileRange.getIntersectionWith (Range<int64> (0, file.getSize())))
 {
-    openInternal (file, mode);
+    openInternal (file, mode, exclusive);
 }
 
 
+//==============================================================================
 //==============================================================================
 #if JUCE_UNIT_TESTS
 
-class FileTests  : public UnitTest
+class FileTests final : public UnitTest
 {
 public:
-    FileTests() : UnitTest ("Files") {}
+    FileTests()
+        : UnitTest ("Files", UnitTestCategories::files)
+    {}
 
     void runTest() override
     {
-        beginTest ("Reading");
-
         const File home (File::getSpecialLocation (File::userHomeDirectory));
         const File temp (File::getSpecialLocation (File::tempDirectory));
+        const File demoFolder (temp.getChildFile ("JUCE UnitTests Temp Folder "
+                                                  + String::toHexString (getRandom().nextInt())
+                                                  + ".folder"));
+        const File tempFile (demoFolder.getNonexistentChildFile ("test", ".txt", false));
 
-        expect (! File::nonexistent.exists());
-        expect (! File::nonexistent.existsAsFile());
-        expect (! File::nonexistent.isDirectory());
-       #if ! JUCE_WINDOWS
-        expect (File("/").isDirectory());
+        testCase ("Reading", [this, &home]
+        {
+            expect (! File().exists());
+            expect (! File().existsAsFile());
+            expect (! File().isDirectory());
+           #if ! JUCE_WINDOWS
+            expect (File ("/").isDirectory());
+           #endif
+            expect (home.isDirectory());
+            expect (home.exists());
+            expect (! home.existsAsFile());
+            expect (File::getSpecialLocation (File::currentExecutableFile).exists());
+            expect (File::getSpecialLocation (File::currentApplicationFile).exists());
+            expect (File::getSpecialLocation (File::invokedExecutableFile).exists());
+            expect (home.getVolumeTotalSize() > 1024 * 1024);
+            expect (home.getBytesFreeOnVolume() > 0);
+            expect (! home.isHidden());
+            expect (home.isOnHardDisk());
+            expect (! home.isOnCDRomDrive());
+            expect (File::getCurrentWorkingDirectory().exists());
+            expect (home.setAsCurrentWorkingDirectory());
+
+            {
+                auto homeParent = home;
+                bool noSymlinks = true;
+
+                while (! homeParent.isRoot())
+                {
+                    if (homeParent.isSymbolicLink())
+                    {
+                        noSymlinks = false;
+                        break;
+                    }
+
+                    homeParent = homeParent.getParentDirectory();
+                }
+
+                if (noSymlinks)
+                    expect (File::getCurrentWorkingDirectory() == home);
+            }
+
+            {
+                Array<File> roots;
+                File::findFileSystemRoots (roots);
+                expect (roots.size() > 0);
+
+                int numRootsExisting = 0;
+                for (int i = 0; i < roots.size(); ++i)
+                    if (roots[i].exists())
+                        ++numRootsExisting;
+
+                // on windows, some of the drives may not contain media, so as long as at least one is ok
+                expect (numRootsExisting > 0);
+            }
+        });
+
+       #if JUCE_WINDOWS
+        testCase ("Windows paths", [this]
+        {
+            const String drive { "C:" };
+            const String share { "\\\\server\\share" };
+
+            expect (File::isAbsolutePath (drive));
+            expect (File::isAbsolutePath (drive + "\\"));
+            expect (File::isAbsolutePath ("c:/foo"));
+            expect (File::isAbsolutePath (share));
+            expect (! File::isAbsolutePath (drive + "foo"));
+            expect (! File::isAbsolutePath ("foo:bar"));
+            expect (! File::isAbsolutePath ("1:\\foo"));
+
+            expect (getRootOfAbsolutePath (drive) == drive);
+            expect (getRootOfAbsolutePath (drive + "\\foo\\bar") == drive);
+            expect (getRootOfAbsolutePath ("\\\\server") == "\\\\server");
+            expect (getRootOfAbsolutePath (share) == share);
+            expect (getRootOfAbsolutePath (share + "\\foo\\bar") == share);
+
+            expect (File (drive + "\\").getChildFile ("foo") == File (drive + "\\foo"));
+            expect (File (share).getChildFile ("foo") == File (share + "\\foo"));
+            expect (File (share).getChildFile ("foo:bar") == File (share + "\\foo:bar"));
+
+            const File shareDir (share + "\\dir");
+            expect (File (share).isRoot());
+            expect (File (share).getParentDirectory() == File (share));
+            expect (shareDir.getParentDirectory() == File (share));
+            expect (File (share + "\\..\\dir") == shareDir);
+            expect (shareDir.getChildFile ("..\\..\\x") == File (share + "\\x"));
+            expect (shareDir.getChildFile ("\\x") == File (share + "\\x"));
+
+            expectEquals (shareDir.getRelativePathFrom (File (share)), String ("dir"));
+            expectEquals (File (share).getRelativePathFrom (shareDir), String (".."));
+            expectEquals (shareDir.getRelativePathFrom (File ("\\\\other\\share\\dir")), shareDir.getFullPathName());
+            expectEquals (shareDir.getRelativePathFrom (File (drive + "\\dir")), shareDir.getFullPathName());
+            expectEquals (File (drive + "\\dir").getRelativePathFrom (File ("D:\\dir")), drive + "\\dir");
+        });
        #endif
-        expect (home.isDirectory());
-        expect (home.exists());
-        expect (! home.existsAsFile());
-        expect (File::getSpecialLocation (File::userDocumentsDirectory).isDirectory());
-        expect (File::getSpecialLocation (File::userApplicationDataDirectory).isDirectory());
-        expect (File::getSpecialLocation (File::currentExecutableFile).exists());
-        expect (File::getSpecialLocation (File::currentApplicationFile).exists());
-        expect (File::getSpecialLocation (File::invokedExecutableFile).exists());
-        expect (home.getVolumeTotalSize() > 1024 * 1024);
-        expect (home.getBytesFreeOnVolume() > 0);
-        expect (! home.isHidden());
-        expect (home.isOnHardDisk());
-        expect (! home.isOnCDRomDrive());
-        expect (File::getCurrentWorkingDirectory().exists());
-        expect (home.setAsCurrentWorkingDirectory());
-        expect (File::getCurrentWorkingDirectory() == home);
 
+        testCase ("Path elements", [this, &home]
         {
-            Array<File> roots;
-            File::findFileSystemRoots (roots);
-            expect (roots.size() > 0);
+           #if JUCE_WINDOWS
+            const String root { "C:" };
+           #else
+            const String root;
+           #endif
 
-            int numRootsExisting = 0;
-            for (int i = 0; i < roots.size(); ++i)
-                if (roots[i].exists())
-                    ++numRootsExisting;
+            const auto native = [] (String path) { return path.replaceCharacter ('/', File::getSeparatorChar()); };
 
-            // (on windows, some of the drives may not contain media, so as long as at least one is ok..)
-            expect (numRootsExisting > 0);
-        }
+            const File rootDir (root + "/");
+            const File a (root + "/a");
+            const File ab (root + "/a/b");
+            const File abc (root + "/a/b/c");
+            const File ad (root + "/a/d");
 
-        beginTest ("Writing");
+            expect (rootDir.isRoot());
+            expect (rootDir.getParentDirectory() == rootDir);
+            expect (File (root + "/a/..") == rootDir);
+            expect (File (root + "/../a") == a);
+            expect (File (root + "/a//../b") == rootDir.getChildFile ("b"));
+            expect (File (root + "/a/./b/../c") == a.getChildFile ("c"));
+            expect (File (root + "/a/b/.") == ab);
+            expectEquals (File (root + "/a/.b/..c").getFullPathName(), root + native ("/a/.b/..c"));
+            expect (a.getChildFile ("..") == rootDir);
+            expect (a.getChildFile ("../../b") == rootDir.getChildFile ("b"));
 
-        File demoFolder (temp.getChildFile ("Juce UnitTests Temp Folder.folder"));
-        expect (demoFolder.deleteRecursively());
-        expect (demoFolder.createDirectory());
-        expect (demoFolder.isDirectory());
-        expect (demoFolder.getParentDirectory() == temp);
-        expect (temp.isDirectory());
+            expect (home.getChildFile (".") == home);
+            expect (home.getChildFile ("..") == home.getParentDirectory());
+            expect (home.getChildFile (".xyz").getFileName() == ".xyz");
+            expect (home.getChildFile ("..xyz").getFileName() == "..xyz");
+            expect (home.getChildFile ("...xyz").getFileName() == "...xyz");
+            expect (home.getChildFile ("./xyz") == home.getChildFile ("xyz"));
+            expect (home.getChildFile ("././xyz") == home.getChildFile ("xyz"));
+            expect (home.getChildFile ("../xyz") == home.getSiblingFile ("xyz"));
+            expect (home.getChildFile (".././xyz") == home.getSiblingFile ("xyz"));
+            expect (home.getChildFile (".././xyz/./abc") == home.getSiblingFile ("xyz/abc"));
+            expect (home.getChildFile ("./../xyz") == home.getSiblingFile ("xyz"));
+            expect (home.getChildFile ("a1/a2/a3/./../../a4") == home.getChildFile ("a1/a4"));
 
+            expectEquals (ab.getRelativePathFrom (ab), String ("."));
+            expectEquals (ab.getRelativePathFrom (a), String ("b"));
+            expectEquals (abc.getRelativePathFrom (a), native ("b/c"));
+            expectEquals (a.getRelativePathFrom (ab), String (".."));
+            expectEquals (a.getRelativePathFrom (abc), native ("../.."));
+            expectEquals (ad.getRelativePathFrom (abc), native ("../../d"));
+            expectEquals (rootDir.getRelativePathFrom (ab), native ("../.."));
+            expectEquals (ab.getRelativePathFrom (rootDir), native ("a/b"));
+            expectEquals (File::createFileWithoutCheckingPath (ab.getFullPathName() + File::getSeparatorString()).getRelativePathFrom (a), String ("b"));
+
+           #if ! JUCE_WINDOWS
+            expect (File ("~/..") == home.getParentDirectory());
+           #endif
+        });
+
+        testCase ("Writing", [this, &home, &temp, &demoFolder, &tempFile]
         {
-            Array<File> files;
-            temp.findChildFiles (files, File::findFilesAndDirectories, false, "*");
-            expect (files.contains (demoFolder));
-        }
+            expect (demoFolder.deleteRecursively());
+            expect (demoFolder.createDirectory());
+            expect (demoFolder.isDirectory());
+            expect (demoFolder.getParentDirectory() == temp);
+            expect (temp.isDirectory());
+            expect (temp.findChildFiles (File::findFilesAndDirectories, false, "*").contains (demoFolder));
+            expect (temp.findChildFiles (File::findDirectories, true, "*.folder").contains (demoFolder));
 
-        {
-            Array<File> files;
-            temp.findChildFiles (files, File::findDirectories, true, "*.folder");
-            expect (files.contains (demoFolder));
-        }
+            expect (tempFile.getFileExtension() == ".txt");
+            expect (tempFile.hasFileExtension (".txt"));
+            expect (tempFile.hasFileExtension ("txt"));
+            expect (tempFile.withFileExtension ("xyz").hasFileExtension (".xyz"));
+            expect (tempFile.withFileExtension ("xyz").hasFileExtension ("abc;xyz;foo"));
+            expect (tempFile.withFileExtension ("xyz").hasFileExtension ("xyz;foo"));
+            expect (! tempFile.withFileExtension ("h").hasFileExtension ("bar;foo;xx"));
+            expect (tempFile.getSiblingFile ("foo").isAChildOf (temp));
+            expect (tempFile.hasWriteAccess());
 
-        File tempFile (demoFolder.getNonexistentChildFile ("test", ".txt", false));
+            expect (File::isAbsolutePath (home.getFullPathName()));
+            expect (! File::isAbsolutePath ("xyz"));
+            expect (! File::isAbsolutePath ("xyz/abc"));
 
-        expect (tempFile.getFileExtension() == ".txt");
-        expect (tempFile.hasFileExtension (".txt"));
-        expect (tempFile.hasFileExtension ("txt"));
-        expect (tempFile.withFileExtension ("xyz").hasFileExtension (".xyz"));
-        expect (tempFile.withFileExtension ("xyz").hasFileExtension ("abc;xyz;foo"));
-        expect (tempFile.withFileExtension ("xyz").hasFileExtension ("xyz;foo"));
-        expect (! tempFile.withFileExtension ("h").hasFileExtension ("bar;foo;xx"));
-        expect (tempFile.getSiblingFile ("foo").isAChildOf (temp));
-        expect (tempFile.hasWriteAccess());
+           #if JUCE_WINDOWS
+            expect (File::isAbsolutePath ("C:\\xyz"));
+            expect (File::isAbsolutePath ("C:/xyz"));
+            expect (File::isAbsolutePath ("\\xyz"));
+            expect (File::isAbsolutePath ("/xyz"));
+            expect (File::isAbsolutePath ("\\\\server\\share\\xyz"));
+            expect (! File::isAbsolutePath ("xyz\\abc"));
 
-        {
-            FileOutputStream fo (tempFile);
-            fo.write ("0123456789", 10);
-        }
+            const File driveFile ("D:\\moose\\fish");
+            expect (driveFile.getChildFile ("\\xyz") == File ("D:\\xyz"));
+            expect (driveFile.getChildFile ("/xyz") == File ("D:\\xyz"));
+            expect (driveFile.getChildFile ("\\xyz\\..\\abc") == File ("D:\\abc"));
+            expect (driveFile.getChildFile ("E:\\xyz") == File ("E:\\xyz"));
+            expect (driveFile.getChildFile ("\\\\server\\share\\xyz") == File ("\\\\server\\share\\xyz"));
 
-        expect (tempFile.exists());
-        expect (tempFile.getSize() == 10);
-        expect (std::abs ((int) (tempFile.getLastModificationTime().toMilliseconds() - Time::getCurrentTime().toMilliseconds())) < 3000);
-        expectEquals (tempFile.loadFileAsString(), String ("0123456789"));
-        expect (! demoFolder.containsSubDirectories());
+            const File shareFile ("\\\\server\\share\\moose\\fish");
+            expect (shareFile.getChildFile ("\\xyz") == File ("\\\\server\\share\\xyz"));
+            expect (shareFile.getChildFile ("/xyz") == File ("\\\\server\\share\\xyz"));
+            expect (shareFile.getChildFile ("E:\\xyz") == File ("E:\\xyz"));
+           #endif
 
-        expectEquals (tempFile.getRelativePathFrom (demoFolder.getParentDirectory()), demoFolder.getFileName() + File::separatorString + tempFile.getFileName());
-        expectEquals (demoFolder.getParentDirectory().getRelativePathFrom (tempFile), ".." + File::separatorString + ".." + File::separatorString + demoFolder.getParentDirectory().getFileName());
+            expect (! File().hasReadAccess());
+            expect (! File().hasWriteAccess());
 
-        expect (demoFolder.getNumberOfChildFiles (File::findFiles) == 1);
-        expect (demoFolder.getNumberOfChildFiles (File::findFilesAndDirectories) == 1);
-        expect (demoFolder.getNumberOfChildFiles (File::findDirectories) == 0);
-        demoFolder.getNonexistentChildFile ("tempFolder", "", false).createDirectory();
-        expect (demoFolder.getNumberOfChildFiles (File::findDirectories) == 1);
-        expect (demoFolder.getNumberOfChildFiles (File::findFilesAndDirectories) == 2);
-        expect (demoFolder.containsSubDirectories());
-
-        expect (tempFile.hasWriteAccess());
-        tempFile.setReadOnly (true);
-        expect (! tempFile.hasWriteAccess());
-        tempFile.setReadOnly (false);
-        expect (tempFile.hasWriteAccess());
-
-        Time t (Time::getCurrentTime());
-        tempFile.setLastModificationTime (t);
-        Time t2 = tempFile.getLastModificationTime();
-        expect (std::abs ((int) (t2.toMilliseconds() - t.toMilliseconds())) <= 1000);
-
-        {
-            MemoryBlock mb;
-            tempFile.loadFileAsData (mb);
-            expect (mb.getSize() == 10);
-            expect (mb[0] == '0');
-        }
-
-        {
-            expect (tempFile.getSize() == 10);
-            FileOutputStream fo (tempFile);
-            expect (fo.openedOk());
-
-            expect (fo.setPosition  (7));
-            expect (fo.truncate().wasOk());
-            expect (tempFile.getSize() == 7);
-            fo.write ("789", 3);
-            fo.flush();
-            expect (tempFile.getSize() == 10);
-        }
-
-        beginTest ("Memory-mapped files");
-
-        {
-            MemoryMappedFile mmf (tempFile, MemoryMappedFile::readOnly);
-            expect (mmf.getSize() == 10);
-            expect (mmf.getData() != nullptr);
-            expect (memcmp (mmf.getData(), "0123456789", 10) == 0);
-        }
-
-        {
-            const File tempFile2 (tempFile.getNonexistentSibling (false));
-            expect (tempFile2.create());
-            expect (tempFile2.appendData ("xxxxxxxxxx", 10));
+            expect (! tempFile.hasReadAccess());
 
             {
-                MemoryMappedFile mmf (tempFile2, MemoryMappedFile::readWrite);
-                expect (mmf.getSize() == 10);
-                expect (mmf.getData() != nullptr);
-                memcpy (mmf.getData(), "abcdefghij", 10);
+                FileOutputStream fo (tempFile);
+                fo.write ("0123456789", 10);
+            }
+
+            expect (tempFile.hasReadAccess());
+
+            expect (tempFile.exists());
+            expect (tempFile.getSize() == 10);
+            expect (std::abs ((int) (tempFile.getLastModificationTime().toMilliseconds() - Time::getCurrentTime().toMilliseconds())) < 3000);
+            expectEquals (tempFile.loadFileAsString(), String ("0123456789"));
+            expect (! demoFolder.containsSubDirectories());
+
+            expectEquals (tempFile.getRelativePathFrom (demoFolder.getParentDirectory()), demoFolder.getFileName() + File::getSeparatorString() + tempFile.getFileName());
+            expectEquals (demoFolder.getParentDirectory().getRelativePathFrom (tempFile), String (".."));
+            expectEquals (demoFolder.getRelativePathFrom (tempFile), String ("."));
+
+            expect (demoFolder.getNumberOfChildFiles (File::findFiles) == 1);
+            expect (demoFolder.getNumberOfChildFiles (File::findFilesAndDirectories) == 1);
+            expect (demoFolder.getNumberOfChildFiles (File::findDirectories) == 0);
+            demoFolder.getNonexistentChildFile ("tempFolder", "", false).createDirectory();
+            expect (demoFolder.getNumberOfChildFiles (File::findDirectories) == 1);
+            expect (demoFolder.getNumberOfChildFiles (File::findFilesAndDirectories) == 2);
+            expect (demoFolder.containsSubDirectories());
+
+            expect (tempFile.hasWriteAccess());
+            expect (tempFile.setReadOnly (true));
+
+            // If you are running as root you are still able to write to read-only files
+            expect (tempFile.hasWriteAccess() == hasRootFilePermissions());
+
+            expect (tempFile.setReadOnly (false));
+            expect (tempFile.hasWriteAccess());
+
+            Time t (Time::getCurrentTime());
+            tempFile.setLastModificationTime (t);
+            Time t2 = tempFile.getLastModificationTime();
+            expect (std::abs ((int) (t2.toMilliseconds() - t.toMilliseconds())) <= 1000);
+
+            {
+                MemoryBlock mb;
+                tempFile.loadFileAsData (mb);
+                expect (mb.getSize() == 10);
+                expect (mb[0] == '0');
             }
 
             {
-                MemoryMappedFile mmf (tempFile2, MemoryMappedFile::readWrite);
+                expect (tempFile.getSize() == 10);
+                FileOutputStream fo (tempFile);
+                expect (fo.openedOk());
+
+                expect (fo.setPosition  (7));
+                expect (fo.truncate().wasOk());
+                expect (tempFile.getSize() == 7);
+                fo.write ("789", 3);
+                fo.flush();
+                expect (tempFile.getSize() == 10);
+            }
+        });
+
+        testCase ("Memory-mapped files", [this, &tempFile]
+        {
+            {
+                MemoryMappedFile mmf (tempFile, MemoryMappedFile::readOnly);
                 expect (mmf.getSize() == 10);
                 expect (mmf.getData() != nullptr);
-                expect (memcmp (mmf.getData(), "abcdefghij", 10) == 0);
+                expect (memcmp (mmf.getData(), "0123456789", 10) == 0);
             }
 
-            expect (tempFile2.deleteFile());
-        }
+            {
+                const File tempFile2 (tempFile.getNonexistentSibling (false));
+                expect (tempFile2.create());
+                expect (tempFile2.appendData ("xxxxxxxxxx", 10));
 
-        beginTest ("More writing");
+                {
+                    MemoryMappedFile mmf (tempFile2, MemoryMappedFile::readWrite);
+                    expect (mmf.getSize() == 10);
+                    expect (mmf.getData() != nullptr);
+                    memcpy (mmf.getData(), "abcdefghij", 10);
+                }
 
-        expect (tempFile.appendData ("abcdefghij", 10));
-        expect (tempFile.getSize() == 20);
-        expect (tempFile.replaceWithData ("abcdefghij", 10));
-        expect (tempFile.getSize() == 10);
+                {
+                    MemoryMappedFile mmf (tempFile2, MemoryMappedFile::readWrite);
+                    expect (mmf.getSize() == 10);
+                    expect (mmf.getData() != nullptr);
+                    expect (memcmp (mmf.getData(), "abcdefghij", 10) == 0);
+                }
 
-        File tempFile2 (tempFile.getNonexistentSibling (false));
-        expect (tempFile.copyFileTo (tempFile2));
-        expect (tempFile2.exists());
-        expect (tempFile2.hasIdenticalContentTo (tempFile));
-        expect (tempFile.deleteFile());
-        expect (! tempFile.exists());
-        expect (tempFile2.moveFileTo (tempFile));
-        expect (tempFile.exists());
-        expect (! tempFile2.exists());
+                expect (tempFile2.deleteFile());
+            }
+        });
 
-        expect (demoFolder.deleteRecursively());
-        expect (! demoFolder.exists());
+        testCase ("More writing", [this, &demoFolder, &tempFile]
+        {
+            expect (tempFile.appendData ("abcdefghij", 10));
+            expect (tempFile.getSize() == 20);
+            expect (tempFile.replaceWithData ("abcdefghij", 10));
+            expect (tempFile.getSize() == 10);
+
+            File tempFile2 (tempFile.getNonexistentSibling (false));
+            expect (tempFile.copyFileTo (tempFile2));
+            expect (tempFile2.exists());
+            expect (tempFile2.hasIdenticalContentTo (tempFile));
+            expect (tempFile.deleteFile());
+            expect (! tempFile.exists());
+            expect (tempFile2.moveFileTo (tempFile));
+            expect (tempFile.exists());
+            expect (! tempFile2.exists());
+
+            expect (demoFolder.deleteRecursively());
+            expect (! demoFolder.exists());
+
+            {
+                URL url ("https://audio.dev/foo/bar/");
+                expectEquals (url.toString (false), String ("https://audio.dev/foo/bar/"));
+                expectEquals (url.getChildURL ("x").toString (false), String ("https://audio.dev/foo/bar/x"));
+                expectEquals (url.getParentURL().toString (false), String ("https://audio.dev/foo"));
+                expectEquals (url.getParentURL().getParentURL().toString (false), String ("https://audio.dev/"));
+                expectEquals (url.getParentURL().getParentURL().getParentURL().toString (false), String ("https://audio.dev/"));
+                expectEquals (url.getParentURL().getChildURL ("x").toString (false), String ("https://audio.dev/foo/x"));
+                expectEquals (url.getParentURL().getParentURL().getParentURL().getChildURL ("x").toString (false), String ("https://audio.dev/x"));
+            }
+
+            {
+                URL url ("https://audio.dev/foo/bar");
+                expectEquals (url.toString (false), String ("https://audio.dev/foo/bar"));
+                expectEquals (url.getChildURL ("x").toString (false), String ("https://audio.dev/foo/bar/x"));
+                expectEquals (url.getParentURL().toString (false), String ("https://audio.dev/foo"));
+                expectEquals (url.getParentURL().getParentURL().toString (false), String ("https://audio.dev/"));
+                expectEquals (url.getParentURL().getParentURL().getParentURL().toString (false), String ("https://audio.dev/"));
+                expectEquals (url.getParentURL().getChildURL ("x").toString (false), String ("https://audio.dev/foo/x"));
+                expectEquals (url.getParentURL().getParentURL().getParentURL().getChildURL ("x").toString (false), String ("https://audio.dev/x"));
+            }
+        });
+    }
+
+    static bool hasRootFilePermissions()
+    {
+       #if JUCE_WINDOWS
+        return false;
+       #else
+        return geteuid() == 0;
+       #endif
     }
 };
 
 static FileTests fileUnitTests;
 
 #endif
+
+} // namespace juce

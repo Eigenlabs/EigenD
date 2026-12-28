@@ -1,34 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_UUID_H_INCLUDED
-#define JUCE_UUID_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -39,6 +44,8 @@
     formatted to meet the RFC 4122 version 4 standard.
 
     The class includes methods for saving the ID as a string or as raw binary data.
+
+    @tags{Core}
 */
 class JUCE_API  Uuid
 {
@@ -46,9 +53,6 @@ public:
     //==============================================================================
     /** Creates a new unique ID, compliant with RFC 4122 version 4. */
     Uuid();
-
-    /** Destructor. */
-    ~Uuid() noexcept;
 
     /** Creates a copy of another UUID. */
     Uuid (const Uuid&) noexcept;
@@ -65,6 +69,10 @@ public:
 
     bool operator== (const Uuid&) const noexcept;
     bool operator!= (const Uuid&) const noexcept;
+    bool operator<  (const Uuid&) const noexcept;
+    bool operator>  (const Uuid&) const noexcept;
+    bool operator<= (const Uuid&) const noexcept;
+    bool operator>= (const Uuid&) const noexcept;
 
     //==============================================================================
     /** Returns a stringified version of this UUID.
@@ -93,12 +101,32 @@ public:
 
 
     //==============================================================================
+    /** Returns the time-low section of the UUID. */
+    uint32 getTimeLow() const noexcept;
+    /** Returns the time-mid section of the UUID. */
+    uint16 getTimeMid() const noexcept;
+    /** Returns the time-high-and-version section of the UUID. */
+    uint16 getTimeHighAndVersion() const noexcept;
+    /** Returns the clock-seq-and-reserved section of the UUID. */
+    uint8  getClockSeqAndReserved() const noexcept;
+    /** Returns the clock-seq-low section of the UUID. */
+    uint8  getClockSeqLow() const noexcept;
+    /** Returns the node section of the UUID. */
+    uint64 getNode() const noexcept;
+
+    /** Returns a hash of the UUID. */
+    uint64 hash() const noexcept;
+
+    //==============================================================================
     /** Returns a pointer to the internal binary representation of the ID.
 
         This is an array of 16 bytes. To reconstruct a Uuid from its data, use
         the constructor or operator= method that takes an array of uint8s.
     */
     const uint8* getRawData() const noexcept                { return uuid; }
+
+    /** Returns the size in bytes of the raw data making up this UUID. */
+    static constexpr size_t size() { return sizeInBytes; }
 
     /** Creates a UUID from a 16-byte array.
         @see getRawData
@@ -108,14 +136,25 @@ public:
     /** Sets this UUID from 16-bytes of raw data. */
     Uuid& operator= (const uint8* rawData) noexcept;
 
-
 private:
     //==============================================================================
-    uint8 uuid[16];
+    static constexpr size_t sizeInBytes = 16;
+    uint8 uuid[sizeInBytes];
     String getHexRegion (int, int) const;
+    int compare (Uuid) const noexcept;
+    void swap (Uuid&) noexcept;
 
     JUCE_LEAK_DETECTOR (Uuid)
 };
 
+} // namespace juce
 
-#endif   // JUCE_UUID_H_INCLUDED
+/** @cond */
+namespace std
+{
+    template <> struct hash<juce::Uuid>
+    {
+        size_t operator() (const juce::Uuid& u) const noexcept   { return (size_t) u.hash(); }
+    };
+}
+/** @endcond */

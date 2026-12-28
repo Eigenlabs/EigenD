@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_PROPERTYPANEL_H_INCLUDED
-#define JUCE_PROPERTYPANEL_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -37,6 +46,8 @@
     or addSection().
 
     @see PropertyComponent
+
+    @tags{GUI}
 */
 class JUCE_API  PropertyPanel  : public Component
 {
@@ -49,7 +60,7 @@ public:
     PropertyPanel (const String& name);
 
     /** Destructor. */
-    ~PropertyPanel();
+    ~PropertyPanel() override;
 
     //==============================================================================
     /** Deletes all property components from the panel. */
@@ -63,7 +74,8 @@ public:
         These properties are added without them being inside a named section. If you
         want them to be kept together in a collapsible section, use addSection() instead.
     */
-    void addProperties (const Array<PropertyComponent*>& newPropertyComponents);
+    void addProperties (const Array<PropertyComponent*>& newPropertyComponents,
+                        int extraPaddingBetweenComponents = 0);
 
     /** Adds a set of properties to the panel.
 
@@ -74,12 +86,13 @@ public:
         The components in the list will be owned by this object and will be automatically
         deleted later on when no longer needed.
 
-        To add properies without them being in a section, use addProperties().
+        To add properties without them being in a section, use addProperties().
     */
     void addSection (const String& sectionTitle,
                      const Array<PropertyComponent*>& newPropertyComponents,
                      bool shouldSectionInitiallyBeOpen = true,
-                     int indexToInsertAt = -1);
+                     int indexToInsertAt = -1,
+                     int extraPaddingBetweenComponents = 0);
 
     /** Calls the refresh() method of all PropertyComponents in the panel */
     void refreshAll() const;
@@ -120,13 +133,10 @@ public:
 
     //==============================================================================
     /** Saves the current state of open/closed sections so it can be restored later.
-
-        The caller is responsible for deleting the object that is returned.
         To restore this state, use restoreOpennessState().
-
         @see restoreOpennessState
     */
-    XmlElement* getOpennessState() const;
+    std::unique_ptr<XmlElement> getOpennessState() const;
 
     /** Restores a previously saved arrangement of open/closed sections.
 
@@ -150,6 +160,10 @@ public:
     const String& getMessageWhenEmpty() const noexcept;
 
     //==============================================================================
+    /** Returns the PropertyPanel's internal Viewport. */
+    Viewport& getViewport() noexcept        { return viewport; }
+
+    //==============================================================================
     /** @internal */
     void paint (Graphics&) override;
     /** @internal */
@@ -169,5 +183,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PropertyPanel)
 };
 
-
-#endif   // JUCE_PROPERTYPANEL_H_INCLUDED
+} // namespace juce

@@ -1,718 +1,45 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-// a word or space that can't be broken down any further
-struct TextAtom
+namespace juce
 {
-    //==============================================================================
-    String atomText;
-    float width;
-    int numChars;
-
-    //==============================================================================
-    bool isWhitespace() const noexcept       { return CharacterFunctions::isWhitespace (atomText[0]); }
-    bool isNewLine() const noexcept          { return atomText[0] == '\r' || atomText[0] == '\n'; }
-
-    String getText (const juce_wchar passwordCharacter) const
-    {
-        if (passwordCharacter == 0)
-            return atomText;
-
-        return String::repeatedString (String::charToString (passwordCharacter),
-                                       atomText.length());
-    }
-
-    String getTrimmedText (const juce_wchar passwordCharacter) const
-    {
-        if (passwordCharacter == 0)
-            return atomText.substring (0, numChars);
-
-        if (isNewLine())
-            return String();
-
-        return String::repeatedString (String::charToString (passwordCharacter), numChars);
-    }
-
-    JUCE_LEAK_DETECTOR (TextAtom)
-};
 
 //==============================================================================
-// a run of text with a single font and colour
-class TextEditor::UniformTextSection
+struct TextEditor::InsertAction final : public UndoableAction
 {
-public:
-    UniformTextSection (const String& text, const Font& f, Colour col, juce_wchar passwordChar)
-        : font (f), colour (col)
-    {
-        initialiseAtoms (text, passwordChar);
-    }
-
-    UniformTextSection (const UniformTextSection& other)
-        : font (other.font), colour (other.colour)
-    {
-        atoms.addCopiesOf (other.atoms);
-    }
-
-    void append (UniformTextSection& other, const juce_wchar passwordChar)
-    {
-        if (other.atoms.size() > 0)
-        {
-            int i = 0;
-
-            if (TextAtom* const lastAtom = atoms.getLast())
-            {
-                if (! CharacterFunctions::isWhitespace (lastAtom->atomText.getLastCharacter()))
-                {
-                    TextAtom* const first = other.atoms.getUnchecked(0);
-
-                    if (! CharacterFunctions::isWhitespace (first->atomText[0]))
-                    {
-                        lastAtom->atomText += first->atomText;
-                        lastAtom->numChars = (uint16) (lastAtom->numChars + first->numChars);
-                        lastAtom->width = font.getStringWidthFloat (lastAtom->getText (passwordChar));
-                        delete first;
-                        ++i;
-                    }
-                }
-            }
-
-            atoms.ensureStorageAllocated (atoms.size() + other.atoms.size() - i);
-
-            while (i < other.atoms.size())
-            {
-                atoms.add (other.atoms.getUnchecked(i));
-                ++i;
-            }
-
-            other.atoms.clear (false);
-        }
-    }
-
-    UniformTextSection* split (const int indexToBreakAt, const juce_wchar passwordChar)
-    {
-        UniformTextSection* const section2 = new UniformTextSection (String(), font, colour, passwordChar);
-        int index = 0;
-
-        for (int i = 0; i < atoms.size(); ++i)
-        {
-            TextAtom* const atom = atoms.getUnchecked(i);
-
-            const int nextIndex = index + atom->numChars;
-
-            if (index == indexToBreakAt)
-            {
-                for (int j = i; j < atoms.size(); ++j)
-                    section2->atoms.add (atoms.getUnchecked (j));
-
-                atoms.removeRange (i, atoms.size(), false);
-                break;
-            }
-            else if (indexToBreakAt >= index && indexToBreakAt < nextIndex)
-            {
-                TextAtom* const secondAtom = new TextAtom();
-
-                secondAtom->atomText = atom->atomText.substring (indexToBreakAt - index);
-                secondAtom->width = font.getStringWidthFloat (secondAtom->getText (passwordChar));
-                secondAtom->numChars = (uint16) secondAtom->atomText.length();
-
-                section2->atoms.add (secondAtom);
-
-                atom->atomText = atom->atomText.substring (0, indexToBreakAt - index);
-                atom->width = font.getStringWidthFloat (atom->getText (passwordChar));
-                atom->numChars = (uint16) (indexToBreakAt - index);
-
-                for (int j = i + 1; j < atoms.size(); ++j)
-                    section2->atoms.add (atoms.getUnchecked (j));
-
-                atoms.removeRange (i + 1, atoms.size(), false);
-                break;
-            }
-
-            index = nextIndex;
-        }
-
-        return section2;
-    }
-
-    void appendAllText (MemoryOutputStream& mo) const
-    {
-        for (int i = 0; i < atoms.size(); ++i)
-            mo << atoms.getUnchecked(i)->atomText;
-    }
-
-    void appendSubstring (MemoryOutputStream& mo, const Range<int> range) const
-    {
-        int index = 0;
-        for (int i = 0; i < atoms.size(); ++i)
-        {
-            const TextAtom* const atom = atoms.getUnchecked (i);
-            const int nextIndex = index + atom->numChars;
-
-            if (range.getStart() < nextIndex)
-            {
-                if (range.getEnd() <= index)
-                    break;
-
-                const Range<int> r ((range - index).getIntersectionWith (Range<int> (0, (int) atom->numChars)));
-
-                if (! r.isEmpty())
-                    mo << atom->atomText.substring (r.getStart(), r.getEnd());
-            }
-
-            index = nextIndex;
-        }
-    }
-
-    int getTotalLength() const noexcept
-    {
-        int total = 0;
-
-        for (int i = atoms.size(); --i >= 0;)
-            total += atoms.getUnchecked(i)->numChars;
-
-        return total;
-    }
-
-    void setFont (const Font& newFont, const juce_wchar passwordChar)
-    {
-        if (font != newFont)
-        {
-            font = newFont;
-
-            for (int i = atoms.size(); --i >= 0;)
-            {
-                TextAtom* const atom = atoms.getUnchecked(i);
-                atom->width = newFont.getStringWidthFloat (atom->getText (passwordChar));
-            }
-        }
-    }
-
-    //==============================================================================
-    Font font;
-    Colour colour;
-    OwnedArray<TextAtom> atoms;
-
-private:
-    void initialiseAtoms (const String& textToParse, const juce_wchar passwordChar)
-    {
-        String::CharPointerType text (textToParse.getCharPointer());
-
-        while (! text.isEmpty())
-        {
-            size_t numChars = 0;
-            String::CharPointerType start (text);
-
-            // create a whitespace atom unless it starts with non-ws
-            if (text.isWhitespace() && *text != '\r' && *text != '\n')
-            {
-                do
-                {
-                    ++text;
-                    ++numChars;
-                }
-                while (text.isWhitespace() && *text != '\r' && *text != '\n');
-            }
-            else
-            {
-                if (*text == '\r')
-                {
-                    ++text;
-                    ++numChars;
-
-                    if (*text == '\n')
-                    {
-                        ++start;
-                        ++text;
-                    }
-                }
-                else if (*text == '\n')
-                {
-                    ++text;
-                    ++numChars;
-                }
-                else
-                {
-                    while (! (text.isEmpty() || text.isWhitespace()))
-                    {
-                        ++text;
-                        ++numChars;
-                    }
-                }
-            }
-
-            TextAtom* const atom = atoms.add (new TextAtom());
-
-            atom->atomText = String (start, numChars);
-            atom->width = font.getStringWidthFloat (atom->getText (passwordChar));
-            atom->numChars = (uint16) numChars;
-        }
-    }
-
-    UniformTextSection& operator= (const UniformTextSection&);
-    JUCE_LEAK_DETECTOR (UniformTextSection)
-};
-
-//==============================================================================
-class TextEditor::Iterator
-{
-public:
-    Iterator (const OwnedArray<UniformTextSection>& sectionList,
-              const float wrapWidth,
-              const juce_wchar passwordChar)
-      : indexInText (0),
-        lineY (0),
-        lineHeight (0),
-        maxDescent (0),
-        atomX (0),
-        atomRight (0),
-        atom (0),
-        currentSection (nullptr),
-        sections (sectionList),
-        sectionIndex (0),
-        atomIndex (0),
-        wordWrapWidth (wrapWidth),
-        passwordCharacter (passwordChar)
-    {
-        jassert (wordWrapWidth > 0);
-
-        if (sections.size() > 0)
-        {
-            currentSection = sections.getUnchecked (sectionIndex);
-
-            if (currentSection != nullptr)
-                beginNewLine();
-        }
-    }
-
-    Iterator (const Iterator& other)
-      : indexInText (other.indexInText),
-        lineY (other.lineY),
-        lineHeight (other.lineHeight),
-        maxDescent (other.maxDescent),
-        atomX (other.atomX),
-        atomRight (other.atomRight),
-        atom (other.atom),
-        currentSection (other.currentSection),
-        sections (other.sections),
-        sectionIndex (other.sectionIndex),
-        atomIndex (other.atomIndex),
-        wordWrapWidth (other.wordWrapWidth),
-        passwordCharacter (other.passwordCharacter),
-        tempAtom (other.tempAtom)
-    {
-    }
-
-    //==============================================================================
-    bool next()
-    {
-        if (atom == &tempAtom)
-        {
-            const int numRemaining = tempAtom.atomText.length() - tempAtom.numChars;
-
-            if (numRemaining > 0)
-            {
-                tempAtom.atomText = tempAtom.atomText.substring (tempAtom.numChars);
-
-                atomX = 0;
-
-                if (tempAtom.numChars > 0)
-                    lineY += lineHeight;
-
-                indexInText += tempAtom.numChars;
-
-                GlyphArrangement g;
-                g.addLineOfText (currentSection->font, atom->getText (passwordCharacter), 0.0f, 0.0f);
-
-                int split;
-                for (split = 0; split < g.getNumGlyphs(); ++split)
-                    if (shouldWrap (g.getGlyph (split).getRight()))
-                        break;
-
-                if (split > 0 && split <= numRemaining)
-                {
-                    tempAtom.numChars = (uint16) split;
-                    tempAtom.width = g.getGlyph (split - 1).getRight();
-                    atomRight = atomX + tempAtom.width;
-                    return true;
-                }
-            }
-        }
-
-        bool forceNewLine = false;
-
-        if (sectionIndex >= sections.size())
-        {
-            moveToEndOfLastAtom();
-            return false;
-        }
-        else if (atomIndex >= currentSection->atoms.size() - 1)
-        {
-            if (atomIndex >= currentSection->atoms.size())
-            {
-                if (++sectionIndex >= sections.size())
-                {
-                    moveToEndOfLastAtom();
-                    return false;
-                }
-
-                atomIndex = 0;
-                currentSection = sections.getUnchecked (sectionIndex);
-            }
-            else
-            {
-                const TextAtom* const lastAtom = currentSection->atoms.getUnchecked (atomIndex);
-
-                if (! lastAtom->isWhitespace())
-                {
-                    // handle the case where the last atom in a section is actually part of the same
-                    // word as the first atom of the next section...
-                    float right = atomRight + lastAtom->width;
-                    float lineHeight2 = lineHeight;
-                    float maxDescent2 = maxDescent;
-
-                    for (int section = sectionIndex + 1; section < sections.size(); ++section)
-                    {
-                        const UniformTextSection* const s = sections.getUnchecked (section);
-
-                        if (s->atoms.size() == 0)
-                            break;
-
-                        const TextAtom* const nextAtom = s->atoms.getUnchecked (0);
-
-                        if (nextAtom->isWhitespace())
-                            break;
-
-                        right += nextAtom->width;
-
-                        lineHeight2 = jmax (lineHeight2, s->font.getHeight());
-                        maxDescent2 = jmax (maxDescent2, s->font.getDescent());
-
-                        if (shouldWrap (right))
-                        {
-                            lineHeight = lineHeight2;
-                            maxDescent = maxDescent2;
-
-                            forceNewLine = true;
-                            break;
-                        }
-
-                        if (s->atoms.size() > 1)
-                            break;
-                    }
-                }
-            }
-        }
-
-        if (atom != nullptr)
-        {
-            atomX = atomRight;
-            indexInText += atom->numChars;
-
-            if (atom->isNewLine())
-                beginNewLine();
-        }
-
-        atom = currentSection->atoms.getUnchecked (atomIndex);
-        atomRight = atomX + atom->width;
-        ++atomIndex;
-
-        if (shouldWrap (atomRight) || forceNewLine)
-        {
-            if (atom->isWhitespace())
-            {
-                // leave whitespace at the end of a line, but truncate it to avoid scrolling
-                atomRight = jmin (atomRight, wordWrapWidth);
-            }
-            else
-            {
-                atomRight = atom->width;
-
-                if (shouldWrap (atomRight))  // atom too big to fit on a line, so break it up..
-                {
-                    tempAtom = *atom;
-                    tempAtom.width = 0;
-                    tempAtom.numChars = 0;
-                    atom = &tempAtom;
-
-                    if (atomX > 0)
-                        beginNewLine();
-
-                    return next();
-                }
-
-                beginNewLine();
-                return true;
-            }
-        }
-
-        return true;
-    }
-
-    void beginNewLine()
-    {
-        atomX = 0;
-        lineY += lineHeight;
-
-        int tempSectionIndex = sectionIndex;
-        int tempAtomIndex = atomIndex;
-        const UniformTextSection* section = sections.getUnchecked (tempSectionIndex);
-
-        lineHeight = section->font.getHeight();
-        maxDescent = section->font.getDescent();
-
-        float x = (atom != nullptr) ? atom->width : 0;
-
-        while (! shouldWrap (x))
-        {
-            if (tempSectionIndex >= sections.size())
-                break;
-
-            bool checkSize = false;
-
-            if (tempAtomIndex >= section->atoms.size())
-            {
-                if (++tempSectionIndex >= sections.size())
-                    break;
-
-                tempAtomIndex = 0;
-                section = sections.getUnchecked (tempSectionIndex);
-                checkSize = true;
-            }
-
-            const TextAtom* const nextAtom = section->atoms.getUnchecked (tempAtomIndex);
-
-            if (nextAtom == nullptr)
-                break;
-
-            x += nextAtom->width;
-
-            if (shouldWrap (x) || nextAtom->isNewLine())
-                break;
-
-            if (checkSize)
-            {
-                lineHeight = jmax (lineHeight, section->font.getHeight());
-                maxDescent = jmax (maxDescent, section->font.getDescent());
-            }
-
-            ++tempAtomIndex;
-        }
-    }
-
-    //==============================================================================
-    void draw (Graphics& g, const UniformTextSection*& lastSection) const
-    {
-        if (passwordCharacter != 0 || ! atom->isWhitespace())
-        {
-            if (lastSection != currentSection)
-            {
-                lastSection = currentSection;
-                g.setColour (currentSection->colour);
-                g.setFont (currentSection->font);
-            }
-
-            jassert (atom->getTrimmedText (passwordCharacter).isNotEmpty());
-
-            GlyphArrangement ga;
-            ga.addLineOfText (currentSection->font,
-                              atom->getTrimmedText (passwordCharacter),
-                              atomX, (float) roundToInt (lineY + lineHeight - maxDescent));
-            ga.draw (g);
-        }
-    }
-
-    void addSelection (RectangleList<float>& area, const Range<int> selected) const
-    {
-        const float startX = indexToX (selected.getStart());
-        const float endX   = indexToX (selected.getEnd());
-
-        area.add (startX, lineY, endX - startX, lineHeight);
-    }
-
-    void drawUnderline (Graphics& g, const Range<int> underline, const Colour colour) const
-    {
-        const int startX    = roundToInt (indexToX (underline.getStart()));
-        const int endX      = roundToInt (indexToX (underline.getEnd()));
-        const int baselineY = roundToInt (lineY + currentSection->font.getAscent() + 0.5f);
-
-        Graphics::ScopedSaveState state (g);
-        g.reduceClipRegion (Rectangle<int> (startX, baselineY, endX - startX, 1));
-        g.fillCheckerBoard (Rectangle<int> (endX, baselineY + 1), 3, 1, colour, Colours::transparentBlack);
-    }
-
-    void drawSelectedText (Graphics& g,
-                           const Range<int> selected,
-                           const Colour selectedTextColour) const
-    {
-        if (passwordCharacter != 0 || ! atom->isWhitespace())
-        {
-            GlyphArrangement ga;
-            ga.addLineOfText (currentSection->font,
-                              atom->getTrimmedText (passwordCharacter),
-                              atomX, (float) roundToInt (lineY + lineHeight - maxDescent));
-
-            if (selected.getEnd() < indexInText + atom->numChars)
-            {
-                GlyphArrangement ga2 (ga);
-                ga2.removeRangeOfGlyphs (0, selected.getEnd() - indexInText);
-                ga.removeRangeOfGlyphs (selected.getEnd() - indexInText, -1);
-
-                g.setColour (currentSection->colour);
-                ga2.draw (g);
-            }
-
-            if (selected.getStart() > indexInText)
-            {
-                GlyphArrangement ga2 (ga);
-                ga2.removeRangeOfGlyphs (selected.getStart() - indexInText, -1);
-                ga.removeRangeOfGlyphs (0, selected.getStart() - indexInText);
-
-                g.setColour (currentSection->colour);
-                ga2.draw (g);
-            }
-
-            g.setColour (selectedTextColour);
-            ga.draw (g);
-        }
-    }
-
-    //==============================================================================
-    float indexToX (const int indexToFind) const
-    {
-        if (indexToFind <= indexInText)
-            return atomX;
-
-        if (indexToFind >= indexInText + atom->numChars)
-            return atomRight;
-
-        GlyphArrangement g;
-        g.addLineOfText (currentSection->font,
-                         atom->getText (passwordCharacter),
-                         atomX, 0.0f);
-
-        if (indexToFind - indexInText >= g.getNumGlyphs())
-            return atomRight;
-
-        return jmin (atomRight, g.getGlyph (indexToFind - indexInText).getLeft());
-    }
-
-    int xToIndex (const float xToFind) const
-    {
-        if (xToFind <= atomX || atom->isNewLine())
-            return indexInText;
-
-        if (xToFind >= atomRight)
-            return indexInText + atom->numChars;
-
-        GlyphArrangement g;
-        g.addLineOfText (currentSection->font,
-                         atom->getText (passwordCharacter),
-                         atomX, 0.0f);
-
-        const int numGlyphs = g.getNumGlyphs();
-
-        int j;
-        for (j = 0; j < numGlyphs; ++j)
-        {
-            const PositionedGlyph& pg = g.getGlyph(j);
-            if ((pg.getLeft() + pg.getRight()) / 2 > xToFind)
-                break;
-        }
-
-        return indexInText + j;
-    }
-
-    //==============================================================================
-    bool getCharPosition (const int index, float& cx, float& cy, float& lineHeightFound)
-    {
-        while (next())
-        {
-            if (indexInText + atom->numChars > index)
-            {
-                cx = indexToX (index);
-                cy = lineY;
-                lineHeightFound = lineHeight;
-                return true;
-            }
-        }
-
-        cx = atomX;
-        cy = lineY;
-        lineHeightFound = lineHeight;
-        return false;
-    }
-
-    //==============================================================================
-    int indexInText;
-    float lineY, lineHeight, maxDescent;
-    float atomX, atomRight;
-    const TextAtom* atom;
-    const UniformTextSection* currentSection;
-
-private:
-    const OwnedArray<UniformTextSection>& sections;
-    int sectionIndex, atomIndex;
-    const float wordWrapWidth;
-    const juce_wchar passwordCharacter;
-    TextAtom tempAtom;
-
-    Iterator& operator= (const Iterator&);
-
-    void moveToEndOfLastAtom()
-    {
-        if (atom != nullptr)
-        {
-            atomX = atomRight;
-
-            if (atom->isNewLine())
-            {
-                atomX = 0.0f;
-                lineY += lineHeight;
-            }
-        }
-    }
-
-    bool shouldWrap (const float x) const noexcept
-    {
-        return (x - 0.0001f) >= wordWrapWidth;
-    }
-
-    JUCE_LEAK_DETECTOR (Iterator)
-};
-
-
-//==============================================================================
-class TextEditor::InsertAction  : public UndoableAction
-{
-public:
-    InsertAction (TextEditor& ed,
-                  const String& newText,
-                  const int insertPos,
-                  const Font& newFont,
-                  const Colour newColour,
-                  const int oldCaret,
-                  const int newCaret)
+    InsertAction (TextEditor& ed, const String& newText, int insertPos,
+                  const Font& newFont, Colour newColour, int oldCaret, int newCaret)
         : owner (ed),
           text (newText),
           insertIndex (insertPos),
@@ -725,13 +52,13 @@ public:
 
     bool perform() override
     {
-        owner.insert (text, insertIndex, font, colour, 0, newCaretPos);
+        owner.insert (text, insertIndex, font, colour, nullptr, newCaretPos);
         return true;
     }
 
     bool undo() override
     {
-        owner.remove (Range<int> (insertIndex, insertIndex + text.length()), 0, oldCaretPos);
+        owner.remove ({ insertIndex, insertIndex + text.length() }, nullptr, oldCaretPos);
         return true;
     }
 
@@ -751,59 +78,54 @@ private:
 };
 
 //==============================================================================
-class TextEditor::RemoveAction  : public UndoableAction
+struct TextEditor::RemoveAction final : public UndoableAction
 {
-public:
-    RemoveAction (TextEditor& ed,
-                  const Range<int> rangeToRemove,
-                  const int oldCaret,
-                  const int newCaret,
-                  const Array<UniformTextSection*>& oldSections)
+    RemoveAction (TextEditor& ed, Range<int> rangeToRemove, int oldCaret, int newCaret)
         : owner (ed),
           range (rangeToRemove),
           oldCaretPos (oldCaret),
           newCaretPos (newCaret)
     {
-        removedSections.addArray (oldSections);
     }
 
     bool perform() override
     {
-        owner.remove (range, 0, newCaretPos);
+        owner.remove (range, nullptr, newCaretPos, &removedText);
         return true;
     }
 
     bool undo() override
     {
-        owner.reinsert (range.getStart(), removedSections);
+        owner.reinsert (removedText);
         owner.moveCaretTo (oldCaretPos, false);
         return true;
     }
 
     int getSizeInUnits() override
     {
-        int n = 16;
-        for (int i = removedSections.size(); --i >= 0;)
-            n += removedSections.getUnchecked (i)->getTotalLength();
-
-        return n;
+        return std::accumulate (removedText.texts.begin(),
+                                removedText.texts.end(),
+                                0,
+                                [] (auto sum, auto& value)
+                                {
+                                    return sum + (int) value.getNumBytesAsUTF8();
+                                });
     }
 
 private:
     TextEditor& owner;
     const Range<int> range;
     const int oldCaretPos, newCaretPos;
-    OwnedArray<UniformTextSection> removedSections;
+    TextEditorStorageChunks removedText;
 
     JUCE_DECLARE_NON_COPYABLE (RemoveAction)
 };
 
 //==============================================================================
-class TextEditor::TextHolderComponent  : public Component,
-                                         public Timer,
-                                         public ValueListener
+struct TextEditor::TextHolderComponent final : public Component,
+                                               public Timer,
+                                               public Value::Listener
 {
-public:
     TextHolderComponent (TextEditor& ed)  : owner (ed)
     {
         setWantsKeyboardFocus (false);
@@ -813,7 +135,7 @@ public:
         owner.getTextValue().addListener (this);
     }
 
-    ~TextHolderComponent()
+    ~TextHolderComponent() override
     {
         owner.getTextValue().removeListener (this);
     }
@@ -838,43 +160,49 @@ public:
         owner.textWasChangedByValue();
     }
 
-private:
     TextEditor& owner;
 
-    JUCE_DECLARE_NON_COPYABLE (TextHolderComponent)
+private:
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return createIgnoredAccessibilityHandler (*this);
+    }
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TextHolderComponent)
 };
 
 //==============================================================================
-class TextEditorViewport  : public Viewport
+struct TextEditor::TextEditorViewport final : public Viewport
 {
-public:
-    TextEditorViewport (TextEditor& ed)
-        : owner (ed), lastWordWrapWidth (0), rentrant (false)
-    {
-    }
+    TextEditorViewport (TextEditor& ed) : owner (ed) {}
 
     void visibleAreaChanged (const Rectangle<int>&) override
     {
-        if (! rentrant) // it's rare, but possible to get into a feedback loop as the viewport's scrollbars
-                        // appear and disappear, causing the wrap width to change.
+        if (! reentrant) // it's rare, but possible to get into a feedback loop as the viewport's scrollbars
+                         // appear and disappear, causing the wrap width to change.
         {
-            const float wordWrapWidth = owner.getWordWrapWidth();
+            auto wordWrapWidth = owner.getWordWrapWidth();
+            owner.updateBaseShapedTextOptions();
 
             if (wordWrapWidth != lastWordWrapWidth)
             {
                 lastWordWrapWidth = wordWrapWidth;
 
-                rentrant = true;
-                owner.updateTextHolderSize();
-                rentrant = false;
+                ScopedValueSetter<bool> svs (reentrant, true);
+                owner.checkLayout();
             }
         }
     }
 
 private:
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return createIgnoredAccessibilityHandler (*this);
+    }
+
     TextEditor& owner;
-    float lastWordWrapWidth;
-    bool rentrant;
+    int lastWordWrapWidth = 0;
+    bool reentrant = false;
 
     JUCE_DECLARE_NON_COPYABLE (TextEditorViewport)
 };
@@ -889,7 +217,7 @@ namespace TextEditorDefs
 
     const int maxActionsPerTransaction = 100;
 
-    static int getCharacterCategory (const juce_wchar character)
+    static int getCharacterCategory (juce_wchar character) noexcept
     {
         return CharacterFunctions::isLetterOrDigit (character)
                     ? 2 : (CharacterFunctions::isWhitespace (character) ? 0 : 1);
@@ -897,38 +225,16 @@ namespace TextEditorDefs
 }
 
 //==============================================================================
-TextEditor::TextEditor (const String& name,
-                        const juce_wchar passwordChar)
+TextEditor::TextEditor (const String& name, juce_wchar passwordChar)
     : Component (name),
-      borderSize (1, 1, 1, 3),
-      readOnly (false),
-      caretVisible (true),
-      multiline (false),
-      wordWrap (false),
-      returnKeyStartsNewLine (false),
-      popupMenuEnabled (true),
-      selectAllTextWhenFocused (false),
-      scrollbarVisible (true),
-      wasFocused (false),
-      keepCaretOnScreen (true),
-      tabKeyUsed (false),
-      menuActive (false),
-      valueTextNeedsUpdating (false),
-      consumeEscAndReturnKeys (true),
-      leftIndent (4),
-      topIndent (4),
-      lastTransactionTime (0),
-      currentFont (14.0f),
-      totalNumChars (0),
-      caretPosition (0),
       passwordCharacter (passwordChar),
-      keyboardType (TextInputTarget::textKeyboard),
-      dragType (notDragging)
+      textStorage { std::make_unique<TextEditorStorage>() },
+      caretState { this }
 {
-    setOpaque (true);
     setMouseCursor (MouseCursor::IBeamCursor);
 
-    addAndMakeVisible (viewport = new TextEditorViewport (*this));
+    viewport.reset (new TextEditorViewport (*this));
+    addAndMakeVisible (viewport.get());
     viewport->setViewedComponent (textHolder = new TextHolderComponent (*this));
     viewport->setWantsKeyboardFocus (false);
     viewport->setScrollBarsShown (false, false);
@@ -939,14 +245,13 @@ TextEditor::TextEditor (const String& name,
 
 TextEditor::~TextEditor()
 {
-    if (wasFocused)
-        if (ComponentPeer* const peer = getPeer())
-            peer->dismissPendingTextInput();
+    if (auto* peer = getPeer())
+        peer->refreshTextInputTarget();
 
     textValue.removeListener (textHolder);
     textValue.referTo (Value());
 
-    viewport = nullptr;
+    viewport.reset();
     textHolder = nullptr;
 }
 
@@ -966,9 +271,10 @@ bool TextEditor::undoOrRedo (const bool shouldUndo)
         if (shouldUndo ? undoManager.undo()
                        : undoManager.redo())
         {
-            scrollToMakeSureCursorIsVisible();
             repaint();
             textChanged();
+            scrollToMakeSureCursorIsVisible();
+
             return true;
         }
     }
@@ -988,9 +294,10 @@ void TextEditor::setMultiLine (const bool shouldBeMultiLine,
     {
         multiline = shouldBeMultiLine;
         wordWrap = shouldWordWrap && shouldBeMultiLine;
+        updateBaseShapedTextOptions();
 
-        viewport->setScrollBarsShown (scrollbarVisible && multiline,
-                                      scrollbarVisible && multiline);
+        checkLayout();
+
         viewport->setViewPosition (0, 0);
         resized();
         scrollToMakeSureCursorIsVisible();
@@ -1007,18 +314,26 @@ void TextEditor::setScrollbarsShown (bool shown)
     if (scrollbarVisible != shown)
     {
         scrollbarVisible = shown;
-        shown = shown && isMultiLine();
-        viewport->setScrollBarsShown (shown, shown);
+        checkLayout();
     }
 }
 
-void TextEditor::setReadOnly (const bool shouldBeReadOnly)
+void TextEditor::setReadOnly (bool shouldBeReadOnly)
 {
     if (readOnly != shouldBeReadOnly)
     {
         readOnly = shouldBeReadOnly;
         enablementChanged();
+        invalidateAccessibilityHandler();
+
+        if (auto* peer = getPeer())
+            peer->refreshTextInputTarget();
     }
+}
+
+void TextEditor::setClicksOutsideDismissVirtualKeyboard (bool newValue)
+{
+    clicksOutsideDismissVirtualKeyboard = newValue;
 }
 
 bool TextEditor::isReadOnly() const noexcept
@@ -1028,27 +343,44 @@ bool TextEditor::isReadOnly() const noexcept
 
 bool TextEditor::isTextInputActive() const
 {
-    return ! isReadOnly();
+    return ! isReadOnly() && (! clicksOutsideDismissVirtualKeyboard || globalMouseListener.lastMouseDownInEditor());
 }
 
-void TextEditor::setReturnKeyStartsNewLine (const bool shouldStartNewLine)
+void TextEditor::setReturnKeyStartsNewLine (bool shouldStartNewLine)
 {
     returnKeyStartsNewLine = shouldStartNewLine;
 }
 
-void TextEditor::setTabKeyUsedAsCharacter (const bool shouldTabKeyBeUsed)
+void TextEditor::setTabKeyUsedAsCharacter (bool shouldTabKeyBeUsed)
 {
     tabKeyUsed = shouldTabKeyBeUsed;
 }
 
-void TextEditor::setPopupMenuEnabled (const bool b)
+void TextEditor::setPopupMenuEnabled (bool b)
 {
     popupMenuEnabled = b;
 }
 
-void TextEditor::setSelectAllWhenFocused (const bool b)
+void TextEditor::setSelectAllWhenFocused (bool b)
 {
     selectAllTextWhenFocused = b;
+}
+
+void TextEditor::setJustification (Justification j)
+{
+    if (justification != j)
+    {
+        justification = j;
+
+        resized();
+        repaint();
+    }
+}
+
+void TextEditor::setLineSpacing (float newLineSpacing) noexcept
+{
+    lineSpacing = jmax (1.0f, newLineSpacing);
+    updateBaseShapedTextOptions();
 }
 
 //==============================================================================
@@ -1058,35 +390,40 @@ void TextEditor::setFont (const Font& newFont)
     scrollToMakeSureCursorIsVisible();
 }
 
-void TextEditor::applyFontToAllText (const Font& newFont)
+void TextEditor::applyFontToAllText (const Font& newFont, bool changeCurrentFont)
 {
-    currentFont = newFont;
-    const Colour overallColour (findColour (textColourId));
+    if (changeCurrentFont)
+        currentFont = newFont;
 
-    for (int i = sections.size(); --i >= 0;)
-    {
-        UniformTextSection* const uts = sections.getUnchecked (i);
-        uts->setFont (newFont, passwordCharacter);
-        uts->colour = overallColour;
-    }
+    textStorage->setFontForAllText (newFont);
 
-    coalesceSimilarSections();
-    updateTextHolderSize();
+    const auto overallColour = findColour (textColourId);
+    textStorage->setColourForAllText (overallColour);
+
+    checkLayout();
     scrollToMakeSureCursorIsVisible();
     repaint();
 }
 
-void TextEditor::colourChanged()
+void TextEditor::applyColourToAllText (const Colour& newColour, bool changeCurrentTextColour)
 {
-    setOpaque (findColour (backgroundColourId).isOpaque());
-    repaint();
+    textStorage->setColourForAllText (newColour);
+
+    if (changeCurrentTextColour)
+        setColour (TextEditor::textColourId, newColour);
+    else
+        repaint();
 }
 
 void TextEditor::lookAndFeelChanged()
 {
-    caret = nullptr;
+    caret.reset();
     recreateCaret();
-    repaint();
+}
+
+void TextEditor::parentHierarchyChanged()
+{
+    lookAndFeelChanged();
 }
 
 void TextEditor::enablementChanged()
@@ -1095,7 +432,7 @@ void TextEditor::enablementChanged()
     repaint();
 }
 
-void TextEditor::setCaretVisible (const bool shouldCaretBeVisible)
+void TextEditor::setCaretVisible (bool shouldCaretBeVisible)
 {
     if (caretVisible != shouldCaretBeVisible)
     {
@@ -1110,25 +447,34 @@ void TextEditor::recreateCaret()
     {
         if (caret == nullptr)
         {
-            textHolder->addChildComponent (caret = getLookAndFeel().createCaretComponent (this));
+            caret.reset (getLookAndFeel().createCaretComponent (this));
+            textHolder->addChildComponent (caret.get());
             updateCaretPosition();
         }
     }
     else
     {
-        caret = nullptr;
+        caret.reset();
     }
 }
 
 void TextEditor::updateCaretPosition()
 {
-    if (caret != nullptr)
-        caret->setCaretPosition (getCaretRectangle().translated (leftIndent, topIndent));
+    if (caret != nullptr
+        && getWidth() > 0 && getHeight() > 0)
+    {
+        caret->setCaretPosition (getCaretRectangle().translated (leftIndent,
+                                                                 topIndent + roundToInt (getYOffset())) - getTextOffset());
+
+        if (auto* handler = getAccessibilityHandler())
+            handler->notifyAccessibilityEvent (AccessibilityEvent::textSelectionChanged);
+    }
 }
 
 TextEditor::LengthAndCharacterRestriction::LengthAndCharacterRestriction (int maxLen, const String& chars)
     : allowedCharacters (chars), maxLength (maxLen)
-{}
+{
+}
 
 String TextEditor::LengthAndCharacterRestriction::filterNewText (TextEditor& ed, const String& newInput)
 {
@@ -1148,7 +494,7 @@ void TextEditor::setInputFilter (InputFilter* newFilter, bool takeOwnership)
     inputFilter.set (newFilter, takeOwnership);
 }
 
-void TextEditor::setInputRestrictions (const int maxLen, const String& chars)
+void TextEditor::setInputRestrictions (int maxLen, const String& chars)
 {
     setInputFilter (new LengthAndCharacterRestriction (maxLen, chars), true);
 }
@@ -1159,16 +505,17 @@ void TextEditor::setTextToShowWhenEmpty (const String& text, Colour colourToUse)
     colourForTextWhenEmpty = colourToUse;
 }
 
-void TextEditor::setPasswordCharacter (const juce_wchar newPasswordCharacter)
+void TextEditor::setPasswordCharacter (juce_wchar newPasswordCharacter)
 {
     if (passwordCharacter != newPasswordCharacter)
     {
         passwordCharacter = newPasswordCharacter;
         applyFontToAllText (currentFont);
+        updateBaseShapedTextOptions();
     }
 }
 
-void TextEditor::setScrollBarThickness (const int newThicknessPixels)
+void TextEditor::setScrollBarThickness (int newThicknessPixels)
 {
     viewport->setScrollBarThickness (newThicknessPixels);
 }
@@ -1177,24 +524,27 @@ void TextEditor::setScrollBarThickness (const int newThicknessPixels)
 void TextEditor::clear()
 {
     clearInternal (nullptr);
-    updateTextHolderSize();
+    checkLayout();
     undoManager.clearUndoHistory();
+    repaint();
 }
 
-void TextEditor::setText (const String& newText,
-                          const bool sendTextChangeMessage)
+void TextEditor::setText (const String& newText, bool sendTextChangeMessage)
 {
-    const int newLength = newText.length();
+    auto newLength = newText.length();
 
     if (newLength != getTotalNumChars() || getText() != newText)
     {
+        if (! sendTextChangeMessage)
+            textValue.removeListener (textHolder);
+
         textValue = newText;
 
-        int oldCursorPos = caretPosition;
-        const bool cursorWasAtEnd = oldCursorPos >= getTotalNumChars();
+        auto oldCursorPos = caretState.getPosition();
+        auto cursorWasAtEnd = oldCursorPos >= getTotalNumChars();
 
         clearInternal (nullptr);
-        insert (newText, 0, currentFont, findColour (textColourId), 0, caretPosition);
+        insert (newText, 0, currentFont, findColour (textColourId), nullptr, caretState.getPosition());
 
         // if you're adding text with line-feeds to a single-line text editor, it
         // ain't gonna look right!
@@ -1207,8 +557,10 @@ void TextEditor::setText (const String& newText,
 
         if (sendTextChangeMessage)
             textChanged();
+        else
+            textValue.addListener (textHolder);
 
-        updateTextHolderSize();
+        checkLayout();
         scrollToMakeSureCursorIsVisible();
         undoManager.clearUndoHistory();
 
@@ -1241,9 +593,9 @@ void TextEditor::textWasChangedByValue()
 //==============================================================================
 void TextEditor::textChanged()
 {
-    updateTextHolderSize();
+    checkLayout();
 
-    if (listeners.size() > 0)
+    if (listeners.size() != 0 || onTextChange != nullptr)
         postCommandMessage (TextEditorDefs::textChangeMessageId);
 
     if (textValue.getValueSource().getReferenceCount() > 1)
@@ -1251,78 +603,105 @@ void TextEditor::textChanged()
         valueTextNeedsUpdating = false;
         textValue = getText();
     }
+
+    if (auto* handler = getAccessibilityHandler())
+        handler->notifyAccessibilityEvent (AccessibilityEvent::textChanged);
+}
+
+void TextEditor::setSelection (Range<int> newSelection) noexcept
+{
+    if (newSelection != selection)
+    {
+        selection = newSelection;
+
+        if (auto* handler = getAccessibilityHandler())
+            handler->notifyAccessibilityEvent (AccessibilityEvent::textSelectionChanged);
+    }
 }
 
 void TextEditor::returnPressed()    { postCommandMessage (TextEditorDefs::returnKeyMessageId); }
 void TextEditor::escapePressed()    { postCommandMessage (TextEditorDefs::escapeKeyMessageId); }
 
-void TextEditor::addListener (TextEditorListener* const l)      { listeners.add (l); }
-void TextEditor::removeListener (TextEditorListener* const l)   { listeners.remove (l); }
+void TextEditor::addListener (Listener* l)      { listeners.add (l); }
+void TextEditor::removeListener (Listener* l)   { listeners.remove (l); }
 
 //==============================================================================
 void TextEditor::timerCallbackInt()
 {
-    if (hasKeyboardFocus (false) && ! isCurrentlyBlockedByAnotherModalComponent())
-        wasFocused = true;
+    checkFocus();
 
-    const unsigned int now = Time::getApproximateMillisecondCounter();
+    auto now = Time::getApproximateMillisecondCounter();
 
     if (now > lastTransactionTime + 200)
         newTransaction();
 }
 
-void TextEditor::repaintText (const Range<int> range)
+void TextEditor::checkFocus()
+{
+    if (! wasFocused && hasKeyboardFocus (false) && ! isCurrentlyBlockedByAnotherModalComponent())
+        wasFocused = true;
+}
+
+void TextEditor::repaintText (Range<int> range)
 {
     if (! range.isEmpty())
     {
-        float x = 0, y = 0, lh = currentFont.getHeight();
-
-        const float wordWrapWidth = getWordWrapWidth();
-
-        if (wordWrapWidth > 0)
+        if (range.getEnd() >= getTotalNumChars())
         {
-            Iterator i (sections, wordWrapWidth, passwordCharacter);
-
-            i.getCharPosition (range.getStart(), x, y, lh);
-
-            const int y1 = (int) y;
-            int y2;
-
-            if (range.getEnd() >= getTotalNumChars())
-            {
-                y2 = textHolder->getHeight();
-            }
-            else
-            {
-                i.getCharPosition (range.getEnd(), x, y, lh);
-                y2 = (int) (y + lh * 2.0f);
-            }
-
-            textHolder->repaint (0, y1, textHolder->getWidth(), y2 - y1);
+            textHolder->repaint();
+            return;
         }
+
+        const auto [anchor, lh] = getCursorEdge (caretState.withPosition (range.getStart())
+                                                           .withPreferredEdge (Edge::trailing));
+
+        auto y1 = std::trunc (anchor.y);
+        int y2 = 0;
+
+        if (range.getEnd() >= getTotalNumChars())
+        {
+            y2 = textHolder->getHeight();
+        }
+        else
+        {
+            const auto info = getCursorEdge (caretState.withPosition (range.getEnd())
+                                                       .withPreferredEdge (Edge::leading));
+
+            y2 = (int) (info.anchor.y + lh * 2.0f);
+        }
+
+        const auto offset = getYOffset();
+
+        textHolder->repaint (0,
+                             (int) std::floor (y1 + offset),
+                             textHolder->getWidth(),
+                             (int) std::ceil ((float) y2 - y1 + offset));
     }
 }
 
 //==============================================================================
-void TextEditor::moveCaret (int newCaretPos)
+void TextEditor::moveCaret (const int newCaretPos)
 {
-    if (newCaretPos < 0)
-        newCaretPos = 0;
-    else
-        newCaretPos = jmin (newCaretPos, getTotalNumChars());
+    const auto clamped = std::clamp (newCaretPos, 0, getTotalNumChars());
 
-    if (newCaretPos != getCaretPosition())
-    {
-        caretPosition = newCaretPos;
+    if (clamped == getCaretPosition())
+        return;
+
+    caretState.setPosition (clamped);
+
+    if (hasKeyboardFocus (false))
         textHolder->restartTimer();
-        scrollToMakeSureCursorIsVisible();
-        updateCaretPosition();
-    }
+
+    scrollToMakeSureCursorIsVisible();
+    updateCaretPosition();
+
+    if (auto* handler = getAccessibilityHandler())
+        handler->notifyAccessibilityEvent (AccessibilityEvent::textChanged);
 }
 
 int TextEditor::getCaretPosition() const
 {
-    return caretPosition;
+    return caretState.getPosition();
 }
 
 void TextEditor::setCaretPosition (const int newIndex)
@@ -1332,7 +711,7 @@ void TextEditor::setCaretPosition (const int newIndex)
 
 void TextEditor::moveCaretToEnd()
 {
-    moveCaretTo (std::numeric_limits<int>::max(), false);
+    setCaretPosition (std::numeric_limits<int>::max());
 }
 
 void TextEditor::scrollEditorToPositionCaret (const int desiredCaretX,
@@ -1340,11 +719,10 @@ void TextEditor::scrollEditorToPositionCaret (const int desiredCaretX,
 
 {
     updateCaretPosition();
+    auto caretRect = getCaretRectangle().translated (leftIndent, topIndent);
 
-    const Rectangle<int> caretPos (getCaretRectangle());
-
-    int vx = caretPos.getX() - desiredCaretX;
-    int vy = caretPos.getY() - desiredCaretY;
+    auto vx = caretRect.getX() - desiredCaretX;
+    auto vy = caretRect.getY() - desiredCaretY;
 
     if (desiredCaretX < jmax (1, proportionOfWidth (0.05f)))
         vx += desiredCaretX - proportionOfWidth (0.2f);
@@ -1363,62 +741,323 @@ void TextEditor::scrollEditorToPositionCaret (const int desiredCaretX,
 
         if (desiredCaretY < 0)
             vy = jmax (0, desiredCaretY + vy);
-        else if (desiredCaretY > jmax (0, viewport->getMaximumVisibleHeight() - topIndent - caretPos.getHeight()))
-            vy += desiredCaretY + 2 + caretPos.getHeight() + topIndent - viewport->getMaximumVisibleHeight();
+        else if (desiredCaretY > jmax (0, viewport->getMaximumVisibleHeight() - caretRect.getHeight()))
+            vy += desiredCaretY + 2 + caretRect.getHeight() - viewport->getMaximumVisibleHeight();
     }
 
     viewport->setViewPosition (vx, vy);
 }
 
-Rectangle<int> TextEditor::getCaretRectangle()
+Rectangle<int> TextEditor::getCaretRectangleForCharIndex (int index) const
 {
-    float cursorX, cursorY;
-    float cursorHeight = currentFont.getHeight(); // (in case the text is empty and the call below doesn't set this value)
-    getCharPosition (caretPosition, cursorX, cursorY, cursorHeight);
+    const auto [anchor, cursorHeight] = getCursorEdge (caretState.withPosition (index));
+    Rectangle<float> caretRectangle { anchor.x, anchor.y, 2.0f, cursorHeight };
+    return caretRectangle.getSmallestIntegerContainer() + getTextOffset();
+}
 
-    return Rectangle<int> (roundToInt (cursorX), roundToInt (cursorY), 2, roundToInt (cursorHeight));
+Point<int> TextEditor::getTextOffset() const
+{
+    return { getLeftIndent() + borderSize.getLeft() - viewport->getViewPositionX(),
+             roundToInt ((float) getTopIndent() + (float) borderSize.getTop() + getYOffset()) - viewport->getViewPositionY() };
+}
+
+template <typename T>
+detail::RangedValues<T> TextEditor::getGlyphRanges (const detail::RangedValues<T>& textRanges) const
+{
+    detail::RangedValues<T> glyphRanges;
+    std::vector<Range<int64>> glyphRangesStorage;
+
+    detail::Ranges::Operations ops;
+
+    for (const auto [range, value, paragraph] : makeIntersectingRangedValues (&textRanges,
+                                                                              textStorage.get()))
+    {
+        paragraph->getShapedText().getGlyphRanges (range - paragraph->getRange().getStart(),
+                                                   glyphRangesStorage);
+
+        for (const auto& glyphRange : glyphRangesStorage)
+        {
+            glyphRanges.set (glyphRange + paragraph->getStartingGlyph(), value, ops);
+            ops.clear();
+        }
+    }
+
+    return glyphRanges;
+}
+
+bool TextEditor::isTextStorageHeightGreaterEqualThan (float value) const
+{
+    float height = 0.0;
+
+    for (auto paragraphItem : *textStorage)
+    {
+        height += paragraphItem.value->getHeight();
+
+        if (height >= value)
+            return true;
+    }
+
+    return false;
+}
+
+float TextEditor::getTextStorageHeight() const
+{
+    const auto textHeight = std::accumulate (textStorage->begin(), textStorage->end(), 0.0f, [&] (auto acc, auto item)
+    {
+        return acc + item.value->getHeight();
+    });
+
+    if (! textStorage->isEmpty() && ! textStorage->back().value->getText().endsWith ("\n"))
+        return textHeight;
+
+    return textHeight + getLineSpacing() * textStorage->getLastFont().value_or (currentFont).getHeight();
+}
+
+float TextEditor::getYOffset() const
+{
+    const auto bottomY = getMaximumTextHeight();
+
+    const auto juce7LineSpacingOffset = std::invoke ([&]
+    {
+         if (approximatelyEqual (lineSpacing, 1.0f) || textStorage->isEmpty())
+             return 0.0f;
+
+         const auto& lineMetrics = textStorage->front().value->getShapedText().getLineMetricsForGlyphRange();
+
+         if (lineMetrics.isEmpty())
+             return 0.0f;
+
+         const auto& line = lineMetrics.front().value;
+
+         jassert (lineSpacing >= 1.0f);
+         return line.maxAscent * (1.0f / lineSpacing - 1.0f);
+    });
+
+    if (justification.testFlags (Justification::top) || isTextStorageHeightGreaterEqualThan ((float) bottomY))
+        return juce7LineSpacingOffset;
+
+    auto bottom = jmax (0.0f, (float) bottomY - getTextStorageHeight());
+
+    if (justification.testFlags (Justification::bottom))
+        return bottom;
+
+    return bottom * 0.5f;
+}
+
+Range<int64> TextEditor::getLineRangeForIndex (int index)
+{
+    jassert (index >= 0);
+
+    const auto indexInText = (int64) index;
+
+    if (textStorage->isEmpty())
+        return { indexInText, indexInText };
+
+    if (const auto paragraph = textStorage->getParagraphContainingCodepointIndex (indexInText))
+    {
+        const auto& shapedText = paragraph->value->getShapedText();
+        auto r = *shapedText.getLineTextRanges().find (indexInText - paragraph->range.getStart())
+                 + paragraph->range.getStart();
+
+        if (r.getEnd() != paragraph->range.getEnd())
+            return r;
+
+        constexpr juce_wchar cr = 0x0d;
+        constexpr juce_wchar lf = 0x0a;
+
+        const auto startIt = shapedText.getText().begin();
+        auto endIt = shapedText.getText().end();
+
+        for (int i = 0; i < 2; ++i)
+        {
+            if (endIt == startIt)
+                break;
+
+            auto newEnd = endIt - 1;
+
+            if (*newEnd != cr && *newEnd != lf)
+                break;
+
+            r.setEnd (std::max (r.getStart(), r.getEnd() - 1));
+            endIt = newEnd;
+        }
+
+        return r;
+    }
+
+    const auto& lastParagraphItem = textStorage->back();
+
+    if (lastParagraphItem.value->getText().endsWith ("\n"))
+        return Range<int64>::withStartAndLength (lastParagraphItem.range.getEnd(), 0);
+
+    return lastParagraphItem.value->getShapedText().getLineTextRanges().getRanges().back()
+               + lastParagraphItem.range.getStart();
+}
+
+TextEditor::CaretEdge TextEditor::getTextSelectionEdge (int index, Edge edge) const
+{
+    jassert (0 <= index && index < getTotalNumChars());
+    const auto textRange = Range<int64>::withStartAndLength ((int64) index, 1);
+
+    const auto paragraphIt = std::find_if (textStorage->begin(),
+                                           textStorage->end(),
+                                           [&] (const auto& p)
+                                           {
+                                               return p.range.contains (textRange.getStart());
+                                           });
+
+    jassert (paragraphIt != textStorage->end());
+
+    auto& paragraph = paragraphIt->value;
+    const auto& shapedText = paragraph->getShapedText();
+
+    const auto glyphRange = std::invoke ([&]() -> Range<int64>
+    {
+        std::vector<Range<int64>> g;
+        shapedText.getGlyphRanges (textRange - paragraph->getRange().getStart(), g);
+
+        if (g.empty())
+            return {};
+
+        return g.front();
+    });
+
+    if (glyphRange.isEmpty())
+        return getDefaultCursorEdge();
+
+    const auto glyphsBounds = shapedText.getGlyphsBounds (glyphRange).getRectangle (0);
+    const auto ltr = shapedText.isLtr (glyphRange.getStart());
+
+    const auto anchorX = std::invoke ([&]
+    {
+        if (edge == Edge::leading)
+            return ltr ? glyphsBounds.getX() : glyphsBounds.getRight();
+
+        return ltr ? glyphsBounds.getRight() : glyphsBounds.getX();
+    });
+
+    const auto lineMetrics = shapedText.getLineMetricsForGlyphRange().find (glyphRange.getStart())->value;
+    const auto anchorY = lineMetrics.anchor.getY();
+
+    return { { anchorX, anchorY -lineMetrics.maxAscent + paragraph->getTop() },
+             lineMetrics.maxAscent + lineMetrics.maxDescent };
+}
+
+void TextEditor::updateBaseShapedTextOptions()
+{
+    auto options = detail::ShapedText::Options{}.withTrailingWhitespacesShouldFit (true)
+                                                .withJustification (getJustificationType().getOnlyHorizontalFlags())
+                                                .withDrawLinesInFull()
+                                                .withLeading (lineSpacing);
+
+    if (wordWrap)
+        options = options.withWordWrapWidth ((float) getMaximumTextWidth())
+                         .withAllowBreakingInsideWord();
+    else
+        options = options.withAlignmentWidth ((float) getMaximumTextWidth());
+
+    textStorage->setBaseShapedTextOptions (options, passwordCharacter);
+}
+
+static auto asInt64Range (Range<int> r)
+{
+    return Range<int64> { (int64) r.getStart(), (int64) r.getEnd() };
+}
+
+RectangleList<int> TextEditor::getTextBounds (Range<int> textRange) const
+{
+    RectangleList<int> boundingBox;
+
+    detail::RangedValues<int> mask;
+    detail::Ranges::Operations ops;
+    mask.set (asInt64Range (textRange), 0, ops);
+
+    for (auto [_1, paragraph, _2] : makeIntersectingRangedValues (textStorage.get(), &mask))
+    {
+        ignoreUnused (_1, _2);
+        auto& shapedText = paragraph->getShapedText();
+
+        std::vector<Range<int64>> glyphRanges;
+        shapedText.getGlyphRanges (asInt64Range (textRange) - paragraph->getRange().getStart(),
+                                   glyphRanges);
+
+        for (const auto& glyphRange : glyphRanges)
+            for (const auto& bounds : shapedText.getGlyphsBounds (glyphRange))
+                boundingBox.add (bounds.withY (bounds.getY() + paragraph->getTop()).getSmallestIntegerContainer());
+    }
+
+    boundingBox.offsetAll (getTextOffset());
+    return boundingBox;
 }
 
 //==============================================================================
-enum { rightEdgeSpace = 2 };
+// Extra space for the cursor at the right-hand-edge
+constexpr int rightEdgeSpace = 2;
 
-float TextEditor::getWordWrapWidth() const
+int TextEditor::getWordWrapWidth() const
 {
-    return wordWrap ? (float) (viewport->getMaximumVisibleWidth() - (leftIndent + rightEdgeSpace + 1))
-                    : std::numeric_limits<float>::max();
+    return wordWrap ? getMaximumTextWidth()
+                    : std::numeric_limits<int>::max();
 }
 
-void TextEditor::updateTextHolderSize()
+int TextEditor::getMaximumTextWidth() const
 {
-    const float wordWrapWidth = getWordWrapWidth();
+    return jmax (1, viewport->getMaximumVisibleWidth() - leftIndent - rightEdgeSpace);
+}
 
-    if (wordWrapWidth > 0)
+int TextEditor::getMaximumTextHeight() const
+{
+    return jmax (1, viewport->getMaximumVisibleHeight() - topIndent);
+}
+
+void TextEditor::checkLayout()
+{
+    if (getWordWrapWidth() > 0)
     {
-        float maxWidth = 0.0f;
+        const auto textBottom = topIndent
+                                + (int) std::ceil (getYOffset() + getTextStorageHeight());
 
-        Iterator i (sections, wordWrapWidth, passwordCharacter);
+        const auto maxTextWidth = std::accumulate (textStorage->begin(), textStorage->end(), 0.0f, [&](auto pMax, auto paragraph)
+                                                   {
+                                                       auto& shapedText = paragraph.value->getShapedText();
 
-        while (i.next())
-            maxWidth = jmax (maxWidth, i.atomRight);
+                                                       const auto paragraphWidth = std::accumulate (shapedText.getLineMetricsForGlyphRange().begin(),
+                                                                                                    shapedText.getLineMetricsForGlyphRange().end(),
+                                                                                                    0.0f,
+                                                                                                    [&] (auto lMax, auto line)
+                                                                                                    {
+                                                                                                        return std::max (lMax,
+                                                                                                                         line.value.effectiveLineLength);
+                                                                                                    });
 
-        const int w = leftIndent + roundToInt (maxWidth);
-        const int h = topIndent + roundToInt (jmax (i.lineY + i.lineHeight,
-                                                    currentFont.getHeight()));
+                                                       return std::max (pMax, paragraphWidth);
+                                                   });
 
-        textHolder->setSize (w + rightEdgeSpace, h + 1); // (allows a bit of space for the cursor to be at the right-hand-edge)
+        const auto textRight = std::max (viewport->getMaximumVisibleWidth(),
+                                         (int) std::ceil (maxTextWidth) + leftIndent + rightEdgeSpace);
+
+        textHolder->setSize (textRight, std::max (textBottom, viewport->getHeight()));
+        viewport->setScrollBarsShown (scrollbarVisible && multiline && textBottom > viewport->getMaximumVisibleHeight(),
+                                      scrollbarVisible && multiline && ! wordWrap && textRight > viewport->getMaximumVisibleWidth());
     }
 }
 
 int TextEditor::getTextWidth() const    { return textHolder->getWidth(); }
 int TextEditor::getTextHeight() const   { return textHolder->getHeight(); }
 
-void TextEditor::setIndents (const int newLeftIndent, const int newTopIndent)
+void TextEditor::setIndents (int newLeftIndent, int newTopIndent)
 {
-    leftIndent = newLeftIndent;
-    topIndent  = newTopIndent;
+    if (leftIndent != newLeftIndent || topIndent != newTopIndent)
+    {
+        leftIndent = newLeftIndent;
+        topIndent  = newTopIndent;
+
+        resized();
+        repaint();
+    }
 }
 
-void TextEditor::setBorder (const BorderSize<int>& border)
+void TextEditor::setBorder (BorderSize<int> border)
 {
     borderSize = border;
     resized();
@@ -1440,10 +1079,9 @@ void TextEditor::scrollToMakeSureCursorIsVisible()
 
     if (keepCaretOnScreen)
     {
-        Point<int> viewPos (viewport->getViewPosition());
-        const Rectangle<int> caretRect (getCaretRectangle());
-
-        const Point<int> relativeCursor = caretRect.getPosition() - viewPos;
+        auto viewPos = viewport->getViewPosition();
+        auto caretRect = getCaretRectangle().translated (leftIndent, topIndent) - getTextOffset();
+        auto relativeCursor = caretRect.getPosition() - viewPos;
 
         if (relativeCursor.x < jmax (1, proportionOfWidth (0.05f)))
         {
@@ -1464,9 +1102,9 @@ void TextEditor::scrollToMakeSureCursorIsVisible()
         {
             viewPos.y = jmax (0, relativeCursor.y + viewPos.y);
         }
-        else if (relativeCursor.y > jmax (0, viewport->getMaximumVisibleHeight() - topIndent - caretRect.getHeight()))
+        else if (relativeCursor.y > jmax (0, viewport->getMaximumVisibleHeight() - caretRect.getHeight()))
         {
-            viewPos.y += relativeCursor.y + 2 + caretRect.getHeight() + topIndent - viewport->getMaximumVisibleHeight();
+            viewPos.y += relativeCursor.y + 2 + caretRect.getHeight() - viewport->getMaximumVisibleHeight();
         }
 
         viewport->setViewPosition (viewPos);
@@ -1479,11 +1117,11 @@ void TextEditor::moveCaretTo (const int newPosition, const bool isSelecting)
     {
         moveCaret (newPosition);
 
-        const Range<int> oldSelection (selection);
+        auto oldSelection = selection;
 
         if (dragType == notDragging)
         {
-            if (abs (getCaretPosition() - selection.getStart()) < abs (getCaretPosition() - selection.getEnd()))
+            if (std::abs (getCaretPosition() - selection.getStart()) < std::abs (getCaretPosition() - selection.getEnd()))
                 dragType = draggingSelectionStart;
             else
                 dragType = draggingSelectionEnd;
@@ -1494,14 +1132,14 @@ void TextEditor::moveCaretTo (const int newPosition, const bool isSelecting)
             if (getCaretPosition() >= selection.getEnd())
                 dragType = draggingSelectionEnd;
 
-            selection = Range<int>::between (getCaretPosition(), selection.getEnd());
+            setSelection (Range<int>::between (getCaretPosition(), selection.getEnd()));
         }
         else
         {
             if (getCaretPosition() < selection.getStart())
                 dragType = draggingSelectionStart;
 
-            selection = Range<int>::between (getCaretPosition(), selection.getStart());
+            setSelection (Range<int>::between (getCaretPosition(), selection.getStart()));
         }
 
         repaintText (selection.getUnionWith (oldSelection));
@@ -1513,27 +1151,35 @@ void TextEditor::moveCaretTo (const int newPosition, const bool isSelecting)
         repaintText (selection);
 
         moveCaret (newPosition);
-        selection = Range<int>::emptyRange (getCaretPosition());
+        setSelection (Range<int>::emptyRange (getCaretPosition()));
     }
 }
 
-int TextEditor::getTextIndexAt (const int x, const int y)
+int TextEditor::getTextIndexAt (const int x, const int y) const
 {
-    return indexAtPosition ((float) (x + viewport->getViewPositionX() - leftIndent - borderSize.getLeft()),
-                            (float) (y + viewport->getViewPositionY() - topIndent  - borderSize.getTop()));
+    const auto offset = getTextOffset();
+
+    return indexAtPosition ((float) (x - offset.x),
+                            (float) (y - offset.y));
+}
+
+int TextEditor::getTextIndexAt (const Point<int> pt) const
+{
+    return getTextIndexAt (pt.x, pt.y);
+}
+
+int TextEditor::getCharIndexForPoint (const Point<int> point) const
+{
+    return getTextIndexAt (isMultiLine() ? point : getTextBounds ({ 0, getTotalNumChars() }).getBounds().getConstrainedPoint (point));
 }
 
 void TextEditor::insertTextAtCaret (const String& t)
 {
-    String newText (inputFilter != nullptr ? inputFilter->filterNewText (*this, t) : t);
-
-    if (isMultiLine())
-        newText = newText.replace ("\r\n", "\n");
-    else
-        newText = newText.replaceCharacters ("\r\n", "  ");
-
-    const int insertIndex = selection.getStart();
-    const int newCaretPos = insertIndex + newText.length();
+    const auto filtered = inputFilter != nullptr ? inputFilter->filterNewText (*this, t) : t;
+    const auto newText = isMultiLine() ? filtered.replace ("\r\n", "\n")
+                                       : filtered.replaceCharacters ("\r\n", "  ");
+    const auto insertIndex = selection.getStart();
+    const auto newCaretPos = insertIndex + newText.length();
 
     remove (selection, getUndoManager(),
             newText.isNotEmpty() ? newCaretPos - 1 : newCaretPos);
@@ -1546,8 +1192,13 @@ void TextEditor::insertTextAtCaret (const String& t)
 
 void TextEditor::setHighlightedRegion (const Range<int>& newSelection)
 {
-    moveCaretTo (newSelection.getStart(), false);
-    moveCaretTo (newSelection.getEnd(), true);
+    if (newSelection == getHighlightedRegion())
+        return;
+
+    const auto cursorAtStart = newSelection.getEnd() == getHighlightedRegion().getStart()
+                            || newSelection.getEnd() == getHighlightedRegion().getEnd();
+    moveCaretTo (cursorAtStart ? newSelection.getEnd() : newSelection.getStart(), false);
+    moveCaretTo (cursorAtStart ? newSelection.getStart() : newSelection.getEnd(), true);
 }
 
 //==============================================================================
@@ -1555,7 +1206,7 @@ void TextEditor::copy()
 {
     if (passwordCharacter == 0)
     {
-        const String selectedText (getHighlightedText());
+        auto selectedText = getHighlightedText();
 
         if (selectedText.isNotEmpty())
             SystemClipboard::copyTextToClipboard (selectedText);
@@ -1566,7 +1217,7 @@ void TextEditor::paste()
 {
     if (! isReadOnly())
     {
-        const String clip (SystemClipboard::getTextFromClipboard());
+        auto clip = SystemClipboard::getTextFromClipboard();
 
         if (clip.isNotEmpty())
             insertTextAtCaret (clip);
@@ -1582,72 +1233,263 @@ void TextEditor::cut()
     }
 }
 
+static void drawUnderline (Graphics& g,
+                           Span<const detail::ShapedGlyph> glyphs,
+                           Span<const Point<float>> positions,
+                           const Font& font,
+                           const AffineTransform& transform,
+                           bool underlineWhitespace)
+{
+    const auto lineThickness = font.getDescent() * 0.3f;
+
+    const auto getLeft = [&] (const auto& iter)
+    {
+        return *(positions.begin() + std::distance (glyphs.begin(), iter));
+    };
+
+    const auto getRight = [&] (const auto& iter)
+    {
+        if (iter == glyphs.end())
+            return positions.back() + glyphs.back().advance;
+
+        const auto p = *(positions.begin() + std::distance (glyphs.begin(), iter));
+        return p + iter->advance;
+    };
+
+    for (auto it = glyphs.begin(), end = glyphs.end(); it != end;)
+    {
+        const auto adjacent = std::adjacent_find (it,
+                                                  end,
+                                                  [] (const auto& a, const auto& b)
+                                                  {
+                                                      return a.isWhitespace() != b.isWhitespace();
+                                                  });
+
+        if (! it->isWhitespace() || underlineWhitespace)
+        {
+            const auto left = getLeft (it);
+            const auto right = getRight (adjacent);
+
+            Path p;
+            p.addRectangle (left.x, left.y + lineThickness * 2.0f, right.x - left.x, lineThickness);
+            g.fillPath (p, transform);
+        }
+
+        it = adjacent + (adjacent == end ? 0 : 1);;
+    }
+}
+
+struct UseClip
+{
+    bool clipAtBegin = false;
+    bool clipAtEnd = false;
+};
+
+// Glyphs can reach beyond the anchor - advance defined rectangle. We shouldn't use a clip unless
+// we need to partially paint a ligature.
+static UseClip getDrawableGlyphs (Span<const detail::ShapedGlyph> glyphs,
+                                  Span<const Point<float>> positions,
+                                  std::vector<uint16_t>& glyphIdsOut,
+                                  std::vector<Point<float>>& positionsOut)
+{
+    jassert (! glyphs.empty() && glyphs.size() == positions.size());
+
+    glyphIdsOut.clear();
+    positionsOut.clear();
+
+    UseClip useClip;
+
+    const auto& firstGlyph = glyphs.front();
+
+    if (firstGlyph.isPlaceholderForLigature())
+    {
+        useClip.clipAtBegin = true;
+        glyphIdsOut.push_back ((uint16_t) firstGlyph.glyphId);
+        positionsOut.push_back (positions[0] - (float) firstGlyph.getDistanceFromLigature() * firstGlyph.advance);
+    }
+
+    int remainingLigaturePlaceholders = 0;
+
+    for (const auto [index, glyph] : enumerate (glyphs, size_t{}))
+    {
+        if (glyph.isLigature())
+            remainingLigaturePlaceholders += glyph.getNumTrailingLigaturePlaceholders();
+        else
+            remainingLigaturePlaceholders = std::max (0, remainingLigaturePlaceholders - 1);
+
+        if (! glyph.isPlaceholderForLigature())
+        {
+            glyphIdsOut.push_back ((uint16_t) glyph.glyphId);
+            positionsOut.push_back (positions[index]);
+        }
+   }
+
+   useClip.clipAtEnd = remainingLigaturePlaceholders > 0;
+   return useClip;
+}
+
 //==============================================================================
 void TextEditor::drawContent (Graphics& g)
 {
-    const float wordWrapWidth = getWordWrapWidth();
+    using namespace detail;
 
-    if (wordWrapWidth > 0)
+    g.setOrigin (leftIndent, topIndent);
+    float yOffset = getYOffset();
+
+    Graphics::ScopedSaveState ss (g);
+
+    detail::Ranges::Operations ops;
+
+    const auto glyphColours = getGlyphRanges (textStorage->getColours());
+
+    const auto selectedTextRanges = std::invoke ([&]
     {
-        g.setOrigin (leftIndent, topIndent);
-        const Rectangle<int> clip (g.getClipBounds());
-        Colour selectedTextColour;
+        detail::RangedValues<int8_t> rv;
+        rv.set (asInt64Range (selection), 1, ops);
+        return getGlyphRanges (rv);
+    });
 
-        Iterator i (sections, wordWrapWidth, passwordCharacter);
+    const auto textSelectionMask = std::invoke ([&]
+    {
+        ops.clear();
 
-        if (! selection.isEmpty())
+        detail::RangedValues<int8_t> rv;
+        rv.set ({ 0, textStorage->getTotalNumGlyphs() }, 0, ops);
+
+        for (const auto item : selectedTextRanges)
+            rv.set (item.range, item.value, ops);
+
+        return rv;
+    });
+
+    const auto underlining = std::invoke ([&]
+    {
+        ops.clear();
+
+        detail::RangedValues<int> rv;
+        rv.set ({ 0, textStorage->getTotalNumChars() }, 0, ops);
+
+        for (const auto& underlined : underlinedSections)
+            rv.set (asInt64Range (underlined), 1, ops);
+
+        return getGlyphRanges (rv);
+    });
+
+    const auto drawSelection = [&] (Span<const detail::ShapedGlyph> glyphs,
+                                    Span<const Point<float>> positions,
+                                    Font font,
+                                    Range<int64>,
+                                    LineMetrics,
+                                    int)
+    {
+        g.setColour (findColour (highlightColourId).withMultipliedAlpha (hasKeyboardFocus (true) ? 1.0f : 0.5f));
+        g.fillRect ({ positions.front().translated (0.0f, -font.getAscent() + yOffset),
+                      positions.back().translated (glyphs.back().advance.getX(), font.getDescent() + yOffset) });
+    };
+
+    std::vector<uint16_t> glyphIds;
+    std::vector<Point<float>> positionsForGlyphIds;
+
+    const auto drawGlyphRuns = [&] (Span<const detail::ShapedGlyph> glyphs,
+                                    Span<const Point<float>> positions,
+                                    Font font,
+                                    Range<int64>,
+                                    LineMetrics,
+                                    Colour colour,
+                                    int isSelected,
+                                    int hasTemporaryUnderlining)
+    {
+        auto& context = g.getInternalContext();
+
+        if (context.getFont() != font)
+            context.setFont (font);
+
+        const auto transform = AffineTransform::translation (0.0f, yOffset);
+
+        g.setColour (isSelected ? findColour (highlightedTextColourId) : colour);
+
+        glyphIds.clear();
+        positionsForGlyphIds.clear();
+
+        const auto useClip = getDrawableGlyphs (glyphs, positions, glyphIds, positionsForGlyphIds);
+
         {
-            Iterator i2 (i);
-            RectangleList<float> selectionArea;
+            // Graphics::ScopedSaveState doesn't restore the clipping regions
+            context.saveState();
+            const ScopeGuard restoreGraphicsContext { [&context] { context.restoreState(); } };
 
-            while (i2.next() && i2.lineY < clip.getBottom())
+            if (useClip.clipAtBegin || useClip.clipAtEnd)
             {
-                if (i2.lineY + i2.lineHeight >= clip.getY()
-                     && selection.intersects (Range<int> (i2.indexInText, i2.indexInText + i2.atom->numChars)))
-                {
-                    i2.addSelection (selectionArea, selection);
-                }
+                const auto componentBoundsInDrawBasis = getLocalBounds().toFloat().transformedBy (transform.inverted());
+
+                // We don't really want to constrain the vertical clip, so we add/subtract a little extra,
+                // because clipping right at the line 0 will still result in a visible clip border with
+                // the below code.
+                const auto clipTop    = componentBoundsInDrawBasis.getY() - 10.0f;
+                const auto clipBottom = componentBoundsInDrawBasis.getBottom() + 10.0f;
+                const auto clipX      = useClip.clipAtBegin ? positions.front().getX() : 0.0f;
+                const auto clipRight  = useClip.clipAtEnd ? positions.back().getX() + glyphs.back().advance.getX()
+                                                          : (float) getRight();
+
+                const Rectangle<float> clipRect { { clipX, clipTop }, { clipRight, clipBottom } };
+                Path clipPath;
+                clipPath.addRectangle (clipRect);
+                context.clipToPath (clipPath, transform);
             }
 
-            g.setColour (findColour (highlightColourId).withMultipliedAlpha (hasKeyboardFocus (true) ? 1.0f : 0.5f));
-            g.fillRectList (selectionArea);
-
-            selectedTextColour = findColour (highlightedTextColourId);
+            context.drawGlyphs (glyphIds, positionsForGlyphIds, transform);
         }
 
-        const UniformTextSection* lastSection = nullptr;
+        if (font.isUnderlined())
+            drawUnderline (g, glyphs, positions, font,  transform, isWhitespaceUnderlined());
 
-        while (i.next() && i.lineY < clip.getBottom())
+        if (hasTemporaryUnderlining)
         {
-            if (i.lineY + i.lineHeight >= clip.getY())
-            {
-                if (selection.intersects (Range<int> (i.indexInText, i.indexInText + i.atom->numChars)))
-                {
-                    i.drawSelectedText (g, selection, selectedTextColour);
-                    lastSection = nullptr;
-                }
-                else
-                {
-                    i.draw (g, lastSection);
-                }
-            }
-        }
+            const auto startX = roundToInt (positions.front().getX());
+            const auto endX = roundToInt (positions.back().getX() + glyphs.back().advance.getX());
+            auto baselineY = roundToInt (positions.front().getY() + 0.5f);
 
-        for (int j = underlinedSections.size(); --j >= 0;)
+            Graphics::ScopedSaveState state (g);
+            g.addTransform (transform);
+            g.reduceClipRegion ({ startX, baselineY, endX - startX, 1 });
+
+            g.fillCheckerBoard ({ (float) endX, (float) baselineY + 1.0f },
+                                3.0f,
+                                1.0f,
+                                colour,
+                                Colours::transparentBlack);
+        }
+    };
+
+    const auto clip = std::invoke ([&]
+    {
+        auto c = g.getClipBounds();
+        c.setY (roundToInt ((float) c.getY() - yOffset));
+        return c;
+    });
+
+    for (auto [range, paragraph] : *textStorage)
+    {
+        ignoreUnused (range);
+
+        const auto glyphsRange = Range<int64>::withStartAndLength (paragraph->getStartingGlyph(),
+                                                                   paragraph->getNumGlyphs());
+
+        const auto top = paragraph->getTop();
+        const auto bottom = top + paragraph->getHeight();
+
+        if ((float) clip.getY() <= bottom && top <= (float) clip.getBottom())
         {
-            const Range<int> underlinedSection = underlinedSections.getReference (j);
+            paragraph->getShapedText().accessTogetherWith (drawSelection,
+                                                           selectedTextRanges.getIntersectionsStartingAtZeroWith (glyphsRange));
 
-            Iterator i2 (sections, wordWrapWidth, passwordCharacter);
-
-            while (i2.next() && i2.lineY < clip.getBottom())
-            {
-                if (i2.lineY + i2.lineHeight >= clip.getY()
-                     && underlinedSection.intersects (Range<int> (i2.indexInText, i2.indexInText + i2.atom->numChars)))
-                {
-                    i2.drawUnderline (g, underlinedSection, findColour (textColourId));
-                }
-            }
+            paragraph->getShapedText().accessTogetherWith (drawGlyphRuns,
+                                                           glyphColours.getIntersectionsStartingAtZeroWith (glyphsRange),
+                                                           textSelectionMask.getIntersectionsStartingAtZeroWith (glyphsRange),
+                                                           underlining.getIntersectionsStartingAtZeroWith (glyphsRange));
         }
+
+        yOffset += paragraph->getHeight();
     }
 }
 
@@ -1665,13 +1507,11 @@ void TextEditor::paintOverChildren (Graphics& g)
         g.setColour (colourForTextWhenEmpty);
         g.setFont (getFont());
 
-        if (isMultiLine())
-            g.drawText (textToShowWhenEmpty, getLocalBounds(),
-                        Justification::centred, true);
-        else
-            g.drawText (textToShowWhenEmpty,
-                        leftIndent, 0, viewport->getWidth() - leftIndent, getHeight(),
-                        Justification::centredLeft, true);
+        const auto textBounds = viewport->getBounds().withTrimmedLeft (leftIndent)
+                                                     .withTrimmedTop (topIndent);
+
+        if (! textBounds.isEmpty())
+            g.drawText (textToShowWhenEmpty, textBounds, justification, true);
     }
 
     getLookAndFeel().drawTextEditorOutline (g, getWidth(), getHeight(), *this);
@@ -1684,20 +1524,20 @@ void TextEditor::addPopupMenuItems (PopupMenu& m, const MouseEvent*)
 
     if (passwordCharacter == 0)
     {
-        m.addItem (StandardApplicationCommandIDs::cut,   TRANS("Cut"), writable);
-        m.addItem (StandardApplicationCommandIDs::copy,  TRANS("Copy"), ! selection.isEmpty());
+        m.addItem (StandardApplicationCommandIDs::cut,   TRANS ("Cut"), writable);
+        m.addItem (StandardApplicationCommandIDs::copy,  TRANS ("Copy"), ! selection.isEmpty());
     }
 
-    m.addItem (StandardApplicationCommandIDs::paste,     TRANS("Paste"), writable);
-    m.addItem (StandardApplicationCommandIDs::del,       TRANS("Delete"), writable);
+    m.addItem (StandardApplicationCommandIDs::paste,     TRANS ("Paste"), writable);
+    m.addItem (StandardApplicationCommandIDs::del,       TRANS ("Delete"), writable);
     m.addSeparator();
-    m.addItem (StandardApplicationCommandIDs::selectAll, TRANS("Select All"));
+    m.addItem (StandardApplicationCommandIDs::selectAll, TRANS ("Select All"));
     m.addSeparator();
 
     if (getUndoManager() != nullptr)
     {
-        m.addItem (StandardApplicationCommandIDs::undo, TRANS("Undo"), undoManager.canUndo());
-        m.addItem (StandardApplicationCommandIDs::redo, TRANS("Redo"), undoManager.canRedo());
+        m.addItem (StandardApplicationCommandIDs::undo, TRANS ("Undo"), undoManager.canUndo());
+        m.addItem (StandardApplicationCommandIDs::redo, TRANS ("Redo"), undoManager.canRedo());
     }
 }
 
@@ -1716,12 +1556,6 @@ void TextEditor::performPopupMenuAction (const int menuItemID)
     }
 }
 
-static void textEditorMenuCallback (int menuResult, TextEditor* editor)
-{
-    if (editor != nullptr && menuResult != 0)
-        editor->performPopupMenuAction (menuResult);
-}
-
 //==============================================================================
 void TextEditor::mouseDown (const MouseEvent& e)
 {
@@ -1732,8 +1566,11 @@ void TextEditor::mouseDown (const MouseEvent& e)
     {
         if (! (popupMenuEnabled && e.mods.isPopupMenu()))
         {
-            moveCaretTo (getTextIndexAt (e.x, e.y),
-                         e.mods.isShiftDown());
+            caretState.setPreferredEdge (Edge::leading);
+            moveCaretTo (getTextIndexAt (e.getPosition()), e.mods.isShiftDown());
+
+            if (auto* peer = getPeer())
+                peer->closeInputMethodContext();
         }
         else
         {
@@ -1741,8 +1578,19 @@ void TextEditor::mouseDown (const MouseEvent& e)
             m.setLookAndFeel (&getLookAndFeel());
             addPopupMenuItems (m, &e);
 
-            m.showMenuAsync (PopupMenu::Options(),
-                             ModalCallbackFunction::forComponent (textEditorMenuCallback, this));
+            menuActive = true;
+
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition(),
+                             [safeThis = SafePointer { this }] (int menuResult)
+                             {
+                                 if (auto* editor = safeThis.getComponent())
+                                 {
+                                     editor->menuActive = false;
+
+                                     if (menuResult != 0)
+                                         editor->performPopupMenuAction (menuResult);
+                                 }
+                             });
         }
     }
 }
@@ -1750,8 +1598,13 @@ void TextEditor::mouseDown (const MouseEvent& e)
 void TextEditor::mouseDrag (const MouseEvent& e)
 {
     if (wasFocused || ! selectAllTextWhenFocused)
+    {
         if (! (popupMenuEnabled && e.mods.isPopupMenu()))
-            moveCaretTo (getTextIndexAt (e.x, e.y), true);
+        {
+            caretState.setPreferredEdge (Edge::leading);
+            moveCaretTo (getTextIndexAt (e.getPosition()), true);
+        }
+    }
 }
 
 void TextEditor::mouseUp (const MouseEvent& e)
@@ -1761,14 +1614,14 @@ void TextEditor::mouseUp (const MouseEvent& e)
 
     if (wasFocused || ! selectAllTextWhenFocused)
         if (e.mouseWasClicked() && ! (popupMenuEnabled && e.mods.isPopupMenu()))
-            moveCaret (getTextIndexAt (e.x, e.y));
+            moveCaret (getTextIndexAt (e.getPosition()));
 
     wasFocused = true;
 }
 
 void TextEditor::mouseDoubleClick (const MouseEvent& e)
 {
-    int tokenEnd = getTextIndexAt (e.x, e.y);
+    int tokenEnd = getTextIndexAt (e.getPosition());
     int tokenStart = 0;
 
     if (e.getNumberOfClicks() > 3)
@@ -1777,13 +1630,14 @@ void TextEditor::mouseDoubleClick (const MouseEvent& e)
     }
     else
     {
-        const String t (getText());
-        const int totalLength = getTotalNumChars();
+        auto t = getText();
+        auto totalLength = getTotalNumChars();
 
         while (tokenEnd < totalLength)
         {
+            auto c = t[tokenEnd];
+
             // (note the slight bodge here - it's because iswalnum only checks for alphabetic chars in the current locale)
-            const juce_wchar c = t [tokenEnd];
             if (CharacterFunctions::isLetterOrDigit (c) || c > 128)
                 ++tokenEnd;
             else
@@ -1794,8 +1648,9 @@ void TextEditor::mouseDoubleClick (const MouseEvent& e)
 
         while (tokenStart > 0)
         {
+            auto c = t[tokenStart - 1];
+
             // (note the slight bodge here - it's because iswalnum only checks for alphabetic chars in the current locale)
-            const juce_wchar c = t [tokenStart - 1];
             if (CharacterFunctions::isLetterOrDigit (c) || c > 128)
                 --tokenStart;
             else
@@ -1806,7 +1661,8 @@ void TextEditor::mouseDoubleClick (const MouseEvent& e)
         {
             while (tokenEnd < totalLength)
             {
-                const juce_wchar c = t [tokenEnd];
+                auto c = t[tokenEnd];
+
                 if (c != '\r' && c != '\n')
                     ++tokenEnd;
                 else
@@ -1815,7 +1671,8 @@ void TextEditor::mouseDoubleClick (const MouseEvent& e)
 
             while (tokenStart > 0)
             {
-                const juce_wchar c = t [tokenStart - 1];
+                auto c = t[tokenStart - 1];
+
                 if (c != '\r' && c != '\n')
                     --tokenStart;
                 else
@@ -1839,12 +1696,16 @@ bool TextEditor::moveCaretWithTransaction (const int newPos, const bool selectin
 {
     newTransaction();
     moveCaretTo (newPos, selecting);
+
+    if (auto* peer = getPeer())
+        peer->updateInputMethodContextSelection();
+
     return true;
 }
 
 bool TextEditor::moveCaretLeft (bool moveInWholeWordSteps, bool selecting)
 {
-    int pos = getCaretPosition();
+    auto pos = getCaretPosition();
 
     if (moveInWholeWordSteps)
         pos = findWordBreakBefore (pos);
@@ -1856,7 +1717,7 @@ bool TextEditor::moveCaretLeft (bool moveInWholeWordSteps, bool selecting)
 
 bool TextEditor::moveCaretRight (bool moveInWholeWordSteps, bool selecting)
 {
-    int pos = getCaretPosition();
+    auto pos = getCaretPosition();
 
     if (moveInWholeWordSteps)
         pos = findWordBreakAfter (pos);
@@ -1866,13 +1727,37 @@ bool TextEditor::moveCaretRight (bool moveInWholeWordSteps, bool selecting)
     return moveCaretWithTransaction (pos, selecting);
 }
 
+TextEditor::Edge TextEditor::getEdgeTypeCloserToPosition (int indexInText, Point<float> pos) const
+{
+    const auto testCaret = caretState.withPosition (indexInText);
+
+    const auto leading = getCursorEdge (testCaret.withPreferredEdge (Edge::leading)).anchor.getDistanceFrom (pos);
+    const auto trailing = getCursorEdge (testCaret.withPreferredEdge (Edge::trailing)).anchor.getDistanceFrom (pos);
+
+    if (leading < trailing)
+        return Edge::leading;
+
+    return Edge::trailing;
+}
+
 bool TextEditor::moveCaretUp (bool selecting)
 {
     if (! isMultiLine())
         return moveCaretToStartOfLine (selecting);
 
-    const Rectangle<float> caretPos (getCaretRectangle().toFloat());
-    return moveCaretWithTransaction (indexAtPosition (caretPos.getX(), caretPos.getY() - 1.0f), selecting);
+    const auto caretPos = (getCaretRectangle() - getTextOffset()).toFloat();
+
+    const auto newY = caretPos.getY() - 1.0f;
+
+    if (newY < 0.0f)
+        return moveCaretToStartOfLine (selecting);
+
+    const Point<float> testPosition { caretPos.getX(), newY };
+    const auto newIndex = indexAtPosition (testPosition.getX(), testPosition.getY());
+
+    const auto edgeToUse = getEdgeTypeCloserToPosition (newIndex, testPosition);
+    caretState.setPreferredEdge (edgeToUse);
+    return moveCaretWithTransaction (newIndex, selecting);
 }
 
 bool TextEditor::moveCaretDown (bool selecting)
@@ -1880,8 +1765,13 @@ bool TextEditor::moveCaretDown (bool selecting)
     if (! isMultiLine())
         return moveCaretToEndOfLine (selecting);
 
-    const Rectangle<float> caretPos (getCaretRectangle().toFloat());
-    return moveCaretWithTransaction (indexAtPosition (caretPos.getX(), caretPos.getBottom() + 1.0f), selecting);
+    const auto caretPos = (getCaretRectangle() - getTextOffset()).toFloat();
+    const Point<float> testPosition { caretPos.getX(), caretPos.getBottom() + 1.0f };
+    const auto newIndex = indexAtPosition (testPosition.getX(), testPosition.getY());
+
+    const auto edgeToUse = getEdgeTypeCloserToPosition (newIndex, testPosition);
+    caretState.setPreferredEdge (edgeToUse);
+    return moveCaretWithTransaction (newIndex, selecting);
 }
 
 bool TextEditor::pageUp (bool selecting)
@@ -1889,8 +1779,8 @@ bool TextEditor::pageUp (bool selecting)
     if (! isMultiLine())
         return moveCaretToStartOfLine (selecting);
 
-    const Rectangle<float> caretPos (getCaretRectangle().toFloat());
-    return moveCaretWithTransaction (indexAtPosition (caretPos.getX(), caretPos.getY() - viewport->getViewHeight()), selecting);
+    const auto caretPos = (getCaretRectangle() - getTextOffset()).toFloat();
+    return moveCaretWithTransaction (indexAtPosition (caretPos.getX(), caretPos.getY() - (float) viewport->getViewHeight()), selecting);
 }
 
 bool TextEditor::pageDown (bool selecting)
@@ -1898,14 +1788,13 @@ bool TextEditor::pageDown (bool selecting)
     if (! isMultiLine())
         return moveCaretToEndOfLine (selecting);
 
-    const Rectangle<float> caretPos (getCaretRectangle().toFloat());
-    return moveCaretWithTransaction (indexAtPosition (caretPos.getX(), caretPos.getBottom() + viewport->getViewHeight()), selecting);
+    const auto caretPos = (getCaretRectangle() - getTextOffset()).toFloat();
+    return moveCaretWithTransaction (indexAtPosition (caretPos.getX(), caretPos.getBottom() + (float) viewport->getViewHeight()), selecting);
 }
 
 void TextEditor::scrollByLines (int deltaLines)
 {
-    if (ScrollBar* scrollbar = viewport->getVerticalScrollBar())
-        scrollbar->moveScrollbarInSteps (deltaLines);
+    viewport->getVerticalScrollBar().moveScrollbarInSteps (deltaLines);
 }
 
 bool TextEditor::scrollDown()
@@ -1927,8 +1816,9 @@ bool TextEditor::moveCaretToTop (bool selecting)
 
 bool TextEditor::moveCaretToStartOfLine (bool selecting)
 {
-    const Rectangle<float> caretPos (getCaretRectangle().toFloat());
-    return moveCaretWithTransaction (indexAtPosition (0.0f, caretPos.getY()), selecting);
+    const auto lineRange = getLineRangeForIndex (caretState.getVisualIndex());
+    caretState.setPreferredEdge (Edge::leading);
+    return moveCaretWithTransaction ((int) lineRange.getStart(), selecting);
 }
 
 bool TextEditor::moveCaretToEnd (bool selecting)
@@ -1938,8 +1828,9 @@ bool TextEditor::moveCaretToEnd (bool selecting)
 
 bool TextEditor::moveCaretToEndOfLine (bool selecting)
 {
-    const Rectangle<float> caretPos (getCaretRectangle().toFloat());
-    return moveCaretWithTransaction (indexAtPosition ((float) textHolder->getWidth(), caretPos.getY()), selecting);
+    const auto lineRange = getLineRangeForIndex (caretState.getVisualIndex());
+    caretState.setPreferredEdge (Edge::trailing);
+    return moveCaretWithTransaction ((int) lineRange.getEnd(), selecting);
 }
 
 bool TextEditor::deleteBackwards (bool moveInWholeWordSteps)
@@ -1947,7 +1838,7 @@ bool TextEditor::deleteBackwards (bool moveInWholeWordSteps)
     if (moveInWholeWordSteps)
         moveCaretTo (findWordBreakBefore (getCaretPosition()), true);
     else if (selection.isEmpty() && selection.getStart() > 0)
-        selection = Range<int> (selection.getEnd() - 1, selection.getEnd());
+        setSelection ({ selection.getEnd() - 1, selection.getEnd() });
 
     cut();
     return true;
@@ -1956,7 +1847,7 @@ bool TextEditor::deleteBackwards (bool moveInWholeWordSteps)
 bool TextEditor::deleteForwards (bool /*moveInWholeWordSteps*/)
 {
     if (selection.isEmpty() && selection.getStart() < getTotalNumChars())
-        selection = Range<int> (selection.getStart(), selection.getStart() + 1);
+        setSelection ({ selection.getStart(), selection.getStart() + 1 });
 
     cut();
     return true;
@@ -2000,7 +1891,8 @@ void TextEditor::setEscapeAndReturnKeysConsumed (bool shouldBeConsumed) noexcept
 
 bool TextEditor::keyPressed (const KeyPress& key)
 {
-    if (isReadOnly() && key != KeyPress ('c', ModifierKeys::commandModifier, 0))
+    if (isReadOnly() && key != KeyPress ('c', ModifierKeys::commandModifier, 0)
+                     && key != KeyPress ('a', ModifierKeys::commandModifier, 0))
         return false;
 
     if (! TextEditorKeyMapper<TextEditor>::invokeKeyFunction (*this, key))
@@ -2010,7 +1902,9 @@ bool TextEditor::keyPressed (const KeyPress& key)
             newTransaction();
 
             if (returnKeyStartsNewLine)
+            {
                 insertTextAtCaret ("\n");
+            }
             else
             {
                 returnPressed();
@@ -2060,7 +1954,7 @@ bool TextEditor::keyStateChanged (const bool isKeyDown)
 }
 
 //==============================================================================
-void TextEditor::focusGained (FocusChangeType)
+void TextEditor::focusGained (FocusChangeType cause)
 {
     newTransaction();
 
@@ -2070,12 +1964,13 @@ void TextEditor::focusGained (FocusChangeType)
         moveCaretTo (getTotalNumChars(), true);
     }
 
+    checkFocus();
+
+    if (cause == FocusChangeType::focusChangedByMouseClick && selectAllTextWhenFocused)
+        wasFocused = false;
+
     repaint();
     updateCaretPosition();
-
-    if (ComponentPeer* const peer = getPeer())
-        if (! isReadOnly())
-            peer->textInputRequired (peer->globalToLocal (getScreenPosition()), *this);
 }
 
 void TextEditor::focusLost (FocusChangeType)
@@ -2086,9 +1981,6 @@ void TextEditor::focusLost (FocusChangeType)
     textHolder->stopTimer();
 
     underlinedSections.clear();
-
-    if (ComponentPeer* const peer = getPeer())
-        peer->dismissPendingTextInput();
 
     updateCaretPosition();
 
@@ -2101,8 +1993,9 @@ void TextEditor::resized()
 {
     viewport->setBoundsInset (borderSize);
     viewport->setSingleStepSizes (16, roundToInt (currentFont.getHeight()));
+    updateBaseShapedTextOptions();
 
-    updateTextHolderSize();
+    checkLayout();
 
     if (isMultiLine())
         updateCaretPosition();
@@ -2117,20 +2010,36 @@ void TextEditor::handleCommandMessage (const int commandId)
     switch (commandId)
     {
     case TextEditorDefs::textChangeMessageId:
-        listeners.callChecked (checker, &TextEditorListener::textEditorTextChanged, (TextEditor&) *this);
+        listeners.callChecked (checker, [this] (Listener& l) { l.textEditorTextChanged (*this); });
+
+        if (! checker.shouldBailOut())
+            NullCheckedInvocation::invoke (onTextChange);
+
         break;
 
     case TextEditorDefs::returnKeyMessageId:
-        listeners.callChecked (checker, &TextEditorListener::textEditorReturnKeyPressed, (TextEditor&) *this);
+        listeners.callChecked (checker, [this] (Listener& l) { l.textEditorReturnKeyPressed (*this); });
+
+        if (! checker.shouldBailOut())
+            NullCheckedInvocation::invoke (onReturnKey);
+
         break;
 
     case TextEditorDefs::escapeKeyMessageId:
-        listeners.callChecked (checker, &TextEditorListener::textEditorEscapeKeyPressed, (TextEditor&) *this);
+        listeners.callChecked (checker, [this] (Listener& l) { l.textEditorEscapeKeyPressed (*this); });
+
+        if (! checker.shouldBailOut())
+            NullCheckedInvocation::invoke (onEscapeKey);
+
         break;
 
     case TextEditorDefs::focusLossMessageId:
         updateValueFromText();
-        listeners.callChecked (checker, &TextEditorListener::textEditorFocusLost, (TextEditor&) *this);
+        listeners.callChecked (checker, [this] (Listener& l) { l.textEditorFocusLost (*this); });
+
+        if (! checker.shouldBailOut())
+            NullCheckedInvocation::invoke (onFocusLost);
+
         break;
 
     default:
@@ -2139,10 +2048,15 @@ void TextEditor::handleCommandMessage (const int commandId)
     }
 }
 
-void TextEditor::setTemporaryUnderlining (const Array<Range<int> >& newUnderlinedSections)
+void TextEditor::setTemporaryUnderlining (const Array<Range<int>>& newUnderlinedSections)
 {
     underlinedSections = newUnderlinedSections;
     repaint();
+}
+
+TextInputTarget::VirtualKeyboardType TextEditor::getKeyboardType()
+{
+    return passwordCharacter != 0 ? passwordKeyboard : keyboardType;
 }
 
 //==============================================================================
@@ -2153,15 +2067,11 @@ UndoManager* TextEditor::getUndoManager() noexcept
 
 void TextEditor::clearInternal (UndoManager* const um)
 {
-    remove (Range<int> (0, getTotalNumChars()), um, caretPosition);
+    remove ({ 0, getTotalNumChars() }, um, getCaretPosition());
 }
 
-void TextEditor::insert (const String& text,
-                         const int insertIndex,
-                         const Font& font,
-                         const Colour colour,
-                         UndoManager* const um,
-                         const int caretPositionToMoveTo)
+void TextEditor::insert (const String& text, int insertIndex, const Font& font,
+                         Colour colour, UndoManager* um, int caretPositionToMoveTo)
 {
     if (text.isNotEmpty())
     {
@@ -2171,179 +2081,63 @@ void TextEditor::insert (const String& text,
                 newTransaction();
 
             um->perform (new InsertAction (*this, text, insertIndex, font, colour,
-                                           caretPosition, caretPositionToMoveTo));
+                                           getCaretPosition(), caretPositionToMoveTo));
         }
         else
         {
-            repaintText (Range<int> (insertIndex, getTotalNumChars())); // must do this before and after changing the data, in case
-                                                                        // a line gets moved due to word wrap
+            textStorage->set ({ insertIndex, insertIndex }, text, font, colour);
+            caretState.updateEdge();
 
-            int index = 0;
-            int nextIndex = 0;
+            repaintText ({ insertIndex, getTotalNumChars() }); // must do this before and after changing the data, in case
+                                                               // a line gets moved due to word wrap
 
-            for (int i = 0; i < sections.size(); ++i)
-            {
-                nextIndex = index + sections.getUnchecked (i)->getTotalLength();
-
-                if (insertIndex == index)
-                {
-                    sections.insert (i, new UniformTextSection (text, font, colour, passwordCharacter));
-                    break;
-                }
-                else if (insertIndex > index && insertIndex < nextIndex)
-                {
-                    splitSection (i, insertIndex - index);
-                    sections.insert (i + 1, new UniformTextSection (text, font, colour, passwordCharacter));
-                    break;
-                }
-
-                index = nextIndex;
-            }
-
-            if (nextIndex == insertIndex)
-                sections.add (new UniformTextSection (text, font, colour, passwordCharacter));
-
-            coalesceSimilarSections();
             totalNumChars = -1;
             valueTextNeedsUpdating = true;
 
-            updateTextHolderSize();
+            checkLayout();
             moveCaretTo (caretPositionToMoveTo, false);
 
-            repaintText (Range<int> (insertIndex, getTotalNumChars()));
+            repaintText ({ insertIndex, getTotalNumChars() });
         }
     }
 }
 
-void TextEditor::reinsert (const int insertIndex, const OwnedArray<UniformTextSection>& sectionsToInsert)
+void TextEditor::reinsert (const TextEditorStorageChunks& chunks)
 {
-    int index = 0;
-    int nextIndex = 0;
-
-    for (int i = 0; i < sections.size(); ++i)
-    {
-        nextIndex = index + sections.getUnchecked (i)->getTotalLength();
-
-        if (insertIndex == index)
-        {
-            for (int j = sectionsToInsert.size(); --j >= 0;)
-                sections.insert (i, new UniformTextSection (*sectionsToInsert.getUnchecked(j)));
-
-            break;
-        }
-        else if (insertIndex > index && insertIndex < nextIndex)
-        {
-            splitSection (i, insertIndex - index);
-
-            for (int j = sectionsToInsert.size(); --j >= 0;)
-                sections.insert (i + 1, new UniformTextSection (*sectionsToInsert.getUnchecked(j)));
-
-            break;
-        }
-
-        index = nextIndex;
-    }
-
-    if (nextIndex == insertIndex)
-    {
-        for (int j = 0; j < sectionsToInsert.size(); ++j)
-            sections.add (new UniformTextSection (*sectionsToInsert.getUnchecked(j)));
-    }
-
-    coalesceSimilarSections();
+    textStorage->addChunks (chunks);
     totalNumChars = -1;
     valueTextNeedsUpdating = true;
 }
 
-void TextEditor::remove (Range<int> range, UndoManager* const um, const int caretPositionToMoveTo)
+void TextEditor::remove (Range<int> range,
+                         UndoManager* const um,
+                         const int caretPositionToMoveTo,
+                         TextEditorStorageChunks* removedOut)
 {
+    using namespace detail;
+
     if (! range.isEmpty())
     {
-        int index = 0;
-
-        for (int i = 0; i < sections.size(); ++i)
-        {
-            const int nextIndex = index + sections.getUnchecked(i)->getTotalLength();
-
-            if (range.getStart() > index && range.getStart() < nextIndex)
-            {
-                splitSection (i, range.getStart() - index);
-                --i;
-            }
-            else if (range.getEnd() > index && range.getEnd() < nextIndex)
-            {
-                splitSection (i, range.getEnd() - index);
-                --i;
-            }
-            else
-            {
-                index = nextIndex;
-
-                if (index > range.getEnd())
-                    break;
-            }
-        }
-
-        index = 0;
-
         if (um != nullptr)
         {
-            Array<UniformTextSection*> removedSections;
-
-            for (int i = 0; i < sections.size(); ++i)
-            {
-                if (range.getEnd() <= range.getStart())
-                    break;
-
-                UniformTextSection* const section = sections.getUnchecked (i);
-
-                const int nextIndex = index + section->getTotalLength();
-
-                if (range.getStart() <= index && range.getEnd() >= nextIndex)
-                    removedSections.add (new UniformTextSection (*section));
-
-                index = nextIndex;
-            }
-
             if (um->getNumActionsInCurrentTransaction() > TextEditorDefs::maxActionsPerTransaction)
                 newTransaction();
 
-            um->perform (new RemoveAction (*this, range, caretPosition,
-                                           caretPositionToMoveTo, removedSections));
+            um->perform (new RemoveAction (*this, range, caretState.getPosition(),
+                                           caretPositionToMoveTo));
         }
         else
         {
-            Range<int> remainingRange (range);
+            textStorage->remove (asInt64Range (range), removedOut);
+            caretState.updateEdge();
 
-            for (int i = 0; i < sections.size(); ++i)
-            {
-                UniformTextSection* const section = sections.getUnchecked (i);
-
-                const int nextIndex = index + section->getTotalLength();
-
-                if (remainingRange.getStart() <= index && remainingRange.getEnd() >= nextIndex)
-                {
-                    sections.remove (i);
-
-                    remainingRange.setEnd (remainingRange.getEnd() - (nextIndex - index));
-                    if (remainingRange.isEmpty())
-                        break;
-
-                    --i;
-                }
-                else
-                {
-                    index = nextIndex;
-                }
-            }
-
-            coalesceSimilarSections();
             totalNumChars = -1;
             valueTextNeedsUpdating = true;
 
+            checkLayout();
             moveCaretTo (caretPositionToMoveTo, false);
 
-            repaintText (Range<int> (range.getStart(), getTotalNumChars()));
+            repaintText ({ range.getStart(), getTotalNumChars() });
         }
     }
 }
@@ -2351,42 +2145,12 @@ void TextEditor::remove (Range<int> range, UndoManager* const um, const int care
 //==============================================================================
 String TextEditor::getText() const
 {
-    MemoryOutputStream mo;
-    mo.preallocate ((size_t) getTotalNumChars());
-
-    for (int i = 0; i < sections.size(); ++i)
-        sections.getUnchecked (i)->appendAllText (mo);
-
-    return mo.toUTF8();
+    return textStorage->getText();
 }
 
 String TextEditor::getTextInRange (const Range<int>& range) const
 {
-    if (range.isEmpty())
-        return String();
-
-    MemoryOutputStream mo;
-    mo.preallocate ((size_t) jmin (getTotalNumChars(), range.getLength()));
-
-    int index = 0;
-
-    for (int i = 0; i < sections.size(); ++i)
-    {
-        const UniformTextSection* const s = sections.getUnchecked (i);
-        const int nextIndex = index + s->getTotalLength();
-
-        if (range.getStart() < nextIndex)
-        {
-            if (range.getEnd() <= index)
-                break;
-
-            s->appendSubstring (mo, range - index);
-        }
-
-        index = nextIndex;
-    }
-
-    return mo.toUTF8();
+    return textStorage->getTextInRange (asInt64Range (range));
 }
 
 String TextEditor::getHighlightedText() const
@@ -2396,15 +2160,7 @@ String TextEditor::getHighlightedText() const
 
 int TextEditor::getTotalNumChars() const
 {
-    if (totalNumChars < 0)
-    {
-        totalNumChars = 0;
-
-        for (int i = sections.size(); --i >= 0;)
-            totalNumChars += sections.getUnchecked (i)->getTotalLength();
-    }
-
-    return totalNumChars;
+    return (int) textStorage->getTotalNumChars();
 }
 
 bool TextEditor::isEmpty() const
@@ -2412,61 +2168,86 @@ bool TextEditor::isEmpty() const
     return getTotalNumChars() == 0;
 }
 
-void TextEditor::getCharPosition (const int index, float& cx, float& cy, float& lineHeight) const
+float TextEditor::getJustificationOffsetX() const
 {
-    const float wordWrapWidth = getWordWrapWidth();
+    const auto bottomRightX = (float) getMaximumTextWidth();
 
-    if (wordWrapWidth > 0 && sections.size() > 0)
-    {
-        Iterator i (sections, wordWrapWidth, passwordCharacter);
+    if (justification.testFlags (Justification::horizontallyCentred)) return jmax (0.0f, bottomRightX * 0.5f);
+    if (justification.testFlags (Justification::right))               return jmax (0.0f, bottomRightX);
 
-        i.getCharPosition (index, cx, cy, lineHeight);
-    }
-    else
-    {
-        cx = cy = 0;
-        lineHeight = currentFont.getHeight();
-    }
+    return 0.0f;
 }
 
-int TextEditor::indexAtPosition (const float x, const float y)
+TextEditor::CaretEdge TextEditor::getDefaultCursorEdge() const
 {
-    const float wordWrapWidth = getWordWrapWidth();
+    return { { getJustificationOffsetX(), 0.0f }, currentFont.getHeight() * lineSpacing };
+}
 
-    if (wordWrapWidth > 0)
+TextEditor::CaretEdge TextEditor::getCursorEdge (const CaretState& tempCaret) const
+{
+    const auto visualIndex = tempCaret.getVisualIndex();
+    jassert (0 <= visualIndex && visualIndex <= getTotalNumChars());
+
+    if (getWordWrapWidth() <= 0)
+        return { {}, currentFont.getHeight() };
+
+    if (textStorage->isEmpty())
+        return getDefaultCursorEdge();
+
+    if (visualIndex == getTotalNumChars())
     {
-        Iterator i (sections, wordWrapWidth, passwordCharacter);
+        const auto& lastParagraph = textStorage->back().value;
 
-        while (i.next())
-        {
-            if (i.lineY + i.lineHeight > y)
-            {
-                if (i.lineY > y)
-                    return jmax (0, i.indexInText - 1);
-
-                if (i.atomX >= x)
-                    return i.indexInText;
-
-                if (x < i.atomRight)
-                    return i.xToIndex (x);
-            }
-        }
+        return { { getJustificationOffsetX(), lastParagraph->getTop() + lastParagraph->getHeight() },
+                 currentFont.getHeight() * lineSpacing };
     }
 
-    return getTotalNumChars();
+    return getTextSelectionEdge (visualIndex, tempCaret.getEdge());
+}
+
+int TextEditor::indexAtPosition (float x, float y) const
+{
+    y = std::max (0.0f, y);
+
+    if (getWordWrapWidth() <= 0)
+        return getTotalNumChars();
+
+    auto paragraphIt = textStorage->begin();
+    float paragraphTop = 0.0f;
+
+    while (paragraphIt != textStorage->end())
+    {
+        auto& paragraph = paragraphIt->value;
+        const auto paragraphBottom = paragraphTop + paragraph->getHeight();
+
+        if (paragraphTop <= y && y < paragraphBottom)
+            break;
+
+        if (y < paragraphTop)
+            return {};
+
+        paragraphTop = paragraphBottom;
+        ++paragraphIt;
+    }
+
+    if (paragraphIt == textStorage->end())
+        return getTotalNumChars();
+
+    auto& shapedText = paragraphIt->value->getShapedText();
+    return (int) (shapedText.getTextIndexForCaret ({ x, y - paragraphTop }) + paragraphIt->range.getStart());
 }
 
 //==============================================================================
 int TextEditor::findWordBreakAfter (const int position) const
 {
-    const String t (getTextInRange (Range<int> (position, position + 512)));
-    const int totalLength = t.length();
+    auto t = getTextInRange ({ position, position + 512 });
+    auto totalLength = t.length();
     int i = 0;
 
     while (i < totalLength && CharacterFunctions::isWhitespace (t[i]))
         ++i;
 
-    const int type = TextEditorDefs::getCharacterCategory (t[i]);
+    auto type = TextEditorDefs::getCharacterCategory (t[i]);
 
     while (i < totalLength && type == TextEditorDefs::getCharacterCategory (t[i]))
         ++i;
@@ -2482,8 +2263,8 @@ int TextEditor::findWordBreakBefore (const int position) const
     if (position <= 0)
         return 0;
 
-    const int startOfBuffer = jmax (0, position - 512);
-    const String t (getTextInRange (Range<int> (startOfBuffer, position)));
+    auto startOfBuffer = jmax (0, position - 512);
+    auto t = getTextInRange ({ startOfBuffer, position });
 
     int i = position - startOfBuffer;
 
@@ -2492,7 +2273,7 @@ int TextEditor::findWordBreakBefore (const int position) const
 
     if (i > 0)
     {
-        const int type = TextEditorDefs::getCharacterCategory (t [i - 1]);
+        auto type = TextEditorDefs::getCharacterCategory (t [i - 1]);
 
         while (i > 0 && type == TextEditorDefs::getCharacterCategory (t [i - 1]))
             --i;
@@ -2502,29 +2283,154 @@ int TextEditor::findWordBreakBefore (const int position) const
     return startOfBuffer + i;
 }
 
-
 //==============================================================================
-void TextEditor::splitSection (const int sectionIndex, const int charToSplitAt)
+TextEditor::CaretState::CaretState (const TextEditor* ownerIn)
+    : owner { *ownerIn }
 {
-    jassert (sections[sectionIndex] != nullptr);
-
-    sections.insert (sectionIndex + 1,
-                     sections.getUnchecked (sectionIndex)->split (charToSplitAt, passwordCharacter));
+    updateEdge();
 }
 
-void TextEditor::coalesceSimilarSections()
+void TextEditor::CaretState::setPosition (int newPosition)
 {
-    for (int i = 0; i < sections.size() - 1; ++i)
-    {
-        UniformTextSection* const s1 = sections.getUnchecked (i);
-        UniformTextSection* const s2 = sections.getUnchecked (i + 1);
+    if (std::exchange (position, newPosition) != newPosition)
+        updateEdge();
+}
 
-        if (s1->font == s2->font
-             && s1->colour == s2->colour)
-        {
-            s1->append (*s2, passwordCharacter);
-            sections.remove (i + 1);
-            --i;
-        }
+void TextEditor::CaretState::setPreferredEdge (TextEditor::Edge newEdge)
+{
+    if (std::exchange (preferredEdge, newEdge) != newEdge)
+        updateEdge();
+}
+
+int TextEditor::CaretState::getVisualIndex() const
+{
+    if (edge == Edge::leading)
+        return position;
+
+    return position - 1;
+}
+
+TextEditor::CaretState TextEditor::CaretState::withPosition (int newPosition) const
+{
+    auto copy = *this;
+    copy.setPosition (newPosition);
+    return copy;
+}
+
+TextEditor::CaretState TextEditor::CaretState::withPreferredEdge (Edge newEdge) const
+{
+    auto copy = *this;
+    copy.setPreferredEdge (newEdge);
+    return copy;
+}
+
+void TextEditor::CaretState::updateEdge()
+{
+    // The position can be temporarily outside the current text's bounds. It's the TextEditor's
+    // responsibility to update the caret position after editing operations.
+    const auto clampedPosition = std::clamp (position, 0, owner.getTotalNumChars());
+
+    if (clampedPosition == 0)
+    {
+        edge = Edge::leading;
+    }
+    else if (owner.getText()[clampedPosition - 1] == '\n')
+    {
+        edge = Edge::leading;
+    }
+    else if (clampedPosition == owner.getTotalNumChars())
+    {
+        edge = Edge::trailing;
+    }
+    else
+    {
+        edge = preferredEdge;
     }
 }
+
+//==============================================================================
+class TextEditor::EditorAccessibilityHandler final : public AccessibilityHandler
+{
+public:
+    explicit EditorAccessibilityHandler (TextEditor& textEditorToWrap)
+        : AccessibilityHandler (textEditorToWrap,
+                                textEditorToWrap.isReadOnly() ? AccessibilityRole::staticText : AccessibilityRole::editableText,
+                                {},
+                                { std::make_unique<TextEditorTextInterface> (textEditorToWrap) }),
+          textEditor (textEditorToWrap)
+    {
+    }
+
+    String getHelp() const override  { return textEditor.getTooltip(); }
+
+private:
+    class TextEditorTextInterface final : public AccessibilityTextInterface
+    {
+    public:
+        explicit TextEditorTextInterface (TextEditor& editor)
+            : textEditor (editor)
+        {
+        }
+
+        bool isDisplayingProtectedText() const override      { return textEditor.getPasswordCharacter() != 0; }
+        bool isReadOnly() const override                     { return textEditor.isReadOnly(); }
+
+        int getTotalNumCharacters() const override           { return textEditor.getText().length(); }
+        Range<int> getSelection() const override             { return textEditor.getHighlightedRegion(); }
+
+        void setSelection (Range<int> r) override
+        {
+            textEditor.setHighlightedRegion (r);
+        }
+
+        String getText (Range<int> r) const override
+        {
+            if (isDisplayingProtectedText())
+                return String::repeatedString (String::charToString (textEditor.getPasswordCharacter()),
+                                               getTotalNumCharacters());
+
+            return textEditor.getTextInRange (r);
+        }
+
+        void setText (const String& newText) override
+        {
+            textEditor.setText (newText);
+        }
+
+        int getTextInsertionOffset() const override          { return textEditor.getCaretPosition(); }
+
+        RectangleList<int> getTextBounds (Range<int> textRange) const override
+        {
+            auto localRects = textEditor.getTextBounds (textRange);
+            RectangleList<int> globalRects;
+
+            std::for_each (localRects.begin(), localRects.end(),
+                           [&] (const Rectangle<int>& r) { globalRects.add (textEditor.localAreaToGlobal (r)); });
+
+            return globalRects;
+        }
+
+        int getOffsetAtPoint (Point<int> point) const override
+        {
+            return textEditor.getTextIndexAt (textEditor.getLocalPoint (nullptr, point));
+        }
+
+    private:
+        TextEditor& textEditor;
+
+        //==============================================================================
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TextEditorTextInterface)
+    };
+
+    TextEditor& textEditor;
+
+    //==============================================================================
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EditorAccessibilityHandler)
+};
+
+std::unique_ptr<AccessibilityHandler> TextEditor::createAccessibilityHandler()
+{
+    return std::make_unique<EditorAccessibilityHandler> (*this);
+}
+
+} // namespace juce

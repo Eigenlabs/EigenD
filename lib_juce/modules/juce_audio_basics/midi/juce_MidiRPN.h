@@ -1,34 +1,45 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_MIDIRPNDETECTOR_H_INCLUDED
-#define JUCE_MIDIRPNDETECTOR_H_INCLUDED
+namespace juce
+{
 
-
-//==========================================================================
+//==============================================================================
 /** Represents a MIDI RPN (registered parameter number) or NRPN (non-registered
     parameter number) message.
+
+    @tags{Audio}
 */
 struct MidiRPNMessage
 {
@@ -62,49 +73,63 @@ struct MidiRPNMessage
     LSB/MSB can be sent/received in either order and must both come before the
     parameter value; for the parameter value, LSB always has to be sent/received
     before the value MSB, otherwise it will be treated as 7-bit (MSB only).
+
+    @tags{Audio}
 */
 class JUCE_API  MidiRPNDetector
 {
 public:
     /** Constructor. */
-    MidiRPNDetector() noexcept;
+    MidiRPNDetector() noexcept = default;
 
     /** Destructor. */
-    ~MidiRPNDetector() noexcept;
+    ~MidiRPNDetector() noexcept = default;
 
     /** Resets the RPN detector's internal state, so that it forgets about
         previously received MIDI CC messages.
     */
     void reset() noexcept;
 
-    //==========================================================================
-    /** Takes the next in a stream of incoming MIDI CC messages and returns true
-        if it forms the last of a sequence that makes an RPN or NPRN.
-
-        If this returns true, then the RPNMessage object supplied will be
-        filled-out with the message's details.
-        (If it returns false then the RPNMessage object will be unchanged).
-    */
+    //==============================================================================
+    /** @see tryParse() */
+    [[deprecated ("Use tryParse() instead")]]
     bool parseControllerMessage (int midiChannel,
                                  int controllerNumber,
                                  int controllerValue,
                                  MidiRPNMessage& result) noexcept;
 
+    /** Takes the next in a stream of incoming MIDI CC messages and returns
+        a MidiRPNMessage if the current message produces a well-formed RPN or NRPN.
+
+        Note that senders are expected to send the MSB before the LSB, but senders are
+        not required to send a LSB at all. Therefore, tryParse() will return a non-null
+        optional on all MSB messages (provided a parameter number has been set), and will
+        also return a non-null optional for each LSB that follows the initial MSB.
+
+        This behaviour allows senders to transmit a single MSB followed by multiple LSB
+        messages to facilitate fine-tuning of parameters.
+
+        The result of parsing a MSB will always be a 7-bit value.
+        The result of parsing a LSB that follows an MSB will always be a 14-bit value.
+    */
+    std::optional<MidiRPNMessage> tryParse (int midiChannel,
+                                            int controllerNumber,
+                                            int controllerValue);
+
 private:
-    //==========================================================================
+    //==============================================================================
     struct ChannelState
     {
-        ChannelState() noexcept;
-        bool handleController (int channel, int controllerNumber,
-                               int value, MidiRPNMessage&) noexcept;
+        std::optional<MidiRPNMessage> handleController (int channel, int controllerNumber,
+                                                        int value) noexcept;
         void resetValue() noexcept;
-        bool sendIfReady (int channel, MidiRPNMessage&) noexcept;
+        std::optional<MidiRPNMessage> sendIfReady (int channel) noexcept;
 
-        uint8 parameterMSB, parameterLSB, valueMSB, valueLSB;
-        bool isNRPN;
+        uint8 parameterMSB = 0xff, parameterLSB = 0xff, valueMSB = 0xff, valueLSB = 0xff;
+        bool isNRPN = false;
     };
 
-    //==========================================================================
+    //==============================================================================
     ChannelState states[16];
 
     JUCE_LEAK_DETECTOR (MidiRPNDetector)
@@ -116,15 +141,17 @@ private:
     or NRPN message.
 
     This sequence (as a MidiBuffer) can then be directly sent to a MidiOutput.
+
+    @tags{Audio}
 */
 class JUCE_API  MidiRPNGenerator
 {
 public:
-    //==========================================================================
+    //==============================================================================
     /** Generates a MIDI sequence representing the given RPN or NRPN message. */
     static MidiBuffer generate (MidiRPNMessage message);
 
-    //==========================================================================
+    //==============================================================================
     /** Generates a MIDI sequence representing an RPN or NRPN message with the
         given parameters.
 
@@ -139,7 +166,7 @@ public:
 
         @param use14BitValue     If true (default), the value will have 14-bit precision
                                  (two MIDI bytes). If false, instead the value will have
-                                 7-bit presision (a single MIDI byte).
+                                 7-bit precision (a single MIDI byte).
     */
     static MidiBuffer generate (int channel,
                                 int parameterNumber,
@@ -148,5 +175,4 @@ public:
                                 bool use14BitValue = true);
 };
 
-
-#endif // JUCE_MIDIRPNDETECTOR_H_INCLUDED
+} // namespace juce
