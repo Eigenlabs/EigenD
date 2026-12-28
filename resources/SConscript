@@ -25,7 +25,9 @@ if env['IS_WINDOWS']:
     env.PiBinaryDLL('openwindev',package='eigend')
     env.PiRuntime('eigend')
 
-env.PiBinaryDLL('pico_decoder_1_0_0',package='eigend')
+if env['HAS_PICO']:
+    env.PiBinaryDLL('pico_decoder_1_0_0',package='eigend')
+
 env.PiResources('firmware','*.ihx',package='eigend')
 env.PiResources('firmware','*.mcs',package='eigend')
 env.PiResources('firmware','*.bin',package='eigend')

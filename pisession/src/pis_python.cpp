@@ -46,12 +46,6 @@
 
 #include "pis_python.h"
 
-#if PY_VERSION_HEX >= 0x02050000
-    typedef Py_ssize_t my_ssize_t;
-#else
-    typedef int my_ssize_t;
-#endif
-
 namespace
 {
     class interp_t : public pisession::interpreter_it
@@ -59,12 +53,16 @@ namespace
         public:
             interp_t(const char *zip, const char *boot, const char *setup): tstate_(0)
             {
-                PyEval_AcquireLock();
+                // creating an interpreter needs a current thread state to start from
+                PyGILState_STATE gs = PyGILState_Ensure();
+                PyThreadState *caller = PyThreadState_Get();
+
                 tstate_ = Py_NewInterpreter();
 
-                bool ok = initPython(zip,boot,setup);
+                bool ok = tstate_ && initPython(zip,boot,setup);
 
-                PyEval_ReleaseThread(tstate_);
+                PyThreadState_Swap(caller);
+                PyGILState_Release(gs);
 
                 if(!ok)
                 {
@@ -89,8 +87,7 @@ namespace
                 if(tstate_)
                 {
                     PyEval_AcquireThread(tstate_);
-                    Py_EndInterpreter(tstate_);
-                    PyEval_ReleaseLock();
+                    Py_EndInterpreter(tstate_); // also releases the lock
                 }
             }
 
@@ -100,7 +97,7 @@ namespace
 
                 if(!(sys=PyImport_AddModule("sys"))) goto err;
                 if(!(spath=PyObject_GetAttrString(sys,"path"))) goto err;
-                if(!(ppath = PyString_FromString(zip))) goto err;
+                if(!(ppath = PyUnicode_FromString(zip))) goto err;
 
                 PyList_Append(spath,ppath);
 
@@ -169,13 +166,13 @@ namespace
 
                 interp_->enter();
 
-                if(!(pyname = PyString_FromString(name))) goto err;
+                if(!(pyname = PyUnicode_FromString(name))) goto err;
                 if(!(module = PyImport_ImportModule((char *)agent))) goto err;
                 if(!(func = PyObject_GetAttrString(module,"main")) || !PyCallable_Check(func)) goto err;
                 if(!(unload = PyObject_GetAttrString(module,"unload")) || !PyCallable_Check(unload)) goto err;
                 if(!(fini = PyObject_GetAttrString(module,"fini")) || !PyCallable_Check(fini)) goto err;
                 if(!(args = PyTuple_New(2))) goto err;
-                if(!(env = PyCObject_FromVoidPtr(env_.entity(),0))) goto err;
+                if(!(env = PyCapsule_New(env_.entity(),"bct_entity_t",0))) goto err;
 
                 PyTuple_SetItem(args,0,env); Py_INCREF(env);
                 PyTuple_SetItem(args,1,pyname); Py_INCREF(pyname);
@@ -215,7 +212,7 @@ namespace
 
             std::string __unload()
             {
-                PyObject *env = PyCObject_FromVoidPtr(env_.entity(),0);
+                PyObject *env = PyCapsule_New(env_.entity(),"bct_entity_t",0);
                 PyObject *args = PyTuple_New(2);
                 PyTuple_SetItem(args,0,env);
                 PyTuple_SetItem(args,1,python_); Py_INCREF(python_);
@@ -229,11 +226,11 @@ namespace
                     return "";
                 }
 
-                my_ssize_t rvl;
-                char *rvs;
+                Py_ssize_t rvl;
+                const char *rvs = PyUnicode_AsUTF8AndSize(rv,&rvl);
                 std::string rrv;
 
-                if(PyString_AsStringAndSize(rv,&rvs,&rvl)>=0)
+                if(rvs)
                 {
                     rrv=std::string(rvs,rvl);
                 }

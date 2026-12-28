@@ -19,44 +19,42 @@
 #
 
 import sys
-import distutils.sysconfig
+import sysconfig
 import os.path
 
-cv = distutils.sysconfig.get_config_vars()
+cv = sysconfig.get_config_vars()
 
 def do_win32():
     executable = sys.executable
-    incpath = distutils.sysconfig.get_python_inc(False)
-    libpath = os.path.join(distutils.sysconfig.PREFIX,'libs')
-    return (executable,incpath,libpath,'Python26','',sys.prefix)
+    incpath = sysconfig.get_path('include')
+    libpath = os.path.join(sys.base_prefix,'libs')
+    library = 'python'+cv['py_version_nodot']
+    return (executable,incpath,libpath,library,'',sys.prefix)
 
 def do_nonframework():
     executable = sys.executable
-    version = 'python'+cv['VERSION']
-    incpath = distutils.sysconfig.get_python_inc(False)
-    library = version
-    libpath = os.path.join(distutils.sysconfig.PREFIX,'lib',version,'config')
+    incpath = sysconfig.get_path('include')
+    library = 'python'+cv['LDVERSION']
+    # without a shared libpython, the static one lives in LIBPL
+    libpath = cv['LIBDIR'] if cv['Py_ENABLE_SHARED'] else cv['LIBPL']
     return (executable,incpath,libpath,library,'',sys.prefix)
 
 def do_framework():
     executable = sys.executable
     framework = os.path.join(cv['PYTHONFRAMEWORKPREFIX'],cv['PYTHONFRAMEWORKDIR'],'Versions',cv['VERSION'])
-    incpath = distutils.sysconfig.get_python_inc(False)
+    incpath = sysconfig.get_path('include')
     library = ''
     libpath = ''
-    link = os.path.join(framework,'Python')
-    wexecutable = os.path.join(framework,'Resources','Python.app','Contents','MacOS','Python')
+    link = os.path.join(framework,cv['PYTHONFRAMEWORK'])
     return (executable,incpath,libpath,library,link,sys.prefix)
 
 def do_detect():
     if sys.platform == 'win32':
         return do_win32()
 
-    if cv.has_key('PYTHONFRAMEWORK'):
-        framework = cv['PYTHONFRAMEWORK']
-        if framework:
-            return do_framework()
+    if cv.get('PYTHONFRAMEWORK'):
+        return do_framework()
+
     return do_nonframework()
 
-print ';'.join(do_detect())
-
+print(';'.join(do_detect()))

@@ -20,44 +20,34 @@
 
 
 import sys
-import re
-import string
-import types
-import copy
 import os.path
 
-sys.path.append(os.path.dirname(os.path.dirname(__file__)))
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from pip_cmd import process,expand,error
-
-from error import PipError
+from pip_cmd import process,expand
+from pip_cmd.error import PipError
 
 def get_template():
-    if '__loader__' in globals():
-        d = os.path.join(os.path.dirname(__file__),'template')
-        return __loader__.get_data(d)
-    else:
-        d = os.path.join(os.path.dirname(__file__),'template')
-        return open(d).read()
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'template'),encoding='utf-8') as template:
+        return template.read()
 
 def generate(module, ifile, ofile, path):
     tree=process.process(path,module,ifile)
     text=expand.expand(get_template(),tree)
 
-    output=file(ofile,"w")
-    output.write(text)
-    output.close()
+    with open(ofile,"w",encoding="utf-8") as output:
+        output.write(text)
 
 def cli():
     if len(sys.argv) < 4:
-        print "usage: pip module in-file out-file [includes]"
+        print("usage: pip module in-file out-file [includes]")
         sys.exit(-1)
 
     try:
         generate(sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4:])
         sys.exit(0)
-    except PipError,e:
-        print e
+    except PipError as e:
+        print(e)
 
     sys.exit(-1)
         

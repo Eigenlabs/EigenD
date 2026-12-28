@@ -2,12 +2,13 @@
 
 @if "%TOOLS%" == "" set TOOLS=tools
 
-if "%ProgramFiles(x86)%" == "" goto x86
-    @"C:\Program Files (x86)\Eigenlabs\runtime-1.0.0\Python26\python" %TOOLS%\scons.py -f %TOOLS%\SConstruct %1 %2 %3 %4 %5
+@rem set PI_PYTHON to build with a particular 32 bit python 3
+if "%PI_PYTHON%" == "" goto launcher
+    @"%PI_PYTHON%" %TOOLS%\scons.py -f %TOOLS%\SConstruct %1 %2 %3 %4 %5
     goto done
 
-:x86
-    @"C:\Program Files\Eigenlabs\runtime-1.0.0\Python26\python" %TOOLS%\scons.py -f %TOOLS%\SConstruct %1 %2 %3 %4 %5
+:launcher
+    @py -3-32 %TOOLS%\scons.py -f %TOOLS%\SConstruct %1 %2 %3 %4 %5
     goto done
 
 :done

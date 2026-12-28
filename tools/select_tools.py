@@ -44,32 +44,26 @@ def posix_Linux_i686():
     import linux_tools
     env = linux_tools.PiLinuxEnvironment('linux-86')
     env.Replace(IS_LINUX_86=True)
+    env.Replace(HAS_PICO=True)
+    return env
+
+def posix_Darwin_arm64():
+    import darwin_tools
+    env = darwin_tools.PiDarwinEnvironment('macosx-arm64','arm64')
+    env.Replace(IS_MACOSX_ARM64=True)
     return env
 
 def posix_Darwin_x86_64():
     import darwin_tools
-    env = darwin_tools.PiDarwinEnvironment('macosx-i386')
-    env.Replace(IS_MACOSX_86=True)
-    return env
-
-def posix_Darwin_i386():
-    import darwin_tools
-    env = darwin_tools.PiDarwinEnvironment('macosx-i386')
-    env.Replace(IS_MACOSX_86=True)
-    return env
-
-def posix_Darwin_Power_Macintosh():
-    import darwin_tools
-    env = darwin_tools.PiDarwinEnvironment('macosx-ppc')
-    env.Replace(IS_BIGENDIAN=True)
-    env.Replace(IS_MACOSX_PPC32=True)
+    env = darwin_tools.PiDarwinEnvironment('macosx-x86-64','x86_64')
+    env.Replace(IS_MACOSX_8664=True)
     return env
 
 def posix():
     from posix import uname
     p = ('posix_'+uname()[0]+'_'+uname()[4]).replace(' ','_')
 
-    if globals().has_key(p):
+    if p in globals():
         return globals()[p]()
 
     raise RuntimeError("unsupported posix platform %s" % p)
@@ -80,10 +74,10 @@ def win32():
     return env
 
 darwin=posix
-linux2=posix
+linux=posix
 
 def select():
-    if globals().has_key(sys.platform):
+    if sys.platform in globals():
         return globals()[sys.platform]()
 
     raise RuntimeError("unsupported platform %s" % sys.platform)

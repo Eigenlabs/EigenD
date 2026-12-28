@@ -24,7 +24,8 @@ import select_tools
 
 from os.path import join,dirname
 
-EnsureSConsVersion(0,96,91)
+EnsurePythonVersion(3,12)
+EnsureSConsVersion(4,0)
 
 master_env = select_tools.select()
 master_env.Initialise()
@@ -42,7 +43,14 @@ for root,dirs,files in os.walk('.'):
         env=master_env.Clone()
         SConscript(join(master_env.subst('$TMPDIR'),root,'SConscript.first'))
 
+pico_packages = ('lib_pico','lib_micro','plg_pkbd','plg_ukbd')
+
 for root,dirs,files in os.walk('.'):
+    if root == '.':
+        dirs[:] = sorted(d for d in dirs if d not in ('.git','tmp'))
+        if not master_env['HAS_PICO']:
+            dirs[:] = [d for d in dirs if d not in pico_packages]
+
     if 'SConscript' in files:
         env=master_env.Clone()
         SConscript(join(master_env.subst('$TMPDIR'),root,'SConscript'), exports='env')
@@ -56,8 +64,8 @@ if master_env.Detect('exctags'): ctags='exctags'
 if master_env.Detect('exuberant-ctags'): ctags='exuberant-ctags'
 
 if ctags and not os.getenv('PI_NOTAGS'):
-    srcfiles1 = map(dirname,glob.glob(join('*','SConscript')))
-    srcfiles2 = map(dirname,glob.glob(join('*','*','SConscript')))
+    srcfiles1 = [dirname(f) for f in glob.glob(join('*','SConscript'))]
+    srcfiles2 = [dirname(f) for f in glob.glob(join('*','*','SConscript'))]
     tags = master_env.Command('#tags',[],ctags+' --langdef=pip --langmap=pip:.pip --extra=+fq --c-kinds=+pxvtmdc --recurse %s' % ' '.join(srcfiles1+srcfiles2))
     master_env.AlwaysBuild(tags)
     master_env.Alias('target-default',tags)

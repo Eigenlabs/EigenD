@@ -96,4 +96,5 @@ ejuce_env.PiSharedLibrary('ejuce',ejuce_files,libraries=ejuce_libraries,package=
 epython_env = env.Clone()
 epython_files = Split('epython.cpp')
 epython_libraries = Split('pia pie pic')
-epython_env.PiSharedLibrary('epython',epython_files,libraries=epython_libraries,package='eigend')
+# epython embeds Python and has not been moved to Python 3 yet, so target-native leaves it out
+epython_env.PiSharedLibrary('epython',epython_files,libraries=epython_libraries,package='eigend',native=False)

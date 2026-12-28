@@ -18,7 +18,7 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-class PipError:
+class PipError(Exception):
     def __init__(self,msg):
         self.msg = msg
 

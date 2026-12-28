@@ -79,8 +79,26 @@ class PiGenericEnvironment(SCons.Environment.Environment):
             l.add_user(target)
 
     def __libs_fixup(self):
-        for l in self.shared.shlibmap.itervalues():
+        for l in self.shared.shlibmap.values():
             l.fixup(self)
+
+    def add_native(self,nodes,libnames):
+        self.shared.native.append((nodes,libnames))
+
+    def __needs_juce(self,libnames,seen=()):
+        for libname in libnames:
+            if libname == 'pijuce':
+                return True
+            if libname not in seen and self.__needs_juce(self.get_shlib(libname).deps,seen+(libname,)):
+                return True
+        return False
+
+    # target-native is every library and python binding that can be built
+    # without JUCE, and without the rest of the python code
+    def __native_fixup(self):
+        for (nodes,libnames) in self.shared.native:
+            if not self.__needs_juce(libnames):
+                self.Alias('target-native',nodes)
 
     def __runtime_fixup(self):
         r = self.shared.runtime
@@ -102,10 +120,10 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 
         def action(target,source,env):
             t = target[0].abspath
-            outp = file(t,"w")
+            outp = open(t,"w",encoding="utf-8")
             outp.write(source[0].value)
             outp.close()
-            os.chmod(t,0755)
+            os.chmod(t,0o755)
 
         run_exp = self.Command(join(self['EXPDIR'],target),self.Value(text),action)
 
@@ -115,7 +133,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
             root1 = e2.subst('$HDRSTAGEDIR')
             e2.Install(root1,run_exp)
 
-    def PiSharedLibrary(self,target,sources,libraries={},package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False):
+    def PiSharedLibrary(self,target,sources,libraries={},package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False,native=True):
         env = self.Clone()
         env.Append(PILIBS=libraries)
         env.Append(CCFLAGS='-DBUILDING_%s' % target.upper())
@@ -135,6 +153,8 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 
         env.addlibuser(bin_library[0],libraries)
         env.addlibname(run_library[0],target,dependencies=libraries)
+        if native:
+            env.add_native(run_library,[target])
 
         if package:
             env.set_package(package)
@@ -157,7 +177,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 
     def clear_dir(self,var):
         path = self.Dir(self[var]).abspath
-        print 'clearing',path
+        print('clearing',path)
         shutil.rmtree(path, ignore_errors=True)
         self.safe_mkdir(path)
 
@@ -168,11 +188,12 @@ class PiGenericEnvironment(SCons.Environment.Environment):
     def Finalise(self):
         self.__libs_fixup()
         self.__runtime_fixup()
+        self.__native_fixup()
 
         if not self.shared.release:
             raise RuntimeError('PiRelease not called')
 
-        print "building release",self.subst('$PI_RELEASE'),'compatible with',self.subst('$PI_COMPATIBLE')
+        print("building release",self.subst('$PI_RELEASE'),'compatible with',self.subst('$PI_COMPATIBLE'))
 
         for (k,v) in self.shared.agent_groups.items():
             self.__build_manifest(k,v[0],v[1],v[2])
@@ -245,6 +266,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         self.shared.collections = {}
         self.shared.lib_pkgs = {}
         self.shared.py_pkgs = {}
+        self.shared.native = []
         self.shared.runtime = []
         self.shared.runtime_user = []
         self.shared.organisation = 'Eigenlabs'
@@ -254,7 +276,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 
         self.__getpython()
 
-        print "platform: %s python: %s" % (platform,self['PI_PYTHON'])
+        print("platform: %s python: %s" % (platform,self['PI_PYTHON']))
 
         #self.set_tool('pip',self.WhereIs('pip'))
 
@@ -325,11 +347,14 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         self.Replace(IS_LINUX_8664=False)
         self.Replace(IS_LINUX=False)
         self.Replace(IS_MACOSX=False)
-        self.Replace(IS_MACOSX_PPC32=False)
-        self.Replace(IS_MACOSX_PPC64=False)
-        self.Replace(IS_MACOSX_86=False)
+        self.Replace(IS_MACOSX_8664=False)
+        self.Replace(IS_MACOSX_ARM64=False)
         self.Replace(IS_WINDOWS=False)
         self.Replace(IS_BIGENDIAN=False)
+
+        # The Pico and Micro libraries need the pico decoder, which is only
+        # available as a prebuilt 32 bit library.
+        self.Replace(HAS_PICO=False)
 
         self.Replace(PI_RELEASE=lambda target,source,env,for_signature: self.shared.release)
         self.Replace(PI_COMPATIBLE=lambda target,source,env,for_signature: self.shared.compatible)
@@ -355,7 +380,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
             cmds=cmds[1:]
             while cmds[0].startswith('-'):
                 cmds=cmds[1:]
-        print "%s (%s)" % (targets,cmds[0])
+        print("%s (%s)" % (targets,cmds[0]))
 
     @staticmethod
     def __isinlist(filename,filter):
@@ -410,7 +435,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
     @staticmethod
     def read_lexicon(source,e2m):
         m2e=dict()
-        input=file(source)
+        input=open(source,encoding='utf-8')
         lineno=0
 
         for line in input:
@@ -456,10 +481,10 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         if err:
             raise SCons.Errors.BuildError(node=source,errstr=err)
 
-        output=file(target[0].abspath,'w')
+        output=open(target[0].abspath,'w',encoding='utf-8')
 
         output.write('lexicon={\n')
-        for (e,(m,c)) in e2m.iteritems():
+        for (e,(m,c)) in e2m.items():
             e = e.replace("'","\\'")
             if m is not None:
                 output.write("    '%s': ('%s','%s'),\n" % (e,m,c))
@@ -468,7 +493,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         output.write("}\n");
 
         output.write('reverse_lexicon={\n')
-        for (e,(m,c)) in e2m.iteritems():
+        for (e,(m,c)) in e2m.items():
             e = e.replace("'","\\'")
             if m is not None:
                 output.write("    '%s': ('%s','%s'),\n" % (m,e,c))
@@ -532,7 +557,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         env = self.Clone()
 
         def build_version(target,source,env):
-            output=file(target[0].abspath,'w')
+            output=open(target[0].abspath,'w',encoding='utf-8')
             output.write(env.subst('version = "$PI_RELEASE"'))
             output.write("\n")
             output.close()
@@ -628,7 +653,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
         if 'external' in meta:
             for e in meta['external'].values():
                 if not os.path.exists(e):
-                    print e,'missing, skipping collection',name
+                    print(e,'missing, skipping collection',name)
                     return
         else:
             meta['external'] = {}
@@ -700,22 +725,23 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 
         def action(target,source,env):
             t = target[0].abspath
-            outp = file(t,"w")
+            outp = open(t,"w",encoding="utf-8")
             outp.write(source[0].value)
             outp.close()
-            os.chmod(t,0755)
+            os.chmod(t,0o755)
 
         return self.Command(target,self.Value(text),action)
 
     def PiPipBinding(self,module,spec,sources=[],libraries={},package=None,hidden=True,per_agent=None,locked=True):
         me=self.Dir('.').abspath
 
-        inc=' '.join(map(lambda x: '"%s"'% self.Dir(x).abspath,self['CPPPATH']))
+        inc=' '.join(['"%s"'% self.Dir(x).abspath for x in self['CPPPATH']])
         cppfile=self.File(module+'_python.cpp')
 
         cppnode=self.Command(cppfile,spec,'"$PI_PYTHON" "$PI_PIPCMD" "'+module+'" $SOURCES $TARGET '+inc)
 
         self.Depends(cppnode,self.Alias('build-tools'))
+        self.Depends(cppnode,[join(os.path.dirname(self['PI_PIPCMD']),f) for f in pip_cmd_files])
 
         allsources=[cppnode]
         allsources.extend(sources)
@@ -732,6 +758,8 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 
         binding_tgt1=bind_env.Install(bind_env.subst('$PYDRUNDIR'),binding[0])
         binding_tgt2=[]
+
+        bind_env.add_native(binding_tgt1,libraries)
 
         if package:
             bind_env.set_package(package)
@@ -767,7 +795,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
             env.set_package(package)
 
         def build_version(target,source,env):
-            output=file(target[0].abspath,'w')
+            output=open(target[0].abspath,'w',encoding='utf-8')
             output.write(env.subst('version = "$PI_RELEASE"'))
             output.write("\n")
             output.write(env.subst('cversion = "%s"' % source[1].value))
@@ -793,7 +821,7 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 
         def build_manifest(target,source,env):
             t = target[0].abspath
-            outp = file(t,"w")
+            outp = open(t,"w",encoding="utf-8")
 
             for a in source:
                 outp.write("%s\n" % a.value.lower())
@@ -874,6 +902,8 @@ class PiGenericEnvironment(SCons.Environment.Environment):
 
     def PiBinaryDLL(self,target,package=None):
         pass
+
+pip_cmd_files = Split('error.py expand.py lex.py parse.py pip.py process.py template yacc.py')
 
 generic_py_template = """
 #ifdef _WIN32  

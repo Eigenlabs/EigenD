@@ -377,8 +377,6 @@ struct pic_notify_sink_t: public pic::notify_t::sinktype_t
 static PyObject *pic_make_notify_functor(PyObject *args)
 {
     PyObject *o;
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -396,7 +394,7 @@ static PyObject *pic_make_notify_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new pic::notify_t(pic::ref(new pic_notify_sink_t(interp,o)));
         }
@@ -460,8 +458,6 @@ static PyObject *pic_make_status_functor(PyObject *args)
 {
     PyObject *o;
 
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -479,7 +475,7 @@ static PyObject *pic_make_status_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new pic::status_t(pic::ref(new pic_status_sink_t(interp,o)));
         }
@@ -543,8 +539,6 @@ static PyObject *pic_make_f_string_functor(PyObject *args)
 {
     PyObject *o;
 
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -562,7 +556,7 @@ static PyObject *pic_make_f_string_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new pic::f_string_t(pic::ref(new pic_f_string_sink_t(interp,o)));
         }
@@ -646,8 +640,6 @@ static PyObject *pic_make_ff2f_functor(PyObject *args)
 {
     PyObject *o;
 
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -665,7 +657,7 @@ static PyObject *pic_make_ff2f_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new pic::ff2f_t(pic::ref(new pic_ff2f_sink_t(interp,o)));
         }
@@ -749,8 +741,6 @@ static PyObject *pic_make_f2f_functor(PyObject *args)
 {
     PyObject *o;
 
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -768,7 +758,7 @@ static PyObject *pic_make_f2f_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new pic::f2f_t(pic::ref(new pic_f2f_sink_t(interp,o)));
         }

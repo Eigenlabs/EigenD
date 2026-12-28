@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 #
 # Copyright 2009 Eigenlabs Ltd.  http://www.eigenlabs.com
 #
@@ -19,13 +19,23 @@
 #
 
 
-import unittest
-import pip
-import distutils.core
-import distutils.dist
+import contextlib
+import gc
+import importlib.util
+import io
 import os
-import imp
+import shlex
+import subprocess
 import sys
+import sysconfig
+import tempfile
+import threading
+import time
+import unittest
+
+sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from pip_cmd import pip
 
 test_spec = """
     {{{
@@ -70,6 +80,10 @@ test_spec = """
     static float function_f(float arg) { Msg()<<arg<<msg_report; return arg; }
     static std::string function_stdstr1(std::string arg) { Msg()<<arg<<msg_report; return arg; }
     static std::string function_stdstr2(const std::string &arg) { Msg()<<arg<<msg_report; return arg; }
+    static std::string function_bytes1(std::string arg) { Msg()<<arg.size()<<msg_report; return arg; }
+    static std::string function_bytes2(const std::string &arg) { Msg()<<arg.size()<<msg_report; return arg; }
+    static unsigned function_length(const std::string &arg) { return arg.size(); }
+    static std::string function_badtext() { return "\\xff\\xfe"; }
     static const char *function_cstr(const char *arg) { Msg()<<arg<<msg_report; return strdup(arg); }
 
     struct TestClass1
@@ -209,6 +223,10 @@ test_spec = """
     float function_f(float) \""" Float Function Test \"""
     stdstr function_stdstr1(stdstr) \""" stdstr1 Function Test \"""
     stdstr function_stdstr2(const stdstr &) \""" stdstr2 Function Test \"""
+    stdbytes function_bytes1(stdbytes)
+    stdbytes function_bytes2(const stdbytes &)
+    unsigned function_length(const stdstr &)
+    stdstr function_badtext()
     const char *function_cstr(const char *) \""" cstr Function Test \"""
 
     class TestClass1
@@ -316,44 +334,156 @@ test_spec = """
 
 """
 
-def safe_remove(f):
-    try: os.remove(f)
-    except: pass
+# calls into python from c++ threads
+thread_spec = """
+    {{{
+    #include <atomic>
+    #include <thread>
+    #include <vector>
+
+    struct Caller
+    {
+        virtual ~Caller() {}
+        virtual int called(int arg) = 0;
+
+        int call(int arg) { return called(arg); }
+
+        unsigned run_threads(unsigned threads, unsigned calls)
+        {
+            std::atomic<unsigned> good(0);
+            std::vector<std::thread> running;
+
+            for(unsigned t=0; t<threads; ++t)
+            {
+                running.push_back(std::thread([this,calls,&good]()
+                {
+                    for(unsigned c=0; c<calls; ++c)
+                    {
+                        try
+                        {
+                            if(called(c)==(int)c+1) ++good;
+                        }
+                        catch(std::exception &)
+                        {
+                        }
+                    }
+                }));
+            }
+
+            for(auto &t: running) t.join();
+            return good;
+        }
+    };
+
+    struct Guard
+    {
+        Guard(Caller *c): caller_(c) {}
+        ~Guard() { caller_->call(99); }
+        Caller *caller_;
+    };
+
+    static Caller *shared__;
+    static void set_shared(Caller *c) { shared__ = c; }
+    static int call_shared(int arg) { return shared__->call(arg); }
+    static unsigned run_shared(unsigned threads, unsigned calls) { return shared__->run_threads(threads,calls); }
+    }}}
+
+    class Caller
+    {
+        Caller()
+        virtual int called(int) = 0
+        int call(int)
+        unsigned run_threads(unsigned,unsigned)
+    }
+
+    class Guard
+    {
+        Guard(Caller *)
+    }
+
+    void set_shared(Caller *)
+    int call_shared(int)
+    unsigned run_shared(unsigned,unsigned)
+
+    inline run_other_interpreter(args)
+    <<<
+        const char *script;
+        if(!PyArg_ParseTuple(args,"s",&script)) return 0;
+
+        PyThreadState *main = PyThreadState_Get();
+        PyThreadState *other = Py_NewInterpreter();
+
+        if(!other)
+        {
+            PyThreadState_Swap(main);
+            PyErr_SetString(PyExc_RuntimeError,"can't create interpreter");
+            return 0;
+        }
+
+        int status = PyRun_SimpleString(script);
+        Py_EndInterpreter(other);
+        PyThreadState_Swap(main);
+        return PyLong_FromLong(status);
+    >>>
+"""
+
+# run in an interpreter of its own by test_other_interpreter
+other_script = """
+import importlib.util, sys, types
+sys.modules['only_in_other'] = types.ModuleType('only_in_other')
+spec = importlib.util.spec_from_file_location('pip_thread_test_native',%(path)r)
+native = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(native)
+
+class Caller(native.Caller):
+    count = 0
+    def called(self,arg):
+        assert 'only_in_other' in sys.modules
+        self.count += 1
+        return arg+1
+
+c = Caller()
+assert c.call(1)==2
+assert c.run_threads(4,500)==4*500
+assert c.count==1+4*500
+
+# an object which belongs to the main interpreter
+assert native.call_shared(1)==2
+assert native.run_shared(4,500)==4*500
+"""
 
 def compile_module(module,specification,include_path=[]):
-    spec_file = 'testtmp_%s.pip' % module
-    code_file = 'testtmp_%s.cpp' % module
-    extra = []
+    """
+    Generate, compile and import a binding.  The compiler is $CXX or
+    the c++ compiler which python was built with.
+    """
+
+    cfg = sysconfig.get_config_var
+    compiler = shlex.split(os.environ.get('CXX') or cfg('CXX') or 'c++')
+    flags = ['-g','-Wall','-Wno-unused-function','-Werror','-std=gnu++14','-fPIC','-pthread','-I'+sysconfig.get_path('include')]
 
     if sys.platform == 'darwin':
-        extra.append('/usr/lib/libstdc++.6.dylib')
+        flags.extend(['-bundle','-undefined','dynamic_lookup'])
+    else:
+        flags.append('-shared')
 
-    ext = distutils.core.Extension(module,sources=[code_file],extra_objects=extra,extra_link_args=['-g'],extra_compile_args=['-g'])
-    dist = distutils.dist.Distribution(dict(ext_modules=[ext]))
-    bin_file = None
+    build_dir = tempfile.TemporaryDirectory(prefix='pip_test_')
+    unittest.addModuleCleanup(build_dir.cleanup)
 
-    try: os.mkdir('build')
-    except: pass
+    spec_file = os.path.join(build_dir.name,module+'.pip')
+    code_file = os.path.join(build_dir.name,module+'.cpp')
+    bin_file = os.path.join(build_dir.name,module+cfg('EXT_SUFFIX'))
 
-    try:
-        f=file(spec_file,"w")
-        f.write(specification)
-        f.close()
+    with open(spec_file,'w',encoding='utf-8') as spec:
+        spec.write(specification)
 
-        pip.generate(module,spec_file,code_file,include_path)
+    pip.generate(module,spec_file,code_file,include_path)
+    subprocess.check_call(compiler+flags+[code_file,'-o',bin_file])
 
-        dist.get_option_dict('build_ext')['inplace']=('script',True)
-        dist.get_option_dict('build_ext')['verbose']=('script',True)
-        dist.run_command('build_ext')
-        bin_file=dist.get_command_obj('build_ext').get_ext_filename(module)
-        return imp.load_dynamic(module,bin_file)
-
-    finally:
-        if bin_file is not None:
-            safe_remove(bin_file)
-        dist.run_command('clean')
-        safe_remove(spec_file)
-        safe_remove(code_file)
+    import_spec = importlib.util.spec_from_file_location(module,bin_file)
+    binding = importlib.util.module_from_spec(import_spec)
+    import_spec.loader.exec_module(binding)
+    return binding
 
 
 def install_module():
@@ -361,7 +491,7 @@ def install_module():
 
     if test_module is not None: return
 
-    test_module=compile_module('pip_test',test_spec)
+    test_module=compile_module('pip_test_native',test_spec)
 
     class Reporter(test_module.Reporter):
         def __init__(self):
@@ -379,11 +509,14 @@ def install_module():
 
 test_module=None
 test_reporter=None
+thread_module=None
+
+def setUpModule():
+    global thread_module
+    install_module()
+    thread_module=compile_module('pip_thread_test_native',thread_spec)
 
 class pip_test(unittest.TestCase):
-
-    def setUp(self):
-        install_module()
 
     def check_function(self,name,doc=None):
         self.assertTrue(hasattr(test_module,name))
@@ -395,7 +528,7 @@ class pip_test(unittest.TestCase):
     def check_namespace(self,obj,doc,**kwds):
         self.assertTrue(hasattr(obj,'__doc__'))
         self.assertTrue(doc in obj.__doc__)
-        for (mname,mdoc) in kwds.iteritems():
+        for (mname,mdoc) in kwds.items():
             self.assertTrue(hasattr(obj,mname))
             method=getattr(obj,mname)
             if mdoc != None:
@@ -408,31 +541,53 @@ class pip_test(unittest.TestCase):
         for (i,o) in valid:
             try:
                 test_reporter.clear_reports()
-                self.assertEquals(tipe(o),func(i),"arg: %s" % i)
-                self.assertEquals(conv(o), test_reporter.last_report)
+                self.assertEqual(tipe(o),func(i),"arg: %s" % i)
+                self.assertEqual(conv(o), test_reporter.last_report)
             except: self.fail("arg: %s threw %s: %s" % (i,sys.exc_info()[0],sys.exc_info()[1]))
         for v in invalid:
             try: r=func(v)
-            except (OverflowError,TypeError): return
+            except (OverflowError,TypeError): continue
             except: self.fail("arg: %s threw %s: %s" % (v,sys.exc_info()[0],sys.exc_info()[1]))
             self.fail("arg: %s returns %s" % (v,r))
 
     def check_simple_set(self,namespace, conv=str):
-        self.check_arith(namespace.function_s,int,conv,valid=((-2.0,-2),(-1L,-1),(-1,-1),(0,0),(1,1),(1L,1),(2.0,2),(32767,32767),(-32768,-32768),(True,1),(False,0)),invalid=("hello",))
-        self.check_arith(namespace.function_i,int,conv,valid=((-2.0,-2),(-1L,-1),(-1,-1),(0,0),(1,1),(1L,1),(2.0,2),(32767,32767),(-32768,-32768),(True,1),(False,0)),invalid=("hello",))
-        self.check_arith(namespace.function_l,int,conv,valid=((-2.0,-2),(-1L,-1),(-1,-1),(0,0),(1,1),(1L,1),(2.0,2),(2147483647,2147483647),(-2147483648,-2147483648),(True,1),(False,0)),invalid=("hello",))
-        self.check_arith(namespace.function_ll,long,conv,valid=((-2.0,-2),(-1L,-1),(-1,-1),(0,0),(1,1),(1L,1),(2.0,2),(9223372036854775807,9223372036854775807),(-9223372036854775808,-9223372036854775808L),(True,1),(False,0)),invalid=("hello",))
-        self.check_arith(namespace.function_us,int,conv,valid=((0,0),(1,1),(1L,1),(2.0,2),(65535,65535),(True,1),(False,0)),invalid=(-1,-1L,-2.0,"hello"))
-        self.check_arith(namespace.function_ui,int,conv,valid=((0,0),(1,1),(1L,1),(2.0,2),(65535,65535),(True,1),(False,0)),invalid=(-1,-1L,-2.0,"hello"))
-        self.check_arith(namespace.function_u,int,conv,valid=((0,0),(1,1),(1L,1),(2.0,2),(65535,65535),(True,1),(False,0)),invalid=(-1,-1L,-2.0,"hello"))
-        self.check_arith(namespace.function_ul,long,conv,valid=((0,0),(1,1),(1L,1),(2.0,2),(4294967295,4294967295),(True,1),(False,0)),invalid=(-1,-1L,-2.0,"hello"))
-        self.check_arith(namespace.function_ull,long,conv,valid=((0,0),(1,1),(1L,1),(2.0,2),(18446744073709551615,18446744073709551615),(True,1),(False,0)),invalid=(-1,-1L,-2.0,"hello"))
-        self.check_arith(namespace.function_f,float,conv,valid=((0,'0.00000'),(1,'1.00000'),(1L,'1.00000'),(2.0,'2.00000'),(True,'1.00000'),(False,'0.00000')),invalid=("hello",))
-        self.check_arith(namespace.function_d,float,conv,valid=((0,'0.00000'),(1,'1.00000'),(1L,'1.00000'),(2.0,'2.00000'),(True,'1.00000'),(False,'0.00000')),invalid=("hello",))
-        self.check_arith(namespace.function_b,lambda s: bool(int(s)),conv,valid=((True,'1'),(False,'0')),invalid=("hello",1,1L,1.0,-1,-1L,-1.0))
-        self.check_arith(namespace.function_stdstr1,str,conv,valid=(('he\0llo','he\0llo'),),invalid=(0,1,-1,1L,-1L,0.0))
-        self.check_arith(namespace.function_stdstr2,str,conv,valid=(('hello','hello'),),invalid=(0,1,-1,1L,-1L,0.0))
-        self.check_arith(namespace.function_cstr,str,conv,valid=(('hello','hello'),),invalid=(0,1,-1,1L,-1L,0.0))
+        self.check_arith(namespace.function_s,int,conv,valid=((-2.0,-2),(-1,-1),(-1,-1),(0,0),(1,1),(1,1),(2.0,2),(32767,32767),(-32768,-32768),(True,1),(False,0)),invalid=("hello",))
+        self.check_arith(namespace.function_i,int,conv,valid=((-2.0,-2),(-1,-1),(-1,-1),(0,0),(1,1),(1,1),(2.0,2),(32767,32767),(-32768,-32768),(True,1),(False,0)),invalid=("hello",))
+        self.check_arith(namespace.function_l,int,conv,valid=((-2.0,-2),(-1,-1),(-1,-1),(0,0),(1,1),(1,1),(2.0,2),(2147483647,2147483647),(-2147483648,-2147483648),(True,1),(False,0)),invalid=("hello",))
+        self.check_arith(namespace.function_ll,int,conv,valid=((-2.0,-2),(-1,-1),(-1,-1),(0,0),(1,1),(1,1),(2.0,2),(9223372036854775807,9223372036854775807),(-9223372036854775808,-9223372036854775808),(True,1),(False,0)),invalid=("hello",))
+        self.check_arith(namespace.function_us,int,conv,valid=((0,0),(1,1),(1,1),(2.0,2),(65535,65535),(True,1),(False,0)),invalid=(-1,-1,-2.0,"hello"))
+        self.check_arith(namespace.function_ui,int,conv,valid=((0,0),(1,1),(1,1),(2.0,2),(65535,65535),(True,1),(False,0)),invalid=(-1,-1,-2.0,"hello"))
+        self.check_arith(namespace.function_u,int,conv,valid=((0,0),(1,1),(1,1),(2.0,2),(65535,65535),(True,1),(False,0)),invalid=(-1,-1,-2.0,"hello"))
+        self.check_arith(namespace.function_ul,int,conv,valid=((0,0),(1,1),(1,1),(2.0,2),(4294967295,4294967295),(True,1),(False,0)),invalid=(-1,-1,-2.0,"hello"))
+        self.check_arith(namespace.function_ull,int,conv,valid=((0,0),(1,1),(1,1),(2.0,2),(18446744073709551615,18446744073709551615),(True,1),(False,0)),invalid=(-1,-1,-2.0,"hello"))
+        self.check_arith(namespace.function_f,float,conv,valid=((0,'0.00000'),(1,'1.00000'),(1,'1.00000'),(2.0,'2.00000'),(True,'1.00000'),(False,'0.00000')),invalid=("hello",))
+        self.check_arith(namespace.function_d,float,conv,valid=((0,'0.00000'),(1,'1.00000'),(1,'1.00000'),(2.0,'2.00000'),(True,'1.00000'),(False,'0.00000')),invalid=("hello",))
+        self.check_arith(namespace.function_b,lambda s: bool(int(s)),conv,valid=((True,'1'),(False,'0')),invalid=("hello",1,1,1.0,-1,-1,-1.0))
+        self.check_arith(namespace.function_stdstr1,str,conv,valid=(('he\0llo','he\0llo'),),invalid=(0,1,-1,1,-1,0.0))
+        self.check_arith(namespace.function_stdstr2,str,conv,valid=(('hello','hello'),),invalid=(0,1,-1,1,-1,0.0))
+        self.check_arith(namespace.function_cstr,str,conv,valid=(('hello','hello'),),invalid=(0,1,-1,1,-1,0.0))
+
+    def test_text(self):
+        for text in ('','hello','caf\u00e9','\u266f\u266d','\U0001d11e'):
+            self.assertEqual(text,test_module.function_stdstr1(text))
+            self.assertEqual(text,test_module.function_stdstr2(text))
+            self.assertEqual(text,test_module.function_cstr(text))
+            self.assertEqual(len(text.encode('utf-8')),test_module.function_length(text))
+
+        self.assertRaises(TypeError,test_module.function_stdstr1,b'hello')
+        self.assertRaises(TypeError,test_module.function_stdstr2,b'hello')
+        self.assertRaises(TypeError,test_module.function_cstr,b'hello')
+        self.assertRaises(UnicodeDecodeError,test_module.function_badtext)
+
+    def test_bytes(self):
+        everything = bytes(range(256))
+
+        for data in (b'',b'hello',b'he\0llo',everything):
+            self.assertEqual(data,test_module.function_bytes1(data))
+            self.assertEqual(data,test_module.function_bytes2(data))
+
+        self.assertRaises(TypeError,test_module.function_bytes1,'hello')
+        self.assertRaises(TypeError,test_module.function_bytes2,'hello')
 
     def test_reporter_function(self):
         self.assertTrue(hasattr(test_module,'set_reporter'))
@@ -442,27 +597,27 @@ class pip_test(unittest.TestCase):
         self.assertTrue(test_module.get_reporter()==test_reporter)
 
         test_reporter.clear_reports()
-        self.assertEquals(0,len(test_reporter.reports))
-        self.assertEquals(None,test_reporter.last_report)
+        self.assertEqual(0,len(test_reporter.reports))
+        self.assertEqual(None,test_reporter.last_report)
         test_module.report('hello')
-        self.assertEquals('hello',test_reporter.last_report)
-        self.assertEquals(1,len(test_reporter.reports))
-        self.assertEquals('hello',test_reporter.reports[0])
+        self.assertEqual('hello',test_reporter.last_report)
+        self.assertEqual(1,len(test_reporter.reports))
+        self.assertEqual('hello',test_reporter.reports[0])
         test_module.report('goodbye')
-        self.assertEquals('goodbye',test_reporter.last_report)
-        self.assertEquals(2,len(test_reporter.reports))
-        self.assertEquals('hello',test_reporter.reports[0])
-        self.assertEquals('goodbye',test_reporter.reports[1])
+        self.assertEqual('goodbye',test_reporter.last_report)
+        self.assertEqual(2,len(test_reporter.reports))
+        self.assertEqual('hello',test_reporter.reports[0])
+        self.assertEqual('goodbye',test_reporter.reports[1])
         test_reporter.clear_reports()
-        self.assertEquals(0,len(test_reporter.reports))
-        self.assertEquals(None,test_reporter.last_report)
+        self.assertEqual(0,len(test_reporter.reports))
+        self.assertEqual(None,test_reporter.last_report)
 
     def test_module(self):
 
         self.check_namespace(test_module,'Module Documentation', function_s='Short Function Test', function_i='Int Function Test', function_l='Long Function Test', function_ll='Long Long Function Test', function_us='Unsigned Short Function Test', function_ui='Unsigned Int Function Test', function_ul='Unsigned Long Function Test', function_ull='Unsigned Long Long Function Test', function_u='Unsigned Function Test', function_b='Bool Function Test', function_d='Double Function Test', function_f='Float Function Test', function_stdstr1='stdstr1 Function Test', function_stdstr2='stdstr2 Function Test',function_cstr="cstr Function Test", Reporter="Reporter Class Documentation", TestClass1='TestClass1 Dokmuentation', TestClass2='TestClass2 Dokmuentation', TestClass3='TestClass3 Dokmuentation')
         self.check_namespace(test_module.Reporter,'Reporter Class Documentation',report='Report Function')
-        self.check_namespace(test_module.TestClass1,'TestClass1 Dokmuentation',__str__=None,__repr__=None,__hash__=None,__cmp__=None, function_s='Short Function Test', function_i='Int Function Test', function_l='Long Function Test', function_ll='Long Long Function Test', function_us='Unsigned Short Function Test', function_ui='Unsigned Int Function Test', function_ul='Unsigned Long Function Test', function_ull='Unsigned Long Long Function Test', function_u='Unsigned Function Test', function_b='Bool Function Test', function_d='Double Function Test', function_f='Float Function Test', function_stdstr1='stdstr1 Function Test', function_stdstr2='stdstr2 Function Test',function_cstr="cstr Function Test")
-        self.check_namespace(test_module.TestClass2,'TestClass2 Dokmuentation',__str__=None,__repr__=None,__hash__=None,__cmp__=None, function_s='Short Function Test', function_i='Int Function Test', function_l='Long Function Test', function_ll='Long Long Function Test', function_us='Unsigned Short Function Test', function_ui='Unsigned Int Function Test', function_ul='Unsigned Long Function Test', function_ull='Unsigned Long Long Function Test', function_u='Unsigned Function Test', function_b='Bool Function Test', function_d='Double Function Test', function_f='Float Function Test', function_stdstr1='stdstr1 Function Test', function_stdstr2='stdstr2 Function Test',function_cstr="cstr Function Test")
+        self.check_namespace(test_module.TestClass1,'TestClass1 Dokmuentation',__str__=None,__repr__=None,__hash__=None,__eq__=None,__lt__=None, function_s='Short Function Test', function_i='Int Function Test', function_l='Long Function Test', function_ll='Long Long Function Test', function_us='Unsigned Short Function Test', function_ui='Unsigned Int Function Test', function_ul='Unsigned Long Function Test', function_ull='Unsigned Long Long Function Test', function_u='Unsigned Function Test', function_b='Bool Function Test', function_d='Double Function Test', function_f='Float Function Test', function_stdstr1='stdstr1 Function Test', function_stdstr2='stdstr2 Function Test',function_cstr="cstr Function Test")
+        self.check_namespace(test_module.TestClass2,'TestClass2 Dokmuentation',__str__=None,__repr__=None,__hash__=None,__eq__=None,__lt__=None, function_s='Short Function Test', function_i='Int Function Test', function_l='Long Function Test', function_ll='Long Long Function Test', function_us='Unsigned Short Function Test', function_ui='Unsigned Int Function Test', function_ul='Unsigned Long Function Test', function_ull='Unsigned Long Long Function Test', function_u='Unsigned Function Test', function_b='Bool Function Test', function_d='Double Function Test', function_f='Float Function Test', function_stdstr1='stdstr1 Function Test', function_stdstr2='stdstr2 Function Test',function_cstr="cstr Function Test")
 
         self.assertTrue(hasattr(test_module,'pip_Reporter_dispatch'))
         self.assertTrue(hasattr(test_module,'pip_TestClass1_dispatch'))
@@ -520,16 +675,16 @@ class pip_test(unittest.TestCase):
     def test_repr_str(self):
         m1 = test_module.TestClass1(1)
         m2 = test_module.TestClass2(2)
-        self.assertEquals('TestClass1 repr',repr(m1))
-        self.assertEquals('TestClass1 str',str(m1))
-        self.assertEquals('TestClass2 repr',repr(m2))
-        self.assertEquals('TestClass2 str',str(m2))
+        self.assertEqual('TestClass1 repr',repr(m1))
+        self.assertEqual('TestClass1 str',str(m1))
+        self.assertEqual('TestClass2 repr',repr(m2))
+        self.assertEqual('TestClass2 str',str(m2))
 
     def test_call(self):
         m1 = test_module.TestClass1(1)
         m2 = test_module.TestClass2(2)
-        self.assertEquals(101,m1(100))
-        self.assertAlmostEquals(4.5,m2(1.25,3.25),4)
+        self.assertEqual(101,m1(100))
+        self.assertAlmostEqual(4.5,m2(1.25,3.25),4)
 
     def test_cmp_hash(self):
 
@@ -543,9 +698,9 @@ class pip_test(unittest.TestCase):
         self.assertTrue(m12<m13)
         self.assertTrue(m13>m11)
         self.assertTrue(m13>m12)
-        self.assertEquals(1,hash(m11))
-        self.assertEquals(2,hash(m12))
-        self.assertEquals(3,hash(m13))
+        self.assertEqual(1,hash(m11))
+        self.assertEqual(2,hash(m12))
+        self.assertEqual(3,hash(m13))
 
         m21 = test_module.TestClass2(1)
         m22 = test_module.TestClass2(2)
@@ -557,9 +712,26 @@ class pip_test(unittest.TestCase):
         self.assertTrue(m22<m23)
         self.assertTrue(m23>m21)
         self.assertTrue(m23>m22)
-        self.assertEquals(1,hash(m21))
-        self.assertEquals(2,hash(m22))
-        self.assertEquals(3,hash(m23))
+        self.assertEqual(1,hash(m21))
+        self.assertEqual(2,hash(m22))
+        self.assertEqual(3,hash(m23))
+
+        for (one,same,other) in ((m11,test_module.TestClass1(1),m12),(m21,test_module.TestClass2(1),m22)):
+            self.assertTrue(one==same)
+            self.assertFalse(one!=same)
+            self.assertTrue(one<=same)
+            self.assertTrue(one>=same)
+            self.assertTrue(one!=other)
+            self.assertEqual(1,len(set((one,same))))
+            self.assertEqual(2,len(set((one,other))))
+
+            for stranger in (None,1,'hello'):
+                self.assertFalse(one==stranger)
+                self.assertTrue(one!=stranger)
+                self.assertRaises(TypeError,lambda: one<stranger)
+
+        # -1 is reserved for errors in the python api
+        self.assertEqual(-2,hash(test_module.TestClass1(-1)))
 
     def test_virtual_inheritance(self):
         TestClass3 = test_module.TestClass3
@@ -644,94 +816,212 @@ class pip_test(unittest.TestCase):
         test5d1 = TestClass5d1()
         test5d2 = TestClass5d2()
 
-        self.assertEquals("TestClass3::func",test3.func())
-        self.assertEquals("TestClass3::vfunc",test3.vfunc())
-        self.assertEquals("TestClass3::func",test3.call_func())
-        self.assertEquals("TestClass3::vfunc",test3.call_vfunc())
+        self.assertEqual("TestClass3::func",test3.func())
+        self.assertEqual("TestClass3::vfunc",test3.vfunc())
+        self.assertEqual("TestClass3::func",test3.call_func())
+        self.assertEqual("TestClass3::vfunc",test3.call_vfunc())
         self.assertRaises(RuntimeError,test3.call_pvfunc)
 
-        self.assertEquals("TestClass3::func",test3d1.func())
-        self.assertEquals("TestClass3::vfunc",test3d1.vfunc())
-        self.assertEquals("TestClass3::func",test3d1.call_func())
-        self.assertEquals("TestClass3::vfunc",test3d1.call_vfunc())
-        self.assertEquals("TestClass3::func",TestClass3.func(test3d1))
-        self.assertEquals("TestClass3::vfunc",TestClass3.vfunc(test3d1))
+        self.assertEqual("TestClass3::func",test3d1.func())
+        self.assertEqual("TestClass3::vfunc",test3d1.vfunc())
+        self.assertEqual("TestClass3::func",test3d1.call_func())
+        self.assertEqual("TestClass3::vfunc",test3d1.call_vfunc())
+        self.assertEqual("TestClass3::func",TestClass3.func(test3d1))
+        self.assertEqual("TestClass3::vfunc",TestClass3.vfunc(test3d1))
         self.assertRaises(RuntimeError,test3d1.call_pvfunc)
 
-        self.assertEquals("TestClass3::func",test4.func())
-        self.assertEquals("TestClass3::vfunc",test4.vfunc())
-        self.assertEquals("TestClass3::func",test4.call_func())
-        self.assertEquals("TestClass3::vfunc",test4.call_vfunc())
-        self.assertEquals("TestClass3::func",TestClass3.func(test4))
-        self.assertEquals("TestClass3::vfunc",TestClass3.vfunc(test4))
+        self.assertEqual("TestClass3::func",test4.func())
+        self.assertEqual("TestClass3::vfunc",test4.vfunc())
+        self.assertEqual("TestClass3::func",test4.call_func())
+        self.assertEqual("TestClass3::vfunc",test4.call_vfunc())
+        self.assertEqual("TestClass3::func",TestClass3.func(test4))
+        self.assertEqual("TestClass3::vfunc",TestClass3.vfunc(test4))
         self.assertRaises(RuntimeError,test4.call_pvfunc)
 
-        self.assertEquals("TestClass3::func",test4d1.func())
-        self.assertEquals("TestClass3::vfunc",test4d1.vfunc())
-        self.assertEquals("TestClass3::func",test4d1.call_func())
-        self.assertEquals("TestClass3::vfunc",test4d1.call_vfunc())
-        self.assertEquals("TestClass3::func",TestClass3.func(test4d1))
-        self.assertEquals("TestClass3::vfunc",TestClass3.vfunc(test4d1))
-        self.assertEquals("TestClass3::func",TestClass4.func(test4d1))
-        self.assertEquals("TestClass3::vfunc",TestClass4.vfunc(test4d1))
+        self.assertEqual("TestClass3::func",test4d1.func())
+        self.assertEqual("TestClass3::vfunc",test4d1.vfunc())
+        self.assertEqual("TestClass3::func",test4d1.call_func())
+        self.assertEqual("TestClass3::vfunc",test4d1.call_vfunc())
+        self.assertEqual("TestClass3::func",TestClass3.func(test4d1))
+        self.assertEqual("TestClass3::vfunc",TestClass3.vfunc(test4d1))
+        self.assertEqual("TestClass3::func",TestClass4.func(test4d1))
+        self.assertEqual("TestClass3::vfunc",TestClass4.vfunc(test4d1))
         self.assertRaises(RuntimeError,test4d1.call_pvfunc)
 
-        self.assertEquals("TestClass4d2::func",test4d2.func())
-        self.assertEquals("TestClass4d2::vfunc",test4d2.vfunc())
-        self.assertEquals("TestClass3::func",test4d2.call_func())
-        self.assertEquals("TestClass4d2::vfunc",test4d2.call_vfunc())
-        self.assertEquals("TestClass3::func",TestClass3.func(test4d2))
-        self.assertEquals("TestClass3::vfunc",TestClass3.vfunc(test4d2))
-        self.assertEquals("TestClass3::func",TestClass4.func(test4d2))
-        self.assertEquals("TestClass3::vfunc",TestClass4.vfunc(test4d2))
-        self.assertEquals("TestClass4d2::pvfunc",test4d2.call_pvfunc())
+        self.assertEqual("TestClass4d2::func",test4d2.func())
+        self.assertEqual("TestClass4d2::vfunc",test4d2.vfunc())
+        self.assertEqual("TestClass3::func",test4d2.call_func())
+        self.assertEqual("TestClass4d2::vfunc",test4d2.call_vfunc())
+        self.assertEqual("TestClass3::func",TestClass3.func(test4d2))
+        self.assertEqual("TestClass3::vfunc",TestClass3.vfunc(test4d2))
+        self.assertEqual("TestClass3::func",TestClass4.func(test4d2))
+        self.assertEqual("TestClass3::vfunc",TestClass4.vfunc(test4d2))
+        self.assertEqual("TestClass4d2::pvfunc",test4d2.call_pvfunc())
 
-        self.assertEquals("TestClass5::func",test5.func())
-        self.assertEquals("TestClass5::vfunc",test5.vfunc())
-        self.assertEquals("TestClass5::pvfunc",test5.pvfunc())
-        self.assertEquals("TestClass3::func",test5.call_func())
-        self.assertEquals("TestClass5::vfunc",test5.call_vfunc())
-        self.assertEquals("TestClass5::pvfunc",test5.call_pvfunc())
-        self.assertEquals("TestClass3::func",TestClass3.func(test5))
-        self.assertEquals("TestClass3::vfunc",TestClass3.vfunc(test5))
+        self.assertEqual("TestClass5::func",test5.func())
+        self.assertEqual("TestClass5::vfunc",test5.vfunc())
+        self.assertEqual("TestClass5::pvfunc",test5.pvfunc())
+        self.assertEqual("TestClass3::func",test5.call_func())
+        self.assertEqual("TestClass5::vfunc",test5.call_vfunc())
+        self.assertEqual("TestClass5::pvfunc",test5.call_pvfunc())
+        self.assertEqual("TestClass3::func",TestClass3.func(test5))
+        self.assertEqual("TestClass3::vfunc",TestClass3.vfunc(test5))
 
-        self.assertEquals("TestClass3d2::func",test3d2.func())
-        self.assertEquals("TestClass3d2::vfunc",test3d2.vfunc())
-        self.assertEquals("TestClass3d2::pvfunc",test3d2.pvfunc())
-        self.assertEquals("TestClass3::func",test3d2.call_func())
-        self.assertEquals("TestClass3d2::vfunc",test3d2.call_vfunc())
-        self.assertEquals("TestClass3d2::pvfunc",test3d2.call_pvfunc())
-        self.assertEquals("TestClass3::func",TestClass3.func(test3d2))
-        self.assertEquals("TestClass3::vfunc",TestClass3.vfunc(test3d2))
+        self.assertEqual("TestClass3d2::func",test3d2.func())
+        self.assertEqual("TestClass3d2::vfunc",test3d2.vfunc())
+        self.assertEqual("TestClass3d2::pvfunc",test3d2.pvfunc())
+        self.assertEqual("TestClass3::func",test3d2.call_func())
+        self.assertEqual("TestClass3d2::vfunc",test3d2.call_vfunc())
+        self.assertEqual("TestClass3d2::pvfunc",test3d2.call_pvfunc())
+        self.assertEqual("TestClass3::func",TestClass3.func(test3d2))
+        self.assertEqual("TestClass3::vfunc",TestClass3.vfunc(test3d2))
 
-        self.assertEquals("TestClass5::func",test5d1.func())
-        self.assertEquals("TestClass5::vfunc",test5d1.vfunc())
-        self.assertEquals("TestClass5::pvfunc",test5d1.pvfunc())
-        self.assertEquals("TestClass3::func",test5d1.call_func())
-        self.assertEquals("TestClass5::vfunc",test5d1.call_vfunc())
-        self.assertEquals("TestClass5::pvfunc",test5d1.call_pvfunc())
-        self.assertEquals("TestClass3::func",TestClass3.func(test5d1))
-        self.assertEquals("TestClass3::vfunc",TestClass3.vfunc(test5d1))
-        self.assertEquals("TestClass5::func",TestClass5.func(test5d1))
-        self.assertEquals("TestClass5::vfunc",TestClass5.vfunc(test5d1))
+        self.assertEqual("TestClass5::func",test5d1.func())
+        self.assertEqual("TestClass5::vfunc",test5d1.vfunc())
+        self.assertEqual("TestClass5::pvfunc",test5d1.pvfunc())
+        self.assertEqual("TestClass3::func",test5d1.call_func())
+        self.assertEqual("TestClass5::vfunc",test5d1.call_vfunc())
+        self.assertEqual("TestClass5::pvfunc",test5d1.call_pvfunc())
+        self.assertEqual("TestClass3::func",TestClass3.func(test5d1))
+        self.assertEqual("TestClass3::vfunc",TestClass3.vfunc(test5d1))
+        self.assertEqual("TestClass5::func",TestClass5.func(test5d1))
+        self.assertEqual("TestClass5::vfunc",TestClass5.vfunc(test5d1))
 
-        self.assertEquals("TestClass5d2::func",test5d2.func())
-        self.assertEquals("TestClass5d2::vfunc",test5d2.vfunc())
-        self.assertEquals("TestClass5d2::pvfunc",test5d2.pvfunc())
-        self.assertEquals("TestClass3::func",test5d2.call_func())
-        self.assertEquals("TestClass5d2::vfunc",test5d2.call_vfunc())
-        self.assertEquals("TestClass5d2::pvfunc",test5d2.call_pvfunc())
-        self.assertEquals("TestClass3::func",TestClass3.func(test5d2))
-        self.assertEquals("TestClass3::vfunc",TestClass3.vfunc(test5d2))
-        self.assertEquals("TestClass5::func",TestClass5.func(test5d2))
-        self.assertEquals("TestClass5::vfunc",TestClass5.vfunc(test5d2))
+        self.assertEqual("TestClass5d2::func",test5d2.func())
+        self.assertEqual("TestClass5d2::vfunc",test5d2.vfunc())
+        self.assertEqual("TestClass5d2::pvfunc",test5d2.pvfunc())
+        self.assertEqual("TestClass3::func",test5d2.call_func())
+        self.assertEqual("TestClass5d2::vfunc",test5d2.call_vfunc())
+        self.assertEqual("TestClass5d2::pvfunc",test5d2.call_pvfunc())
+        self.assertEqual("TestClass3::func",TestClass3.func(test5d2))
+        self.assertEqual("TestClass3::vfunc",TestClass3.vfunc(test5d2))
+        self.assertEqual("TestClass5::func",TestClass5.func(test5d2))
+        self.assertEqual("TestClass5::vfunc",TestClass5.vfunc(test5d2))
 
     def test_own(self):
         tf = test_module.TestFactory()
         t3 = tf.create()
-        self.assertEquals("TestClass5::pvfunc", t3.pvfunc())
+        self.assertEqual("TestClass5::pvfunc", t3.pvfunc())
         t3 = test_module.TestClass3()
         self.assertRaises(RuntimeError,t3.call_pvfunc)
+
+
+class pip_thread_test(unittest.TestCase):
+    """
+    Calls from c++ threads into python, while python is busy.
+    """
+
+    THREADS = 8
+    CALLS = 500
+
+    def run_busy(self,caller,threads=THREADS,calls=CALLS):
+        stop = threading.Event()
+
+        def churn():
+            while not stop.is_set():
+                cycle = [caller]
+                cycle.append(cycle)
+                gc.collect()
+                time.sleep(0.0005)
+
+        churner = threading.Thread(target=churn)
+        churner.start()
+
+        try:
+            return caller.run_threads(threads,calls)
+        finally:
+            stop.set()
+            churner.join()
+
+    def test_threads(self):
+        class Caller(thread_module.Caller):
+            def __init__(self):
+                thread_module.Caller.__init__(self)
+                self.seen = {}
+            def called(self,arg):
+                ident = threading.get_ident()
+                self.seen[ident] = self.seen.get(ident,0)+1
+                return [arg][0]+1
+
+        c = Caller()
+        self.assertEqual(self.THREADS*self.CALLS,self.run_busy(c))
+        self.assertEqual(self.THREADS*self.CALLS,sum(c.seen.values()))
+        self.assertNotIn(threading.get_ident(),c.seen)
+
+    def test_nested(self):
+        class Caller(thread_module.Caller):
+            def called(self,arg):
+                if arg%4:
+                    return self.call(arg-1)+1
+                return arg+1
+
+        c = Caller()
+        self.assertEqual(4,c.call(3))
+        self.assertEqual(self.THREADS*self.CALLS,self.run_busy(c))
+
+    def test_exceptions(self):
+        class Caller(thread_module.Caller):
+            def called(self,arg):
+                if arg%10==0:
+                    raise ValueError('expected')
+                return arg+1
+
+        with contextlib.redirect_stderr(io.StringIO()) as output:
+            good = self.run_busy(Caller(),calls=100)
+
+        self.assertEqual(self.THREADS*90,good)
+        self.assertEqual(self.THREADS*10,output.getvalue().count('ValueError: expected'))
+
+    def test_wrong_result(self):
+        class Caller(thread_module.Caller):
+            def called(self,arg):
+                return 'hello'
+
+        with contextlib.redirect_stderr(io.StringIO()) as output:
+            self.assertRaises(RuntimeError,Caller().call,1)
+
+        self.assertIn('TypeError',output.getvalue())
+
+    def test_pending_exception(self):
+        calls = []
+
+        class Caller(thread_module.Caller):
+            def called(self,arg):
+                calls.append(arg)
+                return arg+1
+
+        c = Caller()
+
+        # the guard calls python from its c++ destructor, which
+        # runs with the exception pending
+        def fail():
+            guard = thread_module.Guard(c)
+            raise KeyError('kept')
+
+        with self.assertRaises(KeyError) as caught:
+            fail()
+
+        caught.exception.__traceback__ = None
+        self.assertEqual([99],calls)
+
+    def test_other_interpreter(self):
+        class Caller(thread_module.Caller):
+            count = 0
+            def called(self,arg):
+                assert 'only_in_other' not in sys.modules
+                self.count += 1
+                return arg+1
+
+        c = Caller()
+        thread_module.set_shared(c)
+
+        try:
+            self.assertEqual(0,thread_module.run_other_interpreter(other_script % dict(path=thread_module.__file__)))
+        finally:
+            thread_module.set_shared(None)
+
+        self.assertEqual(1+4*500,c.count)
+        self.assertEqual(self.THREADS*10,c.run_threads(self.THREADS,10))
 
 
 if __name__ == '__main__':
