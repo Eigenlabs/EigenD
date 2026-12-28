@@ -1,5 +1,6 @@
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -19,37 +20,36 @@
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-__revision__ = "src/engine/SCons/Tool/MSCommon/arch.py  2014/03/02 14:18:15 garyo"
-
-__doc__ = """Module to define supported Windows chip architectures.
+"""
+MS compilers: Supported Windows chip architectures.
 """
 
-import os
 
-class ArchDefinition(object):
+class ArchDefinition:
     """
     A class for defining architecture-specific settings and logic.
     """
-    def __init__(self, arch, synonyms=[]):
+    def __init__(self, arch, synonyms=[]) -> None:
         self.arch = arch
         self.synonyms = synonyms
 
 SupportedArchitectureList = [
-    ArchitectureDefinition(
+    ArchDefinition(
         'x86',
         ['i386', 'i486', 'i586', 'i686'],
     ),
-
-    ArchitectureDefinition(
+    ArchDefinition(
         'x86_64',
         ['AMD64', 'amd64', 'em64t', 'EM64T', 'x86_64'],
     ),
-
-    ArchitectureDefinition(
+    ArchDefinition(
         'ia64',
         ['IA64'],
+    ),
+    ArchDefinition(
+        'arm',
+        ['ARM'],
     ),
 ]
 
@@ -58,4 +58,3 @@ for a in SupportedArchitectureList:
     SupportedArchitectureMap[a.arch] = a
     for s in a.synonyms:
         SupportedArchitectureMap[s] = a
-

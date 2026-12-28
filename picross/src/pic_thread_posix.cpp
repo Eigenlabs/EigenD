@@ -159,8 +159,12 @@ static void __realtime(pthread_t thread, int pri)
 
 void pic_set_fpu()
 {
-    // disable Intel denormal support to stop recursive DSP functions using high CPU for very small numbers
+    // disable denormal support to stop recursive DSP functions using high CPU for very small numbers
+#ifdef PI_MACOSX_ARM64
+    fesetenv(FE_DFL_DISABLE_DENORMS_ENV);
+#else
     fesetenv(FE_DFL_DISABLE_SSE_DENORMS_ENV);
+#endif
 }
 
 
@@ -208,7 +212,7 @@ bool pic_threadid_equal(pic_threadid_t a, pic_threadid_t b)
 
 static int __lock_stack()
 {
-    char stackstuff[16384];
+    char stackstuff[16384] = {0};
     mlock(stackstuff,sizeof(stackstuff));
     return 1;
 }
@@ -345,8 +349,10 @@ void pic_set_core_unlimited()
     if( getrlimit( RLIMIT_CORE, &rl ) != 0 )
         printf( "Failed to get core limit" );
     else
+    {
         rl.rlim_cur = RLIM_INFINITY;
         rl.rlim_max = RLIM_INFINITY;
+    }
 
     if( setrlimit( RLIMIT_CORE, &rl ) != 0 )
         printf( "Failed to set core unlimited" );
@@ -491,7 +497,7 @@ bool pic::semaphore_t::untimeddown()
 bool pic::semaphore_t::timeddown(unsigned long long t)
 {
     kern_return_t kr;
-    mach_timespec_t delay = { t/1000000ULL, 1000ULL*(t%1000000ULL) };
+    mach_timespec_t delay = { (unsigned)(t/1000000ULL), (clock_res_t)(1000ULL*(t%1000000ULL)) };
 
     kr = semaphore_timedwait(sem_,delay);
 

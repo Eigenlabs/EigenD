@@ -18,22 +18,21 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-import yacc
-import lex
-import types
+from pip_cmd import yacc
+from pip_cmd import lex
 
-from error import PipError
+from pip_cmd.error import PipError
 def merge(d1,d2):
     r = d1.copy()
     for (k,v) in d2.items():
-        if r.has_key(k):
+        if k in r:
             r[k]=r[k]+v
         else:
             r[k]=v
     return r
 
 def f(d,f):
-    for k in f.keys():
+    for k in f:
         d[k]=1
     return d
 
@@ -45,7 +44,8 @@ tokens = (
     'EQUALS', 'ZERO', 'CONST', 'STAR', 'AMPERSAND', 'LONGTEXT',
     'INLINE', 'OPENSQUARE', 'CLOSESQUARE', 'BOOL', 'FROM',
     'PYOBJECT', 'SLASH', 'IMPORT', 'DOT', 'STDSTR','CMPMETHOD',
-    'VERBATIM', 'EPILOG', 'STRMETHOD', 'REPRMETHOD','HASHMETHOD'
+    'VERBATIM', 'EPILOG', 'STRMETHOD', 'REPRMETHOD','HASHMETHOD',
+    'STDBYTES'
 )
 
 reserved = {
@@ -67,6 +67,7 @@ reserved = {
     'import' : 'IMPORT',
     'from' : 'FROM',
     'stdstr' : 'STDSTR',
+    'stdbytes' : 'STDBYTES',
     'strset' : 'STRSET',
     'epilog' : 'EPILOG',
     '__str__' : 'STRMETHOD',
@@ -79,7 +80,7 @@ reserved = {
 def t_LONGTEXT(t):
     r'\"\"\"(.|\n)*?\"\"\"'
     t.lineno += t.value.count('\n')
-    t.value='\n'.join(map(lambda s: '"%s"' % s, t.value[3:-3].split('\n')))+'\n""\n'
+    t.value='\n'.join(['"%s"' % s for s in t.value[3:-3].split('\n')])+'\n""\n'
     t.type = 'LONGTEXT'
     return t;
 
@@ -118,7 +119,7 @@ def t_newline(t):
     t.lineno += len(t.value)
 
 def t_error(t):
-    print "illegal input '%s'" % t.value[0]
+    print("illegal input '%s'" % t.value[0])
     t.skip(1)
 
 def p_statementlist_stmt(p):
@@ -360,6 +361,14 @@ def p_basetype_stdstr_copy(p):
 def p_basetype_strset_copy(p):
     'basetype_str : STRSET'
     p[0] =  { 'rtype': 'std::set<std::string>', 'ctype': 'std::set<std::string>',    'c2r': '', 'r2c': ''  , 'cvt': 'strset' }
+
+def p_basetype_stdbytes_ref(p):
+    'basetype : CONST STDBYTES AMPERSAND'
+    p[0] =  { 'rtype': 'const std::string &', 'ctype': 'std::string',   'c2r': '' , 'cvt': 'stdbytes', 'r2c': '' }
+
+def p_basetype_stdbytes_copy(p):
+    'basetype : STDBYTES'
+    p[0] =  { 'rtype': 'std::string', 'ctype': 'std::string',    'c2r': '', 'r2c': ''  , 'cvt': 'stdbytes' }
 
 def p_basetype_long_long(p):
     'basetype_long : LONG'

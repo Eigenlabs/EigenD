@@ -1,11 +1,6 @@
-"""SCons.SConsign
-
-Writing and reading information to the .sconsign file or files.
-
-"""
-
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -25,27 +20,31 @@ Writing and reading information to the .sconsign file or files.
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-__revision__ = "src/engine/SCons/SConsign.py  2014/03/02 14:18:15 garyo"
+"""Operations on signature database files (.sconsign). """
 
-import SCons.compat
+import SCons.compat  # pylint: disable=wrong-import-order
 
 import os
-# compat layer imports "cPickle" for us if it's available.
 import pickle
+import time
 
 import SCons.dblite
 import SCons.Warnings
+from SCons.compat import PICKLE_PROTOCOL
+from SCons.Util import print_time
 
-def corrupt_dblite_warning(filename):
-    SCons.Warnings.warn(SCons.Warnings.CorruptSConsignWarning,
-                        "Ignoring corrupt .sconsign file: %s"%filename)
 
-SCons.dblite.ignore_corrupt_dbfiles = 1
+def corrupt_dblite_warning(filename) -> None:
+    SCons.Warnings.warn(
+        SCons.Warnings.CorruptSConsignWarning,
+        "Ignoring corrupt .sconsign file: %s" % filename,
+    )
+
+SCons.dblite.IGNORE_CORRUPT_DBFILES = True
 SCons.dblite.corruption_warning = corrupt_dblite_warning
 
-#XXX Get rid of the global array so this becomes re-entrant.
+# XXX Get rid of the global array so this becomes re-entrant.
 sig_files = []
 
 # Info for the database SConsign implementation (now the default):
@@ -56,11 +55,28 @@ sig_files = []
 # extension the underlying DB module will add).
 DataBase = {}
 DB_Module = SCons.dblite
-DB_Name = ".sconsign"
+DB_Name = None
 DB_sync_list = []
 
+def current_sconsign_filename():
+    hash_format = SCons.Util.get_hash_format()
+    current_hash_algorithm = SCons.Util.get_current_hash_algorithm_used()
+    # if the user left the options defaulted AND the default algorithm set by
+    # SCons is md5, then set the database name to be the special default name
+    #
+    # otherwise, if it defaults to something like 'sha1' or the user explicitly
+    # set 'md5' as the hash format, set the database name to .sconsign_<algorithm>
+    # eg .sconsign_sha1, etc.
+    if hash_format is None and current_hash_algorithm == 'md5':
+        return ".sconsign"
+    return ".sconsign_" + current_hash_algorithm
+
 def Get_DataBase(dir):
-    global DataBase, DB_Module, DB_Name
+    global DB_Name
+
+    if DB_Name is None:
+        DB_Name = current_sconsign_filename()
+
     top = dir.fs.Top
     if not os.path.isabs(DB_Name) and top.repositories:
         mode = "c"
@@ -71,7 +87,8 @@ def Get_DataBase(dir):
                 except KeyError:
                     path = d.entry_abspath(DB_Name)
                     try: db = DataBase[d] = DB_Module.open(path, mode)
-                    except (IOError, OSError): pass
+                    except OSError:
+                        pass
                     else:
                         if mode != "r":
                             DB_sync_list.append(db)
@@ -84,20 +101,25 @@ def Get_DataBase(dir):
         DB_sync_list.append(db)
         return db, "c"
     except TypeError:
-        print "DataBase =", DataBase
+        print("DataBase =", DataBase)
         raise
 
-def Reset():
+
+def Reset() -> None:
     """Reset global state.  Used by unit tests that end up using
     SConsign multiple times to get a clean slate for each test."""
     global sig_files, DB_sync_list
     sig_files = []
     DB_sync_list = []
 
+
 normcase = os.path.normcase
 
-def write():
-    global sig_files
+
+def write() -> None:
+    if print_time():
+        start_time = time.perf_counter()
+
     for sig_file in sig_files:
         sig_file.write(sync=0)
     for db in DB_sync_list:
@@ -114,7 +136,12 @@ def write():
         else:
             closemethod()
 
-class SConsignEntry(object):
+    if print_time():
+        elapsed = time.perf_counter() - start_time
+        print('Total SConsign sync time: %f seconds' % elapsed)
+
+
+class SConsignEntry:
     """
     Wrapper class for the generic entry in a .sconsign file.
     The Node subclass populates it with attributes as it pleases.
@@ -122,17 +149,42 @@ class SConsignEntry(object):
     XXX As coded below, we do expect a '.binfo' attribute to be added,
     but we'll probably generalize this in the next refactorings.
     """
-    current_version_id = 1
-    def __init__(self):
+    __slots__ = ("binfo", "ninfo", "__weakref__")
+    current_version_id = 2
+
+    def __init__(self) -> None:
         # Create an object attribute from the class attribute so it ends up
         # in the pickled data in the .sconsign file.
-        _version_id = self.current_version_id
-    def convert_to_sconsign(self):
+        #_version_id = self.current_version_id
+        pass
+
+    def convert_to_sconsign(self) -> None:
         self.binfo.convert_to_sconsign()
-    def convert_from_sconsign(self, dir, name):
+
+    def convert_from_sconsign(self, dir, name) -> None:
         self.binfo.convert_from_sconsign(dir, name)
 
-class Base(object):
+    def __getstate__(self):
+        state = getattr(self, '__dict__', {}).copy()
+        for obj in type(self).mro():
+            for name in getattr(obj, '__slots__', ()):
+                if hasattr(self, name):
+                    state[name] = getattr(self, name)
+
+        state['_version_id'] = self.current_version_id
+        try:
+            del state['__weakref__']
+        except KeyError:
+            pass
+        return state
+
+    def __setstate__(self, state) -> None:
+        for key, value in state.items():
+            if key not in ('_version_id', '__weakref__'):
+                setattr(self, key, value)
+
+
+class Base:
     """
     This is the controlling class for the signatures for the collection of
     entries associated with a specific directory.  The actual directory
@@ -141,7 +193,7 @@ class Base(object):
     methods for fetching and storing the individual bits of information
     that make up signature entry.
     """
-    def __init__(self):
+    def __init__(self) -> None:
         self.entries = {}
         self.dirty = False
         self.to_be_merged = {}
@@ -152,26 +204,26 @@ class Base(object):
         """
         return self.entries[filename]
 
-    def set_entry(self, filename, obj):
+    def set_entry(self, filename, obj) -> None:
         """
         Set the entry.
         """
         self.entries[filename] = obj
         self.dirty = True
 
-    def do_not_set_entry(self, filename, obj):
+    def do_not_set_entry(self, filename, obj) -> None:
         pass
 
-    def store_info(self, filename, node):
+    def store_info(self, filename, node) -> None:
         entry = node.get_stored_info()
         entry.binfo.merge(node.get_binfo())
         self.to_be_merged[filename] = node
         self.dirty = True
 
-    def do_not_store_info(self, filename, node):
+    def do_not_store_info(self, filename, node) -> None:
         pass
 
-    def merge(self):
+    def merge(self) -> None:
         for key, node in self.to_be_merged.items():
             entry = node.get_stored_info()
             try:
@@ -186,14 +238,15 @@ class Base(object):
             self.entries[key] = entry
         self.to_be_merged = {}
 
+
 class DB(Base):
     """
     A Base subclass that reads and writes signature information
     from a global .sconsign.db* file--the actual file suffix is
     determined by the database module.
     """
-    def __init__(self, dir):
-        Base.__init__(self)
+    def __init__(self, dir) -> None:
+        super().__init__()
 
         self.dir = dir
 
@@ -202,7 +255,7 @@ class DB(Base):
         # Read using the path relative to the top of the Repository
         # (self.dir.tpath) from which we're fetching the signature
         # information.
-        path = normcase(dir.tpath)
+        path = normcase(dir.get_tpath())
         try:
             rawentries = db[path]
         except KeyError:
@@ -215,9 +268,9 @@ class DB(Base):
                     raise TypeError
             except KeyboardInterrupt:
                 raise
-            except Exception, e:
+            except Exception as e:
                 SCons.Warnings.warn(SCons.Warnings.CorruptSConsignWarning,
-                                    "Ignoring corrupt sconsign entry : %s (%s)\n"%(self.dir.tpath, e))
+                                    "Ignoring corrupt sconsign entry : %s (%s)\n"%(self.dir.get_tpath(), e))
             for key, entry in self.entries.items():
                 entry.convert_from_sconsign(dir, key)
 
@@ -229,10 +282,9 @@ class DB(Base):
             self.set_entry = self.do_not_set_entry
             self.store_info = self.do_not_store_info
 
-        global sig_files
         sig_files.append(self)
 
-    def write(self, sync=1):
+    def write(self, sync: int=1) -> None:
         if not self.dirty:
             return
 
@@ -244,10 +296,10 @@ class DB(Base):
         # directory (self.dir.path), not relative to the top of
         # the Repository; we only write to our own .sconsign file,
         # not to .sconsign files in Repositories.
-        path = normcase(self.dir.path)
+        path = normcase(self.dir.get_internal_path())
         for key, entry in self.entries.items():
             entry.convert_to_sconsign()
-        db[path] = pickle.dumps(self.entries, 1)
+        db[path] = pickle.dumps(self.entries, PICKLE_PROTOCOL)
 
         if sync:
             try:
@@ -258,12 +310,11 @@ class DB(Base):
             else:
                 syncmethod()
 
+
 class Dir(Base):
-    def __init__(self, fp=None, dir=None):
-        """
-        fp - file pointer to read entries from
-        """
-        Base.__init__(self)
+    def __init__(self, fp=None, dir=None) -> None:
+        """fp - file pointer to read entries from."""
+        super().__init__()
 
         if not fp:
             return
@@ -277,37 +328,37 @@ class Dir(Base):
             for key, entry in self.entries.items():
                 entry.convert_from_sconsign(dir, key)
 
+
 class DirFile(Dir):
-    """
-    Encapsulates reading and writing a per-directory .sconsign file.
-    """
-    def __init__(self, dir):
-        """
-        dir - the directory for the file
-        """
+    """Encapsulates reading and writing a per-directory .sconsign file."""
+    def __init__(self, dir) -> None:
+        """dir - the directory for the file."""
 
         self.dir = dir
-        self.sconsign = os.path.join(dir.path, '.sconsign')
+        self.sconsign = os.path.join(dir.get_internal_path(), current_sconsign_filename())
 
         try:
             fp = open(self.sconsign, 'rb')
-        except IOError:
+        except OSError:
             fp = None
 
         try:
-            Dir.__init__(self, fp, dir)
+            super().__init__(fp, dir)
         except KeyboardInterrupt:
             raise
-        except:
+        except Exception:
             SCons.Warnings.warn(SCons.Warnings.CorruptSConsignWarning,
                                 "Ignoring corrupt .sconsign file: %s"%self.sconsign)
 
-        global sig_files
+        try:
+            fp.close()
+        except AttributeError:
+            pass
+
         sig_files.append(self)
 
-    def write(self, sync=1):
-        """
-        Write the .sconsign file to disk.
+    def write(self, sync: int=1) -> None:
+        """Write the .sconsign file to disk.
 
         Try to write to a temporary file first, and rename it if we
         succeed.  If we can't write to the temporary file, it's
@@ -323,26 +374,26 @@ class DirFile(Dir):
 
         self.merge()
 
-        temp = os.path.join(self.dir.path, '.scons%d' % os.getpid())
+        temp = os.path.join(self.dir.get_internal_path(), '.scons%d' % os.getpid())
         try:
             file = open(temp, 'wb')
             fname = temp
-        except IOError:
+        except OSError:
             try:
                 file = open(self.sconsign, 'wb')
                 fname = self.sconsign
-            except IOError:
+            except OSError:
                 return
         for key, entry in self.entries.items():
             entry.convert_to_sconsign()
-        pickle.dump(self.entries, file, 1)
+        pickle.dump(self.entries, file, PICKLE_PROTOCOL)
         file.close()
         if fname != self.sconsign:
             try:
                 mode = os.stat(self.sconsign)[0]
-                os.chmod(self.sconsign, 0666)
+                os.chmod(self.sconsign, 0o666)
                 os.unlink(self.sconsign)
-            except (IOError, OSError):
+            except OSError:
                 # Try to carry on in the face of either OSError
                 # (things like permission issues) or IOError (disk
                 # or network issues).  If there's a really dangerous
@@ -358,16 +409,18 @@ class DirFile(Dir):
                 # here, or in any of the following calls, would get
                 # raised, indicating something like a potentially
                 # serious disk or network issue.
-                open(self.sconsign, 'wb').write(open(fname, 'rb').read())
+                with open(self.sconsign, 'wb') as f, open(fname, 'rb') as f2:
+                    f.write(f2.read())
                 os.chmod(self.sconsign, mode)
         try:
             os.unlink(temp)
-        except (IOError, OSError):
+        except OSError:
             pass
 
 ForDirectory = DB
 
-def File(name, dbm_module=None):
+
+def File(name, dbm_module=None) -> None:
     """
     Arrange for all signatures to be stored in a global .sconsign.db*
     file.
@@ -379,11 +432,5 @@ def File(name, dbm_module=None):
     else:
         ForDirectory = DB
         DB_Name = name
-        if not dbm_module is None:
+        if dbm_module is not None:
             DB_Module = dbm_module
-
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:

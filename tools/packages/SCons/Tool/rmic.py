@@ -1,15 +1,7 @@
-"""SCons.Tool.rmic
-
-Tool-specific initialization for rmic.
-
-There normally shouldn't be any need to import this module directly.
-It will usually be imported through the generic SCons.Tool.Tool()
-selection method.
-
-"""
-
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# MIT License
+#
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -29,9 +21,13 @@ selection method.
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-__revision__ = "src/engine/SCons/Tool/rmic.py  2014/03/02 14:18:15 garyo"
+"""Tool-specific initialization for rmic.
+
+There normally shouldn't be any need to import this module directly.
+It will usually be imported through the generic SCons.Tool.Tool()
+selection method.
+"""
 
 import os.path
 
@@ -39,6 +35,9 @@ import SCons.Action
 import SCons.Builder
 import SCons.Node.FS
 import SCons.Util
+
+from SCons.Tool.JavaCommon import get_java_install_dirs
+
 
 def emit_rmic_classes(target, source, env):
     """Create and return lists of Java RMI stub and skeleton
@@ -101,26 +100,30 @@ RMICBuilder = SCons.Builder.Builder(action = RMICAction,
                      target_factory = SCons.Node.FS.Dir,
                      source_factory = SCons.Node.FS.File)
 
-def generate(env):
+def generate(env) -> None:
     """Add Builders and construction variables for rmic to an Environment."""
     env['BUILDERS']['RMIC'] = RMICBuilder
+
+    if env['PLATFORM'] == 'win32':
+        version = env.get('JAVAVERSION', None)
+        # Ensure that we have a proper path for rmic
+        paths = get_java_install_dirs('win32', version=version)
+        rmic = SCons.Tool.find_program_path(env, 'rmic', default_paths=paths)
+        # print("RMIC: %s"%rmic)
+        if rmic:
+            rmic_bin_dir = os.path.dirname(rmic)
+            env.AppendENVPath('PATH', rmic_bin_dir)
 
     env['RMIC']            = 'rmic'
     env['RMICFLAGS']       = SCons.Util.CLVar('')
     env['RMICCOM']         = '$RMIC $RMICFLAGS -d ${TARGET.attributes.java_lookupdir} -classpath ${SOURCE.attributes.java_classdir} ${SOURCES.attributes.java_classname}'
     env['JAVACLASSSUFFIX']  = '.class'
 
-def exists(env):
+def exists(env) -> bool:
     # As reported by Jan Nijtmans in issue #2730, the simple
     #    return env.Detect('rmic')
     # doesn't always work during initialization. For now, we
     # stop trying to detect an executable (analogous to the
     # javac Builder).
     # TODO: Come up with a proper detect() routine...and enable it.
-    return 1
-
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:
+    return True

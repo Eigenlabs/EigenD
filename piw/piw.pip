@@ -2014,7 +2014,7 @@ inline setenv(args)
 <<<
    PyObject *o; bct_entity_t e;
    if(!PyArg_ParseTuple(args,"O",&o)) { return 0; }
-   if(!(e=(bct_entity_t)PyCObject_AsVoidPtr(o))) { PyErr_SetString(PyExc_TypeError,"expected CObject"); return 0; }
+   if(!(e=(bct_entity_t)PyCapsule_GetPointer(o,"bct_entity_t"))) { return 0; }
    piw::tsd_setcontext(e);
    Py_INCREF(Py_None); return Py_None;
 >>>
@@ -2063,7 +2063,7 @@ class tsd_subcontext[piw::tsd_subcontext_t]
 
     inline getenv(self,args)
     <<<
-        return PyCObject_FromVoidPtr(self->entity(),0);
+        return PyCapsule_New(self->entity(),"bct_entity_t",0);
     >>>
 }
 
@@ -2124,8 +2124,6 @@ PyObject *piw_make_change_functor(PyObject *args)
 {
     PyObject *o;
 
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -2143,7 +2141,7 @@ PyObject *piw_make_change_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new piw::change_t(pic::ref(new piw_change_sink_t(interp,o)));
         }
@@ -2214,8 +2212,6 @@ PyObject *piw_make_change_nb_functor(PyObject *args)
 {
     PyObject *o;
 
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -2233,7 +2229,7 @@ PyObject *piw_make_change_nb_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new piw::change_nb_t(pic::ref(new piw_change_nb_sink_t(interp,o)));
         }
@@ -2318,8 +2314,6 @@ PyObject *piw_make_d2d_functor(PyObject *args)
 {
     PyObject *o;
 
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -2337,7 +2331,7 @@ PyObject *piw_make_d2d_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new piw::d2d_t(pic::ref(new piw_d2d_sink_t(interp,o)));
         }
@@ -2422,8 +2416,6 @@ PyObject *piw_make_d2d_nb_functor(PyObject *args)
 {
     PyObject *o;
 
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -2441,7 +2433,7 @@ PyObject *piw_make_d2d_nb_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new piw::d2d_nb_t(pic::ref(new piw_d2d_nb_sink_t(interp,o)));
         }
@@ -2519,8 +2511,6 @@ PyObject *piw_make_d2b_functor(PyObject *args)
 {
     PyObject *o;
 
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -2538,7 +2528,7 @@ PyObject *piw_make_d2b_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new piw::d2b_t(pic::ref(new piw_d2b_sink_t(interp,o)));
         }
@@ -2682,8 +2672,6 @@ static PyObject *piw_make_dd2d_functor(PyObject *args)
 {
     PyObject *o;
 
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -2701,7 +2689,7 @@ static PyObject *piw_make_dd2d_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new piw::dd2d_t(pic::ref(new piw_dd2d_sink_t(interp,o)));
         }
@@ -2786,8 +2774,6 @@ static PyObject *piw_make_dd2d_nb_functor(PyObject *args)
 {
     PyObject *o;
 
-    PyEval_InitThreads();
-
     if(!PyArg_ParseTuple(args,"O",&o))
     {
         return 0;
@@ -2805,7 +2791,7 @@ static PyObject *piw_make_dd2d_nb_functor(PyObject *args)
 
     try
     {
-        PyInterpreterState *interp = PyThreadState_Get()->interp;
+        PyInterpreterState *interp = PyInterpreterState_Get();
         {   unlock_p2c unlock;
             c = new piw::dd2d_nb_t(pic::ref(new piw_dd2d_nb_sink_t(interp,o)));
         }

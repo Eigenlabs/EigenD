@@ -1,17 +1,6 @@
-"""scons.Node.FS
-
-File system nodes.
-
-These Nodes represent the canonical external objects that people think
-of when they think of building software: files and directories.
-
-This holds a "default_fs" variable that should be initialized with an FS
-that can be used by scripts or modules looking for the canonical default.
-
-"""
-
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -32,44 +21,77 @@ that can be used by scripts or modules looking for the canonical default.
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-__revision__ = "src/engine/SCons/Node/FS.py  2014/03/02 14:18:15 garyo"
+"""File system nodes.
+
+These Nodes represent the canonical external objects that people think
+of when they think of building software: files and directories.
+
+This holds a "default_fs" variable that should be initialized with an FS
+that can be used by scripts or modules looking for the canonical default.
+"""
+
+from __future__ import annotations
 
 import fnmatch
+import importlib.util
 import os
 import re
 import shutil
 import stat
 import sys
 import time
-import codecs
+from itertools import chain
+from typing import TYPE_CHECKING, Any, Callable, cast
 
 import SCons.Action
 import SCons.Debug
-from SCons.Debug import logInstanceCreation
 import SCons.Errors
 import SCons.Memoize
 import SCons.Node
-import SCons.Node.Alias
+import SCons.SConsign
 import SCons.Subst
 import SCons.Util
-import SCons.Warnings
+from SCons.Debug import logInstanceCreation, Trace
+from SCons.Node import BuildInfoBase, Node, NodeInfoBase
+from SCons.Util import hash_signature, hash_file_signature, hash_collect
 
-from SCons.Debug import Trace
+if TYPE_CHECKING:
+    from SCons.Builder import BuilderBase
+    from SCons.Environment import EnvironmentBase
+    from SCons.Scanner import ScannerBase
+    from SCons.SConsign import SConsignEntry, DB as SConsignDatabase
 
-do_store_info = True
 print_duplicate = 0
 
+MD5_TIMESTAMP_DEBUG = False
+
+
+def sconsign_none(node):
+    raise NotImplementedError
+
+def sconsign_dir(node):
+    """Return the .sconsign file info for this directory,
+    creating it first if necessary."""
+    if not node._sconsign:
+        node._sconsign = SCons.SConsign.ForDirectory(node)
+    return node._sconsign
+
+_sconsign_map = {0 : sconsign_none,
+                 1 : sconsign_dir}
+
+class FileBuildInfoFileToCsigMappingError(Exception):
+    pass
 
 class EntryProxyAttributeError(AttributeError):
     """
     An AttributeError subclass for recording and displaying the name
     of the underlying Entry involved in an AttributeError exception.
     """
-    def __init__(self, entry_proxy, attribute):
-        AttributeError.__init__(self)
+    def __init__(self, entry_proxy, attribute) -> None:
+        super().__init__()
         self.entry_proxy = entry_proxy
         self.attribute = attribute
-    def __str__(self):
+    def __str__(self) -> str:
         entry = self.entry_proxy.get()
         fmt = "%s instance %s has no attribute %s"
         return fmt % (entry.__class__.__name__,
@@ -98,53 +120,66 @@ default_max_drift = 2*24*60*60
 # to let this module know it can start returning saved string values
 # for Nodes.
 #
-Save_Strings = None
+Save_Strings: bool = False
 
-def save_strings(val):
+def save_strings(val: bool) -> None:
     global Save_Strings
     Save_Strings = val
 
-#
-# Avoid unnecessary function calls by recording a Boolean value that
-# tells us whether or not os.path.splitdrive() actually does anything
-# on this system, and therefore whether we need to bother calling it
-# when looking up path names in various methods below.
-# 
 
 do_splitdrive = None
-_my_splitdrive =None
+_my_splitdrive = None
 
-def initialize_do_splitdrive():
-    global do_splitdrive
-    global has_unc
-    drive, path = os.path.splitdrive('X:/foo')
-    has_unc = hasattr(os.path, 'splitunc')
+def initialize_do_splitdrive() -> None:
+    """Set up splitdrive usage.
 
-    do_splitdrive = not not drive or has_unc
+    Avoid unnecessary function calls by recording a flag that tells us whether
+    or not :func:`os.path.splitdrive` actually does anything on this system,
+    and therefore whether we need to bother calling it when looking up path
+    names in various methods below.
 
-    global _my_splitdrive
-    if has_unc:
-        def splitdrive(p):
+    If :data:`do_splitdrive` is True, :func:`_my_splitdrive` will be a real
+    function which we can call. As all supported Python versions' ntpath module
+    now handle UNC paths correctly, we no longer special-case that.
+
+    Deferring the setup of ``_my_splitdrive`` also lets unit tests do
+    their thing and test UNC path handling on a POSIX host.
+    """
+    global do_splitdrive, _my_splitdrive
+
+    do_splitdrive = bool(os.path.splitdrive('X:/foo')[0])
+
+    if do_splitdrive:
+        # Note there's a little dilemma here - we should be able to use the
+        # Python os.path.splitdrive, which is well debugged over the years.
+        # For normal usage it should work, but we also want to as much as
+        # possible run the full testsuite on whichever platform, even if it's
+        # "wrong" for some feature. POSIX splitdrive doesn't do what we want
+        # when running the drive and UNC path tests, and the NT one isn't
+        # designed for use on non-win32.  So for now stuck on our private one.
+        # _my_splitdrive = os.path.splitdrive
+
+        def _my_splitdrive(p):
             if p[1:2] == ':':
                 return p[:2], p[2:]
             if p[0:2] == '//':
-                # Note that we leave a leading slash in the path
-                # because UNC paths are always absolute.
+                # We leave a leading slash in the path because UNC paths
+                # are always absolute.
+                #
+                # TODO: returning "//" for the drive part is actually
+                #   completely wrong. UNC paths must have minimum three
+                #   slashes (if using '//server/share/path' style), or five
+                #   ('//?/UNC/server/share/path)' and we should return the
+                #   part up to but not including the next slash.
                 return '//', p[1:]
             return '', p
-    else:
-        def splitdrive(p):
-            if p[1:2] == ':':
-                return p[:2], p[2:]
-            return '', p
-    _my_splitdrive = splitdrive
 
     # Keep some commonly used values in global variables to skip to
     # module look-up costs.
     global OS_SEP
     global UNC_PREFIX
     global os_sep_is_slash
-    
+
     OS_SEP = os.sep
     UNC_PREFIX = OS_SEP + OS_SEP
     os_sep_is_slash = OS_SEP == '/'
@@ -165,7 +200,7 @@ needs_normpath_check = re.compile(
       #    b) The path starts with '..'. E.g. '../' or '../moredirs'
       #       but we not match '..abc/'.
       #    c) The path ends with '..'. E.g. '/..' or 'dirs/..'
-      #    d) The path contains a '..' in the middle. 
+      #    d) The path contains a '..' in the middle.
       #       E.g. dirs/../moredirs
 
       (.*/)?\.\.(?:/|$) |
@@ -173,7 +208,7 @@ needs_normpath_check = re.compile(
       # We need to renormalize the path if it contains a '.'
       # directory, but NOT if it is a single '.'  '/' characters. We
       # do not want to match a single '.' because this case is checked
-      # for explicitely since this is common enough case.
+      # for explicitly since this is common enough case.
       #
       # Note that we check for all the following cases:
       #
@@ -187,7 +222,7 @@ needs_normpath_check = re.compile(
 
       \./|.*/\.(?:/|$)
 
-    ''', 
+    ''',
     re.VERBOSE
     )
 needs_normpath_match = needs_normpath_check.match
@@ -206,8 +241,13 @@ needs_normpath_match = needs_normpath_check.match
 # there should be *no* changes to the external file system(s)...
 #
 
-if hasattr(os, 'link'):
-    def _hardlink_func(fs, src, dst):
+# For Now disable hard & softlinks for win32
+# PY3 supports them, but the rest of SCons is not ready for this
+# in some cases user permissions may be required.
+# TODO: See if theres a reasonable way to enable using links on win32/64
+
+if hasattr(os, 'link') and sys.platform != 'win32':
+    def _hardlink_func(fs, src, dst) -> None:
         # If the source is a symlink, we can't just hard-link to it
         # because a relative symlink may point somewhere completely
         # different.  We must disambiguate the symlink and then
@@ -222,24 +262,24 @@ if hasattr(os, 'link'):
 else:
     _hardlink_func = None
 
-if hasattr(os, 'symlink'):
-    def _softlink_func(fs, src, dst):
+if hasattr(os, 'symlink') and sys.platform != 'win32':
+    def _softlink_func(fs, src, dst) -> None:
         fs.symlink(src, dst)
 else:
     _softlink_func = None
 
-def _copy_func(fs, src, dest):
+def _copy_func(fs, src, dest) -> None:
     shutil.copy2(src, dest)
     st = fs.stat(src)
-    fs.chmod(dest, stat.S_IMODE(st[stat.ST_MODE]) | stat.S_IWRITE)
+    fs.chmod(dest, stat.S_IMODE(st.st_mode) | stat.S_IWRITE)
 
 
 Valid_Duplicates = ['hard-soft-copy', 'soft-hard-copy',
                     'hard-copy', 'soft-copy', 'copy']
 
-Link_Funcs = [] # contains the callables of the specified duplication style
+Link_Funcs: list[Callable[[FS, str, str], None]] = [] # contains the callables of the specified duplication style
 
-def set_duplicate(duplicate):
+def set_duplicate(duplicate: str) -> None:
     # Fill in the Link_Funcs list according to the argument
     # (discarding those not available on the platform).
 
@@ -253,7 +293,7 @@ def set_duplicate(duplicate):
         'copy' : _copy_func
     }
 
-    if not duplicate in Valid_Duplicates:
+    if duplicate not in Valid_Duplicates:
         raise SCons.Errors.InternalError("The argument of set_duplicate "
                                            "should be in Valid_Duplicates")
     global Link_Funcs
@@ -262,14 +302,16 @@ def set_duplicate(duplicate):
         if link_dict[func]:
             Link_Funcs.append(link_dict[func])
 
-def LinkFunc(target, source, env):
-    # Relative paths cause problems with symbolic links, so
-    # we use absolute paths, which may be a problem for people
-    # who want to move their soft-linked src-trees around. Those
-    # people should use the 'hard-copy' mode, softlinks cannot be
-    # used for that; at least I have no idea how ...
-    src = source[0].abspath
-    dest = target[0].abspath
+def LinkFunc(target: list[Base], source: list[Base], env: EnvironmentBase) -> int:
+    """
+    Relative paths cause problems with symbolic links, so
+    we use absolute paths, which may be a problem for people
+    who want to move their soft-linked src-trees around. Those
+    people should use the 'hard-copy' mode, softlinks cannot be
+    used for that; at least I have no idea how ...
+    """
+    src = source[0].get_abspath()
+    dest = target[0].get_abspath()
     dir, file = os.path.split(dest)
     if dir and not target[0].fs.isdir(dir):
         os.makedirs(dir)
@@ -282,7 +324,7 @@ def LinkFunc(target, source, env):
         try:
             func(fs, src, dest)
             break
-        except (IOError, OSError):
+        except OSError:
             # An OSError indicates something happened like a permissions
             # problem or an attempt to symlink across file-system
             # boundaries.  An IOError indicates something like the file
@@ -295,101 +337,110 @@ def LinkFunc(target, source, env):
     return 0
 
 Link = SCons.Action.Action(LinkFunc, None)
-def LocalString(target, source, env):
+def LocalString(target, source, env) -> str:
     return 'Local copy of %s from %s' % (target[0], source[0])
 
 LocalCopy = SCons.Action.Action(LinkFunc, LocalString)
 
-def UnlinkFunc(target, source, env):
+def UnlinkFunc(target: list[Base], source: list[Base], env: EnvironmentBase) -> int:
     t = target[0]
-    t.fs.unlink(t.abspath)
+    file = t.get_abspath()
+    try:
+        t.fs.unlink(file)
+    except FileNotFoundError:
+        pass
     return 0
 
 Unlink = SCons.Action.Action(UnlinkFunc, None)
 
-def MkdirFunc(target, source, env):
+def MkdirFunc(target: list[Base], source: list[Base], env: EnvironmentBase) -> int:
     t = target[0]
+    # - It's possible when using Install() to install multiple
+    #   dirs outside the source tree to get a case where t.exists()
+    #   is false but the path does already exist.
+    # - It's also possible for multiple SCons processes to try to create
+    #   multiple build directories when processing SConscript files with
+    #   variant dirs.
+    # Catching OS exceptions and ensuring directory existence prevents
+    # build failures in these cases. See test/Install/multi-dir.
+
     if not t.exists():
-        t.fs.mkdir(t.abspath)
+        abs_path = t.get_abspath()
+        try:
+            t.fs.mkdir(abs_path)
+        except FileExistsError:
+            pass
+
     return 0
 
 Mkdir = SCons.Action.Action(MkdirFunc, None, presub=None)
 
-MkdirBuilder = None
+MkdirBuilder: BuilderBase | None = None
 
-def get_MkdirBuilder():
+def get_MkdirBuilder() -> BuilderBase:
     global MkdirBuilder
     if MkdirBuilder is None:
-        import SCons.Builder
-        import SCons.Defaults
+        import SCons.Builder  # pylint: disable-msg=import-outside-toplevel
+        import SCons.Defaults  # pylint: disable-msg=import-outside-toplevel
         # "env" will get filled in by Executor.get_build_env()
         # calling SCons.Defaults.DefaultEnvironment() when necessary.
         MkdirBuilder = SCons.Builder.Builder(action = Mkdir,
                                              env = None,
-                                             explain = None,
                                              is_explicit = None,
                                              target_scanner = SCons.Defaults.DirEntryScanner,
                                              name = "MkdirBuilder")
     return MkdirBuilder
 
-class _Null(object):
+class _Null:
     pass
 
 _null = _Null()
 
-DefaultSCCSBuilder = None
-DefaultRCSBuilder = None
-
-def get_DefaultSCCSBuilder():
-    global DefaultSCCSBuilder
-    if DefaultSCCSBuilder is None:
-        import SCons.Builder
-        # "env" will get filled in by Executor.get_build_env()
-        # calling SCons.Defaults.DefaultEnvironment() when necessary.
-        act = SCons.Action.Action('$SCCSCOM', '$SCCSCOMSTR')
-        DefaultSCCSBuilder = SCons.Builder.Builder(action = act,
-                                                   env = None,
-                                                   name = "DefaultSCCSBuilder")
-    return DefaultSCCSBuilder
-
-def get_DefaultRCSBuilder():
-    global DefaultRCSBuilder
-    if DefaultRCSBuilder is None:
-        import SCons.Builder
-        # "env" will get filled in by Executor.get_build_env()
-        # calling SCons.Defaults.DefaultEnvironment() when necessary.
-        act = SCons.Action.Action('$RCS_COCOM', '$RCS_COCOMSTR')
-        DefaultRCSBuilder = SCons.Builder.Builder(action = act,
-                                                  env = None,
-                                                  name = "DefaultRCSBuilder")
-    return DefaultRCSBuilder
-
 # Cygwin's os.path.normcase pretends it's on a case-sensitive filesystem.
 _is_cygwin = sys.platform == "cygwin"
 if os.path.normcase("TeSt") == os.path.normpath("TeSt") and not _is_cygwin:
-    def _my_normcase(x):
+    def _my_normcase(x: str) -> str:
         return x
 else:
-    def _my_normcase(x):
+    def _my_normcase(x: str) -> str:
         return x.upper()
 
 
+class DiskChecker:
+    """
+    Implement disk check variation.
 
-class DiskChecker(object):
-    def __init__(self, type, do, ignore):
-        self.type = type
-        self.do = do
-        self.ignore = ignore
-        self.func = do
-    def __call__(self, *args, **kw):
+    This Class will hold functions to determine what this particular disk
+    checking implementation should do when enabled or disabled.
+    """
+    def __init__(
+            self,
+            disk_check_type: str,
+            do_check_function: Callable[[Node, Callable[[], bool], str], None],
+            ignore_check_function: Callable[[Node, Callable[[], bool], str], None],
+        ) -> None:
+        self.disk_check_type = disk_check_type
+        self.do_check_function = do_check_function
+        self.ignore_check_function = ignore_check_function
+        self.func = do_check_function
+
+    def __call__(self, *args, **kw) -> None:
         return self.func(*args, **kw)
-    def set(self, list):
-        if self.type in list:
-            self.func = self.do
-        else:
-            self.func = self.ignore
 
-def do_diskcheck_match(node, predicate, errorfmt):
+    def enable(self, disk_check_type_list: list[str]) -> None:
+        """
+        If the current object's disk_check_type matches any in the list passed
+
+        Args:
+            disk_check_type_list: List of disk checks to enable
+        """
+        if self.disk_check_type in disk_check_type_list:
+            self.func = self.do_check_function
+        else:
+            self.func = self.ignore_check_function
+
+
+def do_diskcheck_match(node: Node, predicate: Callable[[], bool], errorfmt: str) -> None:
     result = predicate()
     try:
         # If calling the predicate() cached a None value from stat(),
@@ -403,70 +454,47 @@ def do_diskcheck_match(node, predicate, errorfmt):
     except (AttributeError, KeyError):
         pass
     if result:
-        raise TypeError(errorfmt % node.abspath)
+        raise TypeError(errorfmt % node.get_abspath())
 
-def ignore_diskcheck_match(node, predicate, errorfmt):
+
+def ignore_diskcheck_match(node: Node, predicate: Callable[[], bool], errorfmt: str) -> None:
     pass
 
-def do_diskcheck_rcs(node, name):
-    try:
-        rcs_dir = node.rcs_dir
-    except AttributeError:
-        if node.entry_exists_on_disk('RCS'):
-            rcs_dir = node.Dir('RCS')
-        else:
-            rcs_dir = None
-        node.rcs_dir = rcs_dir
-    if rcs_dir:
-        return rcs_dir.entry_exists_on_disk(name+',v')
-    return None
-
-def ignore_diskcheck_rcs(node, name):
-    return None
-
-def do_diskcheck_sccs(node, name):
-    try:
-        sccs_dir = node.sccs_dir
-    except AttributeError:
-        if node.entry_exists_on_disk('SCCS'):
-            sccs_dir = node.Dir('SCCS')
-        else:
-            sccs_dir = None
-        node.sccs_dir = sccs_dir
-    if sccs_dir:
-        return sccs_dir.entry_exists_on_disk('s.'+name)
-    return None
-
-def ignore_diskcheck_sccs(node, name):
-    return None
 
 diskcheck_match = DiskChecker('match', do_diskcheck_match, ignore_diskcheck_match)
-diskcheck_rcs = DiskChecker('rcs', do_diskcheck_rcs, ignore_diskcheck_rcs)
-diskcheck_sccs = DiskChecker('sccs', do_diskcheck_sccs, ignore_diskcheck_sccs)
 
 diskcheckers = [
     diskcheck_match,
-    diskcheck_rcs,
-    diskcheck_sccs,
 ]
 
-def set_diskcheck(list):
+
+def set_diskcheck(enabled_checkers) -> None:
     for dc in diskcheckers:
-        dc.set(list)
+        dc.enable(enabled_checkers)
+
 
 def diskcheck_types():
-    return [dc.type for dc in diskcheckers]
-
+    return [dc.disk_check_type for dc in diskcheckers]
 
 
 class EntryProxy(SCons.Util.Proxy):
 
     __str__ = SCons.Util.Delegate('__str__')
 
+    # In PY3 if a class defines __eq__, then it must explicitly provide
+    # __hash__.  Since SCons.Util.Proxy provides __eq__ we need the following
+    # see: https://docs.python.org/3/reference/datamodel.html#object.__hash__
+    __hash__ = SCons.Util.Delegate('__hash__')
+
     def __get_abspath(self):
         entry = self.get()
         return SCons.Subst.SpecialAttrWrapper(entry.get_abspath(),
                                              entry.name + "_abspath")
+
+    def __get_relpath(self):
+        entry = self.get()
+        return SCons.Subst.SpecialAttrWrapper(entry.get_relpath(),
+                                             entry.name + "_relpath")
 
     def __get_filebase(self):
         name = self.get().name
@@ -500,7 +528,7 @@ class EntryProxy(SCons.Util.Proxy):
             return SCons.Subst.SpecialAttrWrapper(r, entry.name + "_posix")
 
     def __get_windows_path(self):
-        """Return the path with \ as the path separator,
+        r"""Return the path with \ as the path separator,
         regardless of platform."""
         if OS_SEP == '\\':
             return self
@@ -536,6 +564,7 @@ class EntryProxy(SCons.Util.Proxy):
                          "srcdir"   : __get_srcdir,
                          "dir"      : __get_dir,
                          "abspath"  : __get_abspath,
+                         "relpath"  : __get_relpath,
                          "filebase" : __get_filebase,
                          "suffix"   : __get_suffix,
                          "file"     : __get_file,
@@ -543,7 +572,7 @@ class EntryProxy(SCons.Util.Proxy):
                          "rsrcdir"  : __get_rsrcdir,
                        }
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Any:
         # This is how we implement the "special" attributes
         # such as base, posix, srcdir, etc.
         try:
@@ -551,7 +580,7 @@ class EntryProxy(SCons.Util.Proxy):
         except KeyError:
             try:
                 attr = SCons.Util.Proxy.__getattr__(self, name)
-            except AttributeError, e:
+            except AttributeError:
                 # Raise our own AttributeError subclass with an
                 # overridden __str__() method that identifies the
                 # name of the entry that caused the exception.
@@ -559,6 +588,7 @@ class EntryProxy(SCons.Util.Proxy):
             return attr
         else:
             return attr_function(self)
+
 
 class Base(SCons.Node.Node):
     """A generic class for file system entries.  This class is for
@@ -573,50 +603,61 @@ class Base(SCons.Node.Node):
     object identity comparisons.
     """
 
-    memoizer_counters = []
+    __slots__ = ['name',
+                 'fs',
+                 '_abspath',
+                 '_labspath',
+                 '_path',
+                 '_tpath',
+                 '_path_elements',
+                 'dir',
+                 'cwd',
+                 'duplicate',
+                 '_local',
+                 'sbuilder',
+                 '_proxy',
+                 '_func_sconsign']
 
-    def __init__(self, name, directory, fs):
+    def __init__(self, name: str, directory: DirNode, fs: FS) -> None:
         """Initialize a generic Node.FS.Base object.
 
         Call the superclass initialization, take care of setting up
         our relative and absolute paths, identify our parent
         directory, and indicate that this node should use
         signatures."""
+
         if SCons.Debug.track_instances: logInstanceCreation(self, 'Node.FS.Base')
-        SCons.Node.Node.__init__(self)
+        super().__init__()
 
-        # Filenames and paths are probably reused and are intern'ed to
-        # save some memory.
-
-        #: Filename with extension as it was specified when the object was
-        #: created; to obtain filesystem path, use Python str() function
+        # Filenames and paths are probably reused and are intern'ed to save some memory.
+        # Filename with extension as it was specified when the object was
+        # created; to obtain filesystem path, use Python str() function
         self.name = SCons.Util.silent_intern(name)
-        #: Cached filename extension
-        self.suffix = SCons.Util.silent_intern(SCons.Util.splitext(name)[1])
         self.fs = fs #: Reference to parent Node.FS object
 
         assert directory, "A directory must be provided"
 
-        self.abspath = SCons.Util.silent_intern(directory.entry_abspath(name))
-        self.labspath = SCons.Util.silent_intern(directory.entry_labspath(name))
-        if directory.path == '.':
-            self.path = SCons.Util.silent_intern(name)
-        else:
-            self.path = SCons.Util.silent_intern(directory.entry_path(name))
-        if directory.tpath == '.':
-            self.tpath = SCons.Util.silent_intern(name)
-        else:
-            self.tpath = SCons.Util.silent_intern(directory.entry_tpath(name))
-        self.path_elements = directory.path_elements + [self]
+        self._abspath = ""
+        self._labspath = ""
+        self._path = ""
+        self._tpath = ""
+        self._path_elements: list[DirNode] = []
 
-        self.dir = directory
-        self.cwd = None # will hold the SConscript directory for target nodes
-        self.duplicate = directory.duplicate
+        self.dir: DirNode = directory
+        self.cwd: DirNode | None = None # will hold the SConscript directory for target nodes
+        self.duplicate: bool = directory.duplicate
+        self.changed_since_last_build = 2
+        self._func_sconsign = 0
+        self._func_exists = 2
+        self._func_rexists = 2
+        self._func_get_contents = 0
+        self._func_target_from_source = 1
+        self.store_info = 1
 
-    def str_for_display(self):
+    def str_for_display(self) -> str:
         return '"' + self.__str__() + '"'
 
-    def must_be_same(self, klass):
+    def must_be_same(self, klass: type) -> None:
         """
         This node, which already existed, is being looked up as the
         specified klass.  Raise an exception if it isn't.
@@ -624,18 +665,39 @@ class Base(SCons.Node.Node):
         if isinstance(self, klass) or klass is Entry:
             return
         raise TypeError("Tried to lookup %s '%s' as a %s." %\
-              (self.__class__.__name__, self.path, klass.__name__))
+              (self.__class__.__name__, self.get_internal_path(), klass.__name__))
 
-    def get_dir(self):
+    def get_dir(self) -> DirNode:
         return self.dir
 
-    def get_suffix(self):
-        return self.suffix
+    def get_suffix(self) -> str:
+        return SCons.Util.splitext(self.name)[1]
 
     def rfile(self):
         return self
 
-    def __str__(self):
+    def __getattr__(self, attr: str) -> Any:
+        """ Together with the node_bwcomp dict defined below,
+            this method provides a simple backward compatibility
+            layer for the Node attributes 'abspath', 'labspath',
+            'path', 'tpath', 'suffix' and 'path_elements'. These Node
+            attributes used to be directly available in v2.3 and earlier, but
+            have been replaced by getter methods that initialize the
+            single variables lazily when required, in order to save memory.
+            The redirection to the getters lets older Tools and
+            SConstruct continue to work without any additional changes,
+            fully transparent to the user.
+            Note, that __getattr__ is only called as fallback when the
+            requested attribute can't be found, so there should be no
+            speed performance penalty involved for standard builds.
+        """
+        if attr in node_bwcomp:
+            return node_bwcomp[attr](self)
+
+        raise AttributeError("%r object has no attribute %r" %
+                         (self.__class__, attr))
+
+    def __str__(self) -> str:
         """A Node.FS.Base object's string representation is its path
         name."""
         global Save_Strings
@@ -643,18 +705,21 @@ class Base(SCons.Node.Node):
             return self._save_str()
         return self._get_str()
 
-    memoizer_counters.append(SCons.Memoize.CountValue('_save_str'))
+    def __lt__(self, other) -> bool:
+        """ less than operator used by sorting on py3"""
+        return str(self) < str(other)
 
-    def _save_str(self):
+    @SCons.Memoize.CountMethodCall
+    def _save_str(self) -> str:
         try:
             return self._memo['_save_str']
         except KeyError:
             pass
-        result = sys.intern(self._get_str())
+        result = SCons.Util.silent_intern(self._get_str())
         self._memo['_save_str'] = result
         return result
 
-    def _get_str(self):
+    def _get_str(self) -> str:
         global Save_Strings
         if self.duplicate or self.is_derived():
             return self.get_path()
@@ -681,59 +746,84 @@ class Base(SCons.Node.Node):
 
     rstr = __str__
 
-    memoizer_counters.append(SCons.Memoize.CountValue('stat'))
-
+    @SCons.Memoize.CountMethodCall
     def stat(self):
-        try: return self._memo['stat']
-        except KeyError: pass
-        try: result = self.fs.stat(self.abspath)
-        except os.error: result = None
+        try:
+            return self._memo['stat']
+        except KeyError:
+            pass
+        try:
+            result = self.fs.stat(self.get_abspath())
+        except os.error:
+            result = None
+
         self._memo['stat'] = result
         return result
 
-    def exists(self):
-        return self.stat() is not None
+    @SCons.Memoize.CountMethodCall
+    def lstat(self):
+        try:
+            return self._memo['lstat']
+        except KeyError:
+            pass
+        try:
+            result = self.fs.lstat(self.get_abspath())
+        except os.error:
+            result = None
 
-    def rexists(self):
-        return self.rfile().exists()
+        self._memo['lstat'] = result
+        return result
 
-    def getmtime(self):
+    def exists(self) -> bool:
+        return SCons.Node._exists_map[self._func_exists](self)
+
+    def rexists(self) -> bool:
+        return SCons.Node._rexists_map[self._func_rexists](self)
+
+    def getmtime(self) -> float | None:
         st = self.stat()
-        if st: return st[stat.ST_MTIME]
-        else: return None
 
-    def getsize(self):
-        st = self.stat()
-        if st: return st[stat.ST_SIZE]
-        else: return None
+        if st:
+            # TODO: switch to st.st_mtime, however this changes granularity
+            #    (ST_MTIME is an int for backwards compat, st_mtime is float)
+            return st[stat.ST_MTIME]
+        else:
+            return None
 
-    def isdir(self):
+    def getsize(self) -> int | None:
         st = self.stat()
-        return st is not None and stat.S_ISDIR(st[stat.ST_MODE])
 
-    def isfile(self):
+        if st:
+            return st.st_size
+        else:
+            return None
+
+    def isdir(self) -> bool:
         st = self.stat()
-        return st is not None and stat.S_ISREG(st[stat.ST_MODE])
+        return st is not None and stat.S_ISDIR(st.st_mode)
+
+    def isfile(self) -> bool:
+        st = self.stat()
+        return st is not None and stat.S_ISREG(st.st_mode)
 
     if hasattr(os, 'symlink'):
-        def islink(self):
-            try: st = self.fs.lstat(self.abspath)
-            except os.error: return 0
-            return stat.S_ISLNK(st[stat.ST_MODE])
+        def islink(self) -> bool:
+            st = self.lstat()
+            return st is not None and stat.S_ISLNK(st.st_mode)
     else:
-        def islink(self):
-            return 0                    # no symlinks
+        def islink(self) -> bool:
+            return False                    # no symlinks
 
-    def is_under(self, dir):
+    def is_under(self, dir: DirNode) -> bool:
         if self is dir:
-            return 1
+            return True
         else:
             return self.dir.is_under(dir)
 
-    def set_local(self):
-        self._local = 1
+    def set_local(self) -> None:
+        self._local = True
 
-    def srcnode(self):
+    def srcnode(self) -> Base:
         """If this node is in a build path, return the node
         corresponding to its source file.  Otherwise, return
         ourself.
@@ -745,17 +835,17 @@ class Base(SCons.Node.Node):
             return srcnode
         return self
 
-    def get_path(self, dir=None):
+    def get_path(self, dir: DirNode | None = None) -> str:
         """Return path relative to the current working directory of the
         Node.FS.Base object that owns us."""
         if not dir:
             dir = self.fs.getcwd()
         if self == dir:
             return '.'
-        path_elems = self.path_elements
+        path_elems = self.get_path_elements()
         pathname = ''
         try: i = path_elems.index(dir)
-        except ValueError: 
+        except ValueError:
             for p in path_elems[:-1]:
                 pathname += p.dirname
         else:
@@ -763,13 +853,13 @@ class Base(SCons.Node.Node):
                 pathname += p.dirname
         return pathname + path_elems[-1].name
 
-    def set_src_builder(self, builder):
+    def set_src_builder(self, builder: BuilderBase) -> None:
         """Set the source code builder for this node."""
         self.sbuilder = builder
         if not self.has_builder():
             self.builder_set(builder)
 
-    def src_builder(self):
+    def src_builder(self) -> BuilderBase:
         """Fetch the source code builder for this node.
 
         If there isn't one, we cache the source code builder specified
@@ -783,17 +873,40 @@ class Base(SCons.Node.Node):
             self.sbuilder = scb
         return scb
 
-    def get_abspath(self):
+    def get_abspath(self) -> str:
         """Get the absolute path of the file."""
-        return self.abspath
+        return self.dir.entry_abspath(self.name)
 
-    def for_signature(self):
+    def get_labspath(self) -> str:
+        """Get the absolute path of the file."""
+        return self.dir.entry_labspath(self.name)
+
+    def get_relpath(self) -> str:
+        """Get the path of the file relative to the root SConstruct file's directory."""
+        return os.path.relpath(self.dir.entry_abspath(self.name), self.fs.SConstruct_dir.get_abspath())
+
+    def get_internal_path(self) -> str:
+        if self.dir._path == '.':
+            return self.name
+        else:
+            return self.dir.entry_path(self.name)
+
+    def get_tpath(self) -> str:
+        if self.dir._tpath == '.':
+            return self.name
+        else:
+            return self.dir.entry_tpath(self.name)
+
+    def get_path_elements(self):
+        return self.dir._path_elements + [self]
+
+    def for_signature(self) -> str:
         # Return just our name.  Even an absolute path would not work,
         # because that can change thanks to symlinks or remapped network
         # paths.
         return self.name
 
-    def get_subst_proxy(self):
+    def get_subst_proxy(self) -> EntryProxy:
         try:
             return self._proxy
         except AttributeError:
@@ -801,7 +914,7 @@ class Base(SCons.Node.Node):
             self._proxy = ret
             return ret
 
-    def target_from_source(self, prefix, suffix, splitext=SCons.Util.splitext):
+    def target_from_source(self, prefix: str, suffix: str, splitext: Callable[[str], tuple[str, str]] = SCons.Util.splitext) -> EntryNode:
         """
 
         Generates a target entry that corresponds to this entry (usually
@@ -811,14 +924,13 @@ class Base(SCons.Node.Node):
         files that need different behavior.  See Tool/swig.py for
         an example.
         """
-        return self.dir.Entry(prefix + splitext(self.name)[0] + suffix)
+        return SCons.Node._target_from_source_map[self._func_target_from_source](self, prefix, suffix, splitext)
 
-    def _Rfindalldirs_key(self, pathlist):
+    def _Rfindalldirs_key(self, pathlist: list[str | Node]) -> list[str | Node]:
         return pathlist
 
-    memoizer_counters.append(SCons.Memoize.CountDict('Rfindalldirs', _Rfindalldirs_key))
-
-    def Rfindalldirs(self, pathlist):
+    @SCons.Memoize.CountDictCall(_Rfindalldirs_key)
+    def Rfindalldirs(self, pathlist: list[str | Node]) -> list[DirNode]:
         """
         Return all of the directories for a given path list, including
         corresponding "backing" directories in any repositories.
@@ -851,14 +963,13 @@ class Base(SCons.Node.Node):
 
         return result
 
-    def RDirs(self, pathlist):
+    def RDirs(self, pathlist: list[str | Node]) -> list[DirNode]:
         """Search for a list of directories in the Repository list."""
         cwd = self.cwd or self.fs._cwd
         return cwd.Rfindalldirs(pathlist)
 
-    memoizer_counters.append(SCons.Memoize.CountValue('rentry'))
-
-    def rentry(self):
+    @SCons.Memoize.CountMethodCall
+    def rentry(self) -> EntryNode:
         try:
             return self._memo['rentry']
         except KeyError:
@@ -876,8 +987,20 @@ class Base(SCons.Node.Node):
         self._memo['rentry'] = result
         return result
 
-    def _glob1(self, pattern, ondisk=True, source=False, strings=False):
+    def _glob1(self, pattern: str, ondisk: bool = True, source: bool = False, strings: bool = False) -> list[Node] | list[str]:
         return []
+
+# Dict that provides a simple backward compatibility
+# layer for the Node attributes 'abspath', 'labspath',
+# 'relpath', 'path', 'tpath' and 'path_elements'.
+# @see Base.__getattr__ above
+node_bwcomp = {'abspath' : Base.get_abspath,
+               'labspath' : Base.get_labspath,
+               'relpath' : Base.get_relpath,
+               'path' : Base.get_internal_path,
+               'tpath' : Base.get_tpath,
+               'path_elements' : Base.get_path_elements,
+               'suffix' : Base.get_suffix}
 
 class Entry(Base):
     """This is the class for generic Node.FS entries--that is, things
@@ -887,19 +1010,46 @@ class Entry(Base):
     time comes, and then call the same-named method in the transformed
     class."""
 
-    def diskcheck_match(self):
+    __slots__ = ['scanner_paths',
+                 'cachedir_csig',
+                 'cachesig',
+                 'repositories',
+                 'srcdir',
+                 'entries',
+                 'searched',
+                 '_sconsign',
+                 'variant_dirs',
+                 'root',
+                 'dirname',
+                 'on_disk_entries',
+                 'released_target_info',
+                 'contentsig']
+
+    def __init__(self, name: str , directory: DirNode, fs: FS) -> None:
+        super().__init__(name, directory, fs)
+        self._func_exists = 3
+        self._func_get_contents = 1
+
+    def diskcheck_match(self) -> None:
         pass
 
-    def disambiguate(self, must_exist=None):
+    def disambiguate(self, must_exist: bool = False) -> FileNode | DirNode:
+        """Disamgbiguate (and morph) the node and return it.
+
+        Args:
+            must_exist: if true, it is an error for there to be no
+                matching file on disk.
+
+        Raises:
+            :exc:`UserError`: nothing on disk and *must_exist* is true.
         """
-        """
-        if self.isdir():
-            self.__class__ = Dir
-            self._morph()
-        elif self.isfile():
-            self.__class__ = File
+        if self.isfile():
+            self.__class__ = File  # type: ignore[assignment]
             self._morph()
             self.clear()
+        elif self.isdir():
+            self.__class__ = Dir  # type: ignore[assignment]
+            self._morph()
         else:
             # There was nothing on-disk at this location, so look in
             # the src directory.
@@ -911,54 +1061,46 @@ class Entry(Base):
             # with that name, in which case we can go ahead and call
             # self.srcnode() to create the right type of entry.
             srcdir = self.dir.srcnode()
-            if srcdir != self.dir and \
-               srcdir.entry_exists_on_disk(self.name) and \
-               self.srcnode().isdir():
-                self.__class__ = Dir
+            if (
+                srcdir != self.dir
+                and srcdir.entry_exists_on_disk(self.name)
+                and self.srcnode().isdir()
+            ):
+                self.__class__ = Dir  # type: ignore[assignment]
                 self._morph()
             elif must_exist:
-                msg = "No such file or directory: '%s'" % self.abspath
+                msg = "No such file or directory: '%s'" % self.get_abspath()
                 raise SCons.Errors.UserError(msg)
             else:
-                self.__class__ = File
+                self.__class__ = File  # type: ignore[assignment]
                 self._morph()
                 self.clear()
-        return self
+        return self  # type: ignore[return-value]
 
-    def rfile(self):
+    def rfile(self) -> FileNode:
         """We're a generic Entry, but the caller is actually looking for
         a File at this point, so morph into one."""
-        self.__class__ = File
+        self.__class__ = File  # type: ignore[assignment]
         self._morph()
         self.clear()
         return File.rfile(self)
 
-    def scanner_key(self):
+    def scanner_key(self) -> str:
         return self.get_suffix()
 
-    def get_contents(self):
+    def get_contents(self) -> bytes:
         """Fetch the contents of the entry.  Returns the exact binary
         contents of the file."""
-        try:
-            self = self.disambiguate(must_exist=1)
-        except SCons.Errors.UserError:
-            # There was nothing on disk with which to disambiguate
-            # this entry.  Leave it as an Entry, but return a null
-            # string so calls to get_contents() in emitters and the
-            # like (e.g. in qt.py) don't have to disambiguate by hand
-            # or catch the exception.
-            return ''
-        else:
-            return self.get_contents()
+        return SCons.Node._get_contents_map[self._func_get_contents](self)
 
-    def get_text_contents(self):
+    def get_text_contents(self) -> str:
         """Fetch the decoded text contents of a Unicode encoded Entry.
 
         Since this should return the text contents from the file
         system, we check to see into what sort of subclass we should
         morph this Entry."""
         try:
-            self = self.disambiguate(must_exist=1)
+            self = self.disambiguate(must_exist=True)
         except SCons.Errors.UserError:
             # There was nothing on disk with which to disambiguate
             # this entry.  Leave it as an Entry, but return a null
@@ -967,9 +1109,10 @@ class Entry(Base):
             # hand or catch the exception.
             return ''
         else:
+            # now we're a different node type, call its method to get the text.
             return self.get_text_contents()
 
-    def must_be_same(self, klass):
+    def must_be_same(self, klass: type) -> None:
         """Called to make sure a Node is a Dir.  Since we're an
         Entry, we can morph into one."""
         if self.__class__ is not klass:
@@ -988,122 +1131,124 @@ class Entry(Base):
     # empirically figuring out which additional methods are necessary
     # to make various tests pass.
 
-    def exists(self):
-        """Return if the Entry exists.  Check the file system to see
-        what we should turn into first.  Assume a file if there's no
-        directory."""
-        return self.disambiguate().exists()
+    def exists(self) -> bool:
+        return SCons.Node._exists_map[self._func_exists](self)
 
-    def rel_path(self, other):
+    def rel_path(self, other: Entry) -> str:
         d = self.disambiguate()
         if d.__class__ is Entry:
             raise Exception("rel_path() could not disambiguate File/Dir")
         return d.rel_path(other)
 
-    def new_ninfo(self):
+    def new_ninfo(self) -> NodeInfoBase:
         return self.disambiguate().new_ninfo()
 
-    def changed_since_last_build(self, target, prev_ni):
-        return self.disambiguate().changed_since_last_build(target, prev_ni)
-
-    def _glob1(self, pattern, ondisk=True, source=False, strings=False):
+    def _glob1(self, pattern: str, ondisk: bool = True, source: bool = False, strings: bool = False) -> list[Node] | list[str]:
         return self.disambiguate()._glob1(pattern, ondisk, source, strings)
 
-    def get_subst_proxy(self):
+    def get_subst_proxy(self) -> EntryProxy:
         return self.disambiguate().get_subst_proxy()
 
-# This is for later so we can differentiate between Entry the class and Entry
-# the method of the FS class.
-_classEntry = Entry
 
+class LocalFS:
+    """
+    This class implements an abstraction layer for operations involving
+    a local file system.  Essentially, this wraps any function in
+    the os, os.path or shutil modules that we use to actually go do
+    anything with or to the local file system.
 
-class LocalFS(object):
+    Note that there's a very good chance we'll refactor this part of
+    the architecture in some way as we really implement the interface(s)
+    for remote file system Nodes.  For example, the right architecture
+    might be to have this be a subclass instead of a base class.
+    Nevertheless, we're using this as a first step in that direction.
 
-    if SCons.Memoize.use_memoizer:
-        __metaclass__ = SCons.Memoize.Memoized_Metaclass
+    We're not using chdir() yet because the calling subclass method
+    needs to use os.chdir() directly to avoid recursion.  Will we
+    really need this one?
+    """
 
-    # This class implements an abstraction layer for operations involving
-    # a local file system.  Essentially, this wraps any function in
-    # the os, os.path or shutil modules that we use to actually go do
-    # anything with or to the local file system.
-    #
-    # Note that there's a very good chance we'll refactor this part of
-    # the architecture in some way as we really implement the interface(s)
-    # for remote file system Nodes.  For example, the right architecture
-    # might be to have this be a subclass instead of a base class.
-    # Nevertheless, we're using this as a first step in that direction.
-    #
-    # We're not using chdir() yet because the calling subclass method
-    # needs to use os.chdir() directly to avoid recursion.  Will we
-    # really need this one?
-    #def chdir(self, path):
-    #    return os.chdir(path)
-    def chmod(self, path, mode):
+    def chmod(self, path: str, mode: int) -> None:
         return os.chmod(path, mode)
-    def copy(self, src, dst):
+
+    def copy(self, src: str, dst: str) -> str:
         return shutil.copy(src, dst)
-    def copy2(self, src, dst):
+
+    def copy2(self, src: str, dst: str) -> str:
         return shutil.copy2(src, dst)
-    def exists(self, path):
+
+    def exists(self, path: str) -> bool:
         return os.path.exists(path)
-    def getmtime(self, path):
+
+    def getmtime(self, path: str) -> float:
         return os.path.getmtime(path)
-    def getsize(self, path):
+
+    def getsize(self, path: str) -> int:
         return os.path.getsize(path)
-    def isdir(self, path):
+
+    def isdir(self, path: str) -> bool:
         return os.path.isdir(path)
-    def isfile(self, path):
+
+    def isfile(self, path: str) -> bool:
         return os.path.isfile(path)
-    def link(self, src, dst):
+
+    def link(self, src: str, dst: str) -> None:
         return os.link(src, dst)
-    def lstat(self, path):
+
+    def lstat(self, path: str):
         return os.lstat(path)
-    def listdir(self, path):
+
+    def listdir(self, path: str) -> list[str]:
         return os.listdir(path)
-    def makedirs(self, path):
-        return os.makedirs(path)
-    def mkdir(self, path):
-        return os.mkdir(path)
-    def rename(self, old, new):
+
+    def scandir(self, path: str):
+        return os.scandir(path)
+
+    def makedirs(self, path: str, mode: int = 0o777, exist_ok: bool = False) -> None:
+        return os.makedirs(path, mode=mode, exist_ok=exist_ok)
+
+    def mkdir(self, path: str, mode: int = 0o777) -> None:
+        return os.mkdir(path, mode=mode)
+
+    def rename(self, old: str, new: str) -> None:
         return os.rename(old, new)
-    def stat(self, path):
+
+    def stat(self, path: str):
         return os.stat(path)
-    def symlink(self, src, dst):
+
+    def symlink(self, src: str, dst: str) -> None:
         return os.symlink(src, dst)
-    def open(self, path):
+
+    def open(self, path: str):
         return open(path)
-    def unlink(self, path):
+
+    def unlink(self, path: str) -> None:
         return os.unlink(path)
 
     if hasattr(os, 'symlink'):
-        def islink(self, path):
+
+        def islink(self, path: str) -> bool:
             return os.path.islink(path)
+
     else:
-        def islink(self, path):
-            return 0                    # no symlinks
+
+        def islink(self, path: str) -> bool:
+            return False  # no symlinks
 
     if hasattr(os, 'readlink'):
-        def readlink(self, file):
+
+        def readlink(self, file: str) -> str:
             return os.readlink(file)
+
     else:
-        def readlink(self, file):
+
+        def readlink(self, file: str) -> str:
             return ''
-
-
-#class RemoteFS:
-#    # Skeleton for the obvious methods we might need from the
-#    # abstraction layer for a remote filesystem.
-#    def upload(self, local_src, remote_dst):
-#        pass
-#    def download(self, remote_src, local_dst):
-#        pass
 
 
 class FS(LocalFS):
 
-    memoizer_counters = []
-
-    def __init__(self, path = None):
+    def __init__(self, path: str = "") -> None:
         """Initialize the Node.FS subsystem.
 
         The supplied path is the top of the source tree, where we
@@ -1114,43 +1259,46 @@ class FS(LocalFS):
         """
         if SCons.Debug.track_instances: logInstanceCreation(self, 'Node.FS')
 
-        self._memo = {}
+        self._memo: dict[str, Any] = {}
 
-        self.Root = {}
-        self.SConstruct_dir = None
-        self.max_drift = default_max_drift
+        self.Root: dict[str, RootDir] = {}
+        self.SConstruct_dir: DirNode | None = None
+        self.max_drift: int = default_max_drift
 
-        self.Top = None
-        if path is None:
-            self.pathTop = os.getcwd()
+        self.pathTop = path or os.getcwd()
+        if do_splitdrive:
+            self.defaultDrive = _my_normcase(_my_splitdrive(self.pathTop)[0])
         else:
-            self.pathTop = path
-        self.defaultDrive = _my_normcase(_my_splitdrive(self.pathTop)[0])
+            self.defaultDrive = ""
 
         self.Top = self.Dir(self.pathTop)
-        self.Top.path = '.'
-        self.Top.tpath = '.'
+        self.Top._path = '.'
+        self.Top._tpath = '.'
         self._cwd = self.Top
 
         DirNodeInfo.fs = self
         FileNodeInfo.fs = self
-    
-    def set_SConstruct_dir(self, dir):
+
+    def set_SConstruct_dir(self, dir: DirNode) -> None:
         self.SConstruct_dir = dir
 
-    def get_max_drift(self):
+    def get_max_drift(self) -> int:
         return self.max_drift
 
-    def set_max_drift(self, max_drift):
+    def set_max_drift(self, max_drift: int) -> None:
         self.max_drift = max_drift
 
-    def getcwd(self):
+    def getcwd(self) -> DirNode:
         if hasattr(self, "_cwd"):
-           return self._cwd
+            return self._cwd
         else:
-           return "<no cwd>"
+            # TODO: Instead of falling back to `None`, this function returns a
+            #  string instead? It shouldn't even be possible for `_cwd` to be
+            #  `None`, so this is never reached in practice, but this should
+            #  be examined and possibly removed in the future.
+            return "<no cwd>"  # type: ignore[return-value]
 
-    def chdir(self, dir, change_os_dir=0):
+    def chdir(self, dir: DirNode, change_os_dir: bool = False) -> None:
         """Change the current working directory for lookups.
         If change_os_dir is true, we will also change the "real" cwd
         to match.
@@ -1160,12 +1308,12 @@ class FS(LocalFS):
             if dir is not None:
                 self._cwd = dir
                 if change_os_dir:
-                    os.chdir(dir.abspath)
+                    os.chdir(dir.get_abspath())
         except OSError:
             self._cwd = curr
             raise
 
-    def get_root(self, drive):
+    def get_root(self, drive: str) -> RootDir:
         """
         Returns the root directory for the specified drive, creating
         it if necessary.
@@ -1182,7 +1330,8 @@ class FS(LocalFS):
                 self.Root[''] = root
             return root
 
-    def _lookup(self, p, directory, fsclass, create=1):
+    # TODO: Change return value to generic type value based on `fsclass`.
+    def _lookup(self, p: str | Base, directory: DirNode, fsclass: type, create: bool = True) -> Base:
         """
         The generic entry point for Node lookup with user-supplied data.
 
@@ -1246,12 +1395,12 @@ class FS(LocalFS):
             p = p.strip('/')
 
             needs_normpath = needs_normpath_match(p)
-            
+
             # The path is relative to the top-level SCons directory.
             if p in ('', '.'):
-                p = directory.labspath
+                p = directory.get_labspath()
             else:
-                p = directory.labspath + '/' + p
+                p = directory.get_labspath() + '/' + p
         else:
             if do_splitdrive:
                 drive, p = _my_splitdrive(p)
@@ -1285,9 +1434,9 @@ class FS(LocalFS):
                     directory = self._cwd
 
                 if p in ('', '.'):
-                    p = directory.labspath
+                    p = directory.get_labspath()
                 else:
-                    p = directory.labspath + '/' + p
+                    p = directory.get_labspath() + '/' + p
 
                 if drive:
                     root = self.get_root(drive)
@@ -1318,7 +1467,7 @@ class FS(LocalFS):
 
         return root._lookup_abs(p, fsclass, create)
 
-    def Entry(self, name, directory = None, create = 1):
+    def Entry(self, name: str, directory: DirNode | None = None, create: bool = True) -> EntryNode:
         """Look up or create a generic Entry node with the specified name.
         If the name is a relative path (begins with ./, ../, or a file
         name), then it is looked up relative to the supplied directory
@@ -1327,7 +1476,7 @@ class FS(LocalFS):
         """
         return self._lookup(name, directory, Entry, create)
 
-    def File(self, name, directory = None, create = 1):
+    def File(self, name: str, directory: DirNode | None = None, create: bool = True) -> FileNode:
         """Look up or create a File node with the specified name.  If
         the name is a relative path (begins with ./, ../, or a file name),
         then it is looked up relative to the supplied directory node,
@@ -1339,7 +1488,7 @@ class FS(LocalFS):
         """
         return self._lookup(name, directory, File, create)
 
-    def Dir(self, name, directory = None, create = True):
+    def Dir(self, name: str, directory: DirNode | None = None, create: bool = True) -> DirNode:
         """Look up or create a Dir node with the specified name.  If
         the name is a relative path (begins with ./, ../, or a file name),
         then it is looked up relative to the supplied directory node,
@@ -1351,7 +1500,7 @@ class FS(LocalFS):
         """
         return self._lookup(name, directory, Dir, create)
 
-    def VariantDir(self, variant_dir, src_dir, duplicate=1):
+    def VariantDir(self, variant_dir: str | DirNode, src_dir: str | DirNode, duplicate: bool = True) -> None:
         """Link the supplied variant directory to the source directory
         for purposes of building files."""
 
@@ -1367,14 +1516,34 @@ class FS(LocalFS):
             raise SCons.Errors.UserError("'%s' already has a source directory: '%s'."%(variant_dir, variant_dir.srcdir))
         variant_dir.link(src_dir, duplicate)
 
-    def Repository(self, *dirs):
+    def Repository(self, *dirs: str | DirNode) -> None:
         """Specify Repository directories to search."""
         for d in dirs:
             if not isinstance(d, SCons.Node.Node):
                 d = self.Dir(d)
             self.Top.addRepository(d)
 
-    def variant_dir_target_climb(self, orig, dir, tail):
+    def PyPackageDir(self, modulename: str) -> DirNode | None:
+        r"""Locate the directory of Python module *modulename*.
+
+        For example 'SCons' might resolve to
+        Windows: C:\Python311\Lib\site-packages\SCons
+        Linux: /usr/lib64/python3.11/site-packages/SCons
+
+        Can be used to determine a toolpath based on a Python module name.
+
+        This is the backend called by the public API function
+        :meth:`~Environment.Base.PyPackageDir`.
+        """
+        modspec = importlib.util.find_spec(modulename)
+        if modspec:
+            origin = os.path.dirname(modspec.origin)
+            return self._lookup(origin, directory=None, fsclass=Dir, create=True)
+        else:
+            return None
+
+
+    def variant_dir_target_climb(self, orig: Base, dir: DirNode, tail: list[str]) -> tuple[list[Base], str]:
         """Create targets in corresponding variant directories
 
         Climb the directory tree, and look up path names
@@ -1385,7 +1554,7 @@ class FS(LocalFS):
         the command-line targets.
         """
         targets = []
-        message = None
+        message = ""
         fmt = "building associated VariantDir targets: %s"
         start_dir = dir
         while dir:
@@ -1393,7 +1562,7 @@ class FS(LocalFS):
                 if start_dir.is_under(bd):
                     # If already in the build-dir location, don't reflect
                     return [orig], fmt % str(orig)
-                p = os.path.join(bd.path, *tail)
+                p = os.path.join(bd._path, *tail)
                 targets.append(self.Entry(p))
             tail = [dir.name] + tail
             dir = dir.up()
@@ -1401,56 +1570,75 @@ class FS(LocalFS):
             message = fmt % ' '.join(map(str, targets))
         return targets, message
 
-    def Glob(self, pathname, ondisk=True, source=True, strings=False, cwd=None):
+    def Glob(self, pathname: str, ondisk: bool = True, source: bool = True, strings: bool = False, exclude: str | list[str] | None = None, cwd: DirNode | None = None) -> list[Node] | list[str]:
         """
         Globs
 
-        This is mainly a shim layer 
+        This is mainly a shim layer
         """
         if cwd is None:
             cwd = self.getcwd()
-        return cwd.glob(pathname, ondisk, source, strings)
+        return cwd.glob(pathname, ondisk, source, strings, exclude)
 
 class DirNodeInfo(SCons.Node.NodeInfoBase):
+    __slots__ = ()
     # This should get reset by the FS initialization.
-    current_version_id = 1
+    current_version_id = 2
 
-    fs = None
+    fs: FS | None = None
 
-    def str_to_node(self, s):
+    def str_to_node(self, s: str) -> EntryNode:
         top = self.fs.Top
         root = top.root
+        # Python 3.13/Win changed isabs() - after you split C:/foo/bar,
+        # the path part is no longer considerd absolute. Save the passed
+        # path for the isabs check so we can get the right answer.
+        path = s
         if do_splitdrive:
             drive, s = _my_splitdrive(s)
             if drive:
                 root = self.fs.get_root(drive)
-        if not os.path.isabs(s):
-            s = top.labspath + '/' + s
+        if not os.path.isabs(path):
+            s = top.get_labspath() + '/' + s
         return root._lookup_abs(s, Entry)
 
 class DirBuildInfo(SCons.Node.BuildInfoBase):
-    current_version_id = 1
+    __slots__ = ()
+    current_version_id = 2
 
 glob_magic_check = re.compile('[*?[]')
 
-def has_glob_magic(s):
+def has_glob_magic(s: str) -> bool:
     return glob_magic_check.search(s) is not None
 
 class Dir(Base):
     """A class for directories in a file system.
     """
 
-    memoizer_counters = []
+    __slots__ = ['scanner_paths',
+                 'cachedir_csig',
+                 'cachesig',
+                 'repositories',
+                 'srcdir',
+                 'entries',
+                 'searched',
+                 '_sconsign',
+                 'variant_dirs',
+                 'root',
+                 'dirname',
+                 'on_disk_entries',
+                 'released_target_info',
+                 'contentsig']
 
     NodeInfo = DirNodeInfo
     BuildInfo = DirBuildInfo
 
-    def __init__(self, name, directory, fs):
+    def __init__(self, name: str, directory: DirNode, fs: FS) -> None:
         if SCons.Debug.track_instances: logInstanceCreation(self, 'Node.FS.Dir')
-        Base.__init__(self, name, directory, fs)
+        super().__init__(name, directory, fs)
         self._morph()
 
-    def _morph(self):
+    def _morph(self) -> None:
         """Turn a file system Node (either a freshly initialized directory
         object or a separate Entry object) into a proper directory object.
 
@@ -1459,17 +1647,31 @@ class Dir(Base):
         signatures for calculating whether they're current.
         """
 
-        self.repositories = []
-        self.srcdir = None
+        self.repositories: list[DirNode] = []
+        self.srcdir: DirNode | None = None
 
-        self.entries = {}
-        self.entries['.'] = self
-        self.entries['..'] = self.dir
+        self.entries: dict[str, Base] = {'.': self, '..': self.dir}
         self.cwd = self
         self.searched = 0
         self._sconsign = None
-        self.variant_dirs = []
-        self.root = self.dir.root
+        self.variant_dirs: list[Dir] = []
+        self.root: RootDir = self.dir.root
+        self.changed_since_last_build = 3
+        self._func_sconsign = 1
+        self._func_exists = 2
+        self._func_get_contents = 2
+
+        self._abspath = SCons.Util.silent_intern(self.dir.entry_abspath(self.name))
+        self._labspath = SCons.Util.silent_intern(self.dir.entry_labspath(self.name))
+        if self.dir._path == '.':
+            self._path = SCons.Util.silent_intern(self.name)
+        else:
+            self._path = SCons.Util.silent_intern(self.dir.entry_path(self.name))
+        if self.dir._tpath == '.':
+            self._tpath = SCons.Util.silent_intern(self.name)
+        else:
+            self._tpath = SCons.Util.silent_intern(self.dir.entry_tpath(self.name))
+        self._path_elements = self.dir._path_elements + [self]
 
         # For directories, we make a difference between the directory
         # 'name' and the directory 'dirname'. The 'name' attribute is
@@ -1497,14 +1699,14 @@ class Dir(Base):
             # Prepend MkdirBuilder action to existing action list
             l = self.get_executor().action_list
             a = get_MkdirBuilder().action
-            l.insert(0, a) 
+            l.insert(0, a)
             self.get_executor().set_action_list(l)
 
-    def diskcheck_match(self):
+    def diskcheck_match(self) -> None:
         diskcheck_match(self, self.isfile,
                         "File %s found where directory expected.")
 
-    def __clearRepositoryCache(self, duplicate=None):
+    def __clearRepositoryCache(self, duplicate: bool = False) -> None:
         """Called when we change the repository(ies) for a directory.
         This clears any cached information that is invalidated by changing
         the repository."""
@@ -1519,35 +1721,35 @@ class Dir(Base):
                         del node._srcreps
                     except AttributeError:
                         pass
-                    if duplicate is not None:
-                        node.duplicate=duplicate
+                    if duplicate:
+                        node.duplicate = duplicate
 
-    def __resetDuplicate(self, node):
+    def __resetDuplicate(self, node: EntryNode) -> None:
         if node != self:
             node.duplicate = node.get_dir().duplicate
 
-    def Entry(self, name):
+    def Entry(self, name: str) -> EntryNode:
         """
         Looks up or creates an entry node named 'name' relative to
         this directory.
         """
         return self.fs.Entry(name, self)
 
-    def Dir(self, name, create=True):
+    def Dir(self, name: str, create: bool = True) -> DirNode:
         """
         Looks up or creates a directory node named 'name' relative to
         this directory.
         """
         return self.fs.Dir(name, self, create)
 
-    def File(self, name):
+    def File(self, name: str) -> FileNode:
         """
         Looks up or creates a file node named 'name' relative to
         this directory.
         """
         return self.fs.File(name, self)
 
-    def link(self, srcdir, duplicate):
+    def link(self, srcdir: DirNode, duplicate: bool) -> None:
         """Set this directory as the variant directory for the
         supplied source directory."""
         self.srcdir = srcdir
@@ -1555,16 +1757,15 @@ class Dir(Base):
         self.__clearRepositoryCache(duplicate)
         srcdir.variant_dirs.append(self)
 
-    def getRepositories(self):
+    def getRepositories(self) -> list[DirNode]:
         """Returns a list of repositories for this directory.
         """
         if self.srcdir and not self.duplicate:
             return self.srcdir.get_all_rdirs() + self.repositories
         return self.repositories
 
-    memoizer_counters.append(SCons.Memoize.CountValue('get_all_rdirs'))
-
-    def get_all_rdirs(self):
+    @SCons.Memoize.CountMethodCall
+    def get_all_rdirs(self) -> list[DirNode]:
         try:
             return list(self._memo['get_all_rdirs'])
         except KeyError:
@@ -1586,21 +1787,20 @@ class Dir(Base):
 
         return result
 
-    def addRepository(self, dir):
-        if dir != self and not dir in self.repositories:
+    def addRepository(self, dir: DirNode) -> None:
+        if dir != self and dir not in self.repositories:
             self.repositories.append(dir)
-            dir.tpath = '.'
+            dir._tpath = '.'
             self.__clearRepositoryCache()
 
-    def up(self):
+    def up(self) -> DirNode:
         return self.dir
 
-    def _rel_path_key(self, other):
+    def _rel_path_key(self, other: DirNode) -> str:
         return str(other)
 
-    memoizer_counters.append(SCons.Memoize.CountDict('rel_path', _rel_path_key))
-
-    def rel_path(self, other):
+    @SCons.Memoize.CountDictCall(_rel_path_key)
+    def rel_path(self, other: Base) -> str:
         """Return a path to "other" relative to this directory.
         """
 
@@ -1628,7 +1828,7 @@ class Dir(Base):
         if self is other:
             result = '.'
 
-        elif not other in self.path_elements:
+        elif other not in self._path_elements:
             try:
                 other_dir = other.get_dir()
             except AttributeError:
@@ -1643,26 +1843,26 @@ class Dir(Base):
                     else:
                         result = dir_rel_path + OS_SEP + other.name
         else:
-            i = self.path_elements.index(other) + 1
+            i = self._path_elements.index(other) + 1
 
-            path_elems = ['..'] * (len(self.path_elements) - i) \
-                         + [n.name for n in other.path_elements[i:]]
-             
+            path_elems = ['..'] * (len(self._path_elements) - i) \
+                         + [n.name for n in other._path_elements[i:]]
+
             result = OS_SEP.join(path_elems)
 
         memo_dict[other] = result
 
         return result
 
-    def get_env_scanner(self, env, kw={}):
+    def get_env_scanner(self, env: EnvironmentBase, kw: dict[str, Any] | None = {}) -> ScannerBase:
         import SCons.Defaults
         return SCons.Defaults.DirEntryScanner
 
-    def get_target_scanner(self):
-        import SCons.Defaults
+    def get_target_scanner(self) -> ScannerBase:
+        import SCons.Defaults  # pylint: disable=import-outside-toplevel
         return SCons.Defaults.DirEntryScanner
 
-    def get_found_includes(self, env, scanner, path):
+    def get_found_includes(self, env: EnvironmentBase, scanner: ScannerBase | None, path: str) -> list[Node]:
         """Return this directory's implicit dependencies.
 
         We don't bother caching the results because the scan typically
@@ -1687,10 +1887,10 @@ class Dir(Base):
     # Taskmaster interface subsystem
     #
 
-    def prepare(self):
+    def prepare(self) -> None:
         pass
 
-    def build(self, **kw):
+    def build(self, **kw) -> None:
         """A null "builder" for directories."""
         global MkdirBuilder
         if self.builder is not MkdirBuilder:
@@ -1700,7 +1900,7 @@ class Dir(Base):
     #
     #
 
-    def _create(self):
+    def _create(self) -> None:
         """Create this directory, silently and without worrying about
         whether the builder is the default or not."""
         listDirs = []
@@ -1713,7 +1913,7 @@ class Dir(Base):
             if p is None:
                 # Don't use while: - else: for this condition because
                 # if so, then parent is None and has no .path attribute.
-                raise SCons.Errors.StopError(parent.path)
+                raise SCons.Errors.StopError(parent._path)
             parent = p
         listDirs.reverse()
         for dirnode in listDirs:
@@ -1732,16 +1932,16 @@ class Dir(Base):
             except OSError:
                 pass
 
-    def multiple_side_effect_has_builder(self):
+    def multiple_side_effect_has_builder(self) -> bool:
         global MkdirBuilder
         return self.builder is not MkdirBuilder and self.has_builder()
 
-    def alter_targets(self):
+    def alter_targets(self) -> tuple[list[Base], str]:
         """Return any corresponding targets in a variant directory.
         """
         return self.fs.variant_dir_target_climb(self, self, [])
 
-    def scanner_key(self):
+    def scanner_key(self) -> None:
         """A directory does not get scanned."""
         return None
 
@@ -1753,63 +1953,52 @@ class Dir(Base):
     def get_contents(self):
         """Return content signatures and names of all our children
         separated by new-lines. Ensure that the nodes are sorted."""
-        contents = []
-        for node in sorted(self.children(), key=lambda t: t.name):
-            contents.append('%s %s\n' % (node.get_csig(), node.name))
-        return ''.join(contents)
+        return SCons.Node._get_contents_map[self._func_get_contents](self)
 
-    def get_csig(self):
+    def get_csig(self) -> str:
         """Compute the content signature for Directory nodes. In
         general, this is not needed and the content signature is not
         stored in the DirNodeInfo. However, if get_contents on a Dir
         node is called which has a child directory, the child
         directory should return the hash of its contents."""
         contents = self.get_contents()
-        return SCons.Util.MD5signature(contents)
+        return hash_signature(contents)
 
-    def do_duplicate(self, src):
+    def do_duplicate(self, src: Node) -> None:
         pass
 
-    changed_since_last_build = SCons.Node.Node.state_has_changed
-
-    def is_up_to_date(self):
-        """If any child is not up-to-date, then this directory isn't,
-        either."""
+    def is_up_to_date(self) -> bool:
+        """If any child is not up-to-date, then this directory isn't, either."""
         if self.builder is not MkdirBuilder and not self.exists():
-            return 0
+            return False
         up_to_date = SCons.Node.up_to_date
         for kid in self.children():
             if kid.get_state() > up_to_date:
-                return 0
-        return 1
+                return False
+        return True
 
-    def rdir(self):
+    def rdir(self) -> DirNode:
         if not self.exists():
             norm_name = _my_normcase(self.name)
             for dir in self.dir.get_all_rdirs():
                 try: node = dir.entries[norm_name]
                 except KeyError: node = dir.dir_on_disk(self.name)
-                if node and node.exists() and \
-                    (isinstance(dir, Dir) or isinstance(dir, Entry)):
-                        return node
+                if node and node.exists() and isinstance(dir, (Dir, Entry)):
+                    return node
         return self
 
-    def sconsign(self):
-        """Return the .sconsign file info for this directory,
-        creating it first if necessary."""
-        if not self._sconsign:
-            import SCons.SConsign
-            self._sconsign = SCons.SConsign.ForDirectory(self)
-        return self._sconsign
+    def sconsign(self) -> SConsignDatabase:
+        """Return the .sconsign file info for this directory. """
+        return _sconsign_map[self._func_sconsign](self)
 
-    def srcnode(self):
+    def srcnode(self) -> Base:
         """Dir has a special need for srcnode()...if we
         have a srcdir attribute set, then that *is* our srcnode."""
         if self.srcdir:
             return self.srcdir
         return Base.srcnode(self)
 
-    def get_timestamp(self):
+    def get_timestamp(self) -> int:
         """Return the latest timestamp from among our children"""
         stamp = 0
         for kid in self.children():
@@ -1817,25 +2006,48 @@ class Dir(Base):
                 stamp = kid.get_timestamp()
         return stamp
 
-    def entry_abspath(self, name):
-        return self.abspath + OS_SEP + name
+    def get_abspath(self) -> str:
+        """Get the absolute path of the file."""
+        return self._abspath
 
-    def entry_labspath(self, name):
-        return self.labspath + '/' + name
+    def get_labspath(self) -> str:
+        """Get the absolute path of the file."""
+        return self._labspath
 
-    def entry_path(self, name):
-        return self.path + OS_SEP + name
+    def get_internal_path(self) -> str:
+        return self._path
 
-    def entry_tpath(self, name):
-        return self.tpath + OS_SEP + name
+    def get_tpath(self) -> str:
+        return self._tpath
 
-    def entry_exists_on_disk(self, name):
+    def get_path_elements(self) -> list[DirNode]:
+        return self._path_elements
+
+    def entry_abspath(self, name: str) -> str:
+        return self._abspath + OS_SEP + name
+
+    def entry_labspath(self, name: str) -> str:
+        return self._labspath + '/' + name
+
+    def entry_path(self, name: str) -> str:
+        return self._path + OS_SEP + name
+
+    def entry_tpath(self, name: str) -> str:
+        return self._tpath + OS_SEP + name
+
+    def entry_exists_on_disk(self, name: str) -> bool:
+        """ Searches through the file/dir entries of the current
+            directory, and returns True if a physical entry with the given
+            name could be found.
+
+            @see rentry_exists_on_disk
+        """
         try:
             d = self.on_disk_entries
         except AttributeError:
             d = {}
             try:
-                entries = os.listdir(self.abspath)
+                entries = os.listdir(self._abspath)
             except OSError:
                 pass
             else:
@@ -1848,15 +2060,41 @@ class Dir(Base):
             if result is None:
                 # Belt-and-suspenders for Windows:  check directly for
                 # 8.3 file names that don't show up in os.listdir().
-                result = os.path.exists(self.abspath + OS_SEP + name)
+                result = os.path.exists(self._abspath + OS_SEP + name)
                 d[name] = result
             return result
         else:
             return name in d
 
-    memoizer_counters.append(SCons.Memoize.CountValue('srcdir_list'))
+    def rentry_exists_on_disk(self, name: str) -> bool:
+        """ Searches through the file/dir entries of the current
+            *and* all its remote directories (repos), and returns
+            True if a physical entry with the given name could be found.
+            The local directory (self) gets searched first, so
+            repositories take a lower precedence regarding the
+            searching order.
 
-    def srcdir_list(self):
+            @see entry_exists_on_disk
+        """
+
+        rentry_exists = self.entry_exists_on_disk(name)
+        if not rentry_exists:
+            # Search through the repository folders
+            norm_name = _my_normcase(name)
+            for rdir in self.get_all_rdirs():
+                try:
+                    node = rdir.entries[norm_name]
+                    if node:
+                        rentry_exists = True
+                        break
+                except KeyError:
+                    if rdir.entry_exists_on_disk(name):
+                        rentry_exists = True
+                        break
+        return rentry_exists
+
+    @SCons.Memoize.CountMethodCall
+    def srcdir_list(self) -> list[DirNode]:
         try:
             return self._memo['srcdir_list']
         except KeyError:
@@ -1876,7 +2114,7 @@ class Dir(Base):
 
         return result
 
-    def srcdir_duplicate(self, name):
+    def srcdir_duplicate(self, name: str) -> DirNode | None:
         for dir in self.srcdir_list():
             if self.is_under(dir):
                 # We shouldn't source from something in the build path;
@@ -1893,12 +2131,11 @@ class Dir(Base):
                     return srcnode
         return None
 
-    def _srcdir_find_file_key(self, filename):
+    def _srcdir_find_file_key(self, filename: str) -> str:
         return filename
 
-    memoizer_counters.append(SCons.Memoize.CountDict('srcdir_find_file', _srcdir_find_file_key))
-
-    def srcdir_find_file(self, filename):
+    @SCons.Memoize.CountDictCall(_srcdir_find_file_key)
+    def srcdir_find_file(self, filename: str) -> tuple[FileNode, DirNode] | tuple[None, None]:
         try:
             memo_dict = self._memo['srcdir_find_file']
         except KeyError:
@@ -1910,10 +2147,9 @@ class Dir(Base):
             except KeyError:
                 pass
 
-        def func(node):
-            if (isinstance(node, File) or isinstance(node, Entry)) and \
-               (node.is_derived() or node.exists()):
-                    return node
+        def func(node: Node) -> FileNode | None:
+            if isinstance(node, (File, Entry)) and (node.is_derived() or node.exists()):
+                return node
             return None
 
         norm_name = _my_normcase(filename)
@@ -1941,7 +2177,7 @@ class Dir(Base):
         memo_dict[filename] = result
         return result
 
-    def dir_on_disk(self, name):
+    def dir_on_disk(self, name: str) -> DirNode | None:
         if self.entry_exists_on_disk(name):
             try: return self.Dir(name)
             except TypeError: pass
@@ -1950,10 +2186,8 @@ class Dir(Base):
             return None
         return node
 
-    def file_on_disk(self, name):
-        if self.entry_exists_on_disk(name) or \
-           diskcheck_rcs(self, name) or \
-           diskcheck_sccs(self, name):
+    def file_on_disk(self, name: str) -> FileNode | None:
+        if self.entry_exists_on_disk(name):
             try: return self.File(name)
             except TypeError: pass
         node = self.srcdir_duplicate(name)
@@ -1961,7 +2195,7 @@ class Dir(Base):
             return None
         return node
 
-    def walk(self, func, arg):
+    def walk(self, func, arg) -> None:
         """
         Walk this directory tree by calling the specified function
         for each directory in the tree.
@@ -1987,55 +2221,72 @@ class Dir(Base):
         for dirname in [n for n in names if isinstance(entries[n], Dir)]:
             entries[dirname].walk(func, arg)
 
-    def glob(self, pathname, ondisk=True, source=False, strings=False):
-        """
-        Returns a list of Nodes (or strings) matching a specified
-        pathname pattern.
+    def glob(self, pathname: str, ondisk: bool = True, source: bool = False, strings: bool = False, exclude: str | list[str] | None = None) -> list[Node] | list[str]:
+        """Returns a list of Nodes (or strings) matching a pathname pattern.
 
-        Pathname patterns follow UNIX shell semantics:  * matches
-        any-length strings of any characters, ? matches any character,
-        and [] can enclose lists or ranges of characters.  Matches do
-        not span directory separators.
+        Pathname patterns follow POSIX shell syntax::
 
-        The matches take into account Repositories, returning local
-        Nodes if a corresponding entry exists in a Repository (either
+          *      matches everything
+          ?      matches any single character
+          [seq]  matches any character in seq (ranges allowed)
+          [!seq] matches any char not in seq
+
+        The wildcard characters can be escaped by enclosing in brackets.
+        A leading dot is not matched by a wildcard, and needs to be
+        explicitly included in the pattern to be matched.  Matches also
+        do not span directory separators.
+
+        The matches take into account Repositories, returning a local
+        Node if a corresponding entry exists in a Repository (either
         an in-memory Node or something on disk).
 
-        By defafult, the glob() function matches entries that exist
-        on-disk, in addition to in-memory Nodes.  Setting the "ondisk"
-        argument to False (or some other non-true value) causes the glob()
-        function to only match in-memory Nodes.  The default behavior is
-        to return both the on-disk and in-memory Nodes.
+        The underlying algorithm is adapted from a rather old version
+        of :func:`glob.glob` function in the Python standard library
+        (heavily modified), and uses :func:`fnmatch.fnmatch` under the covers.
 
-        The "source" argument, when true, specifies that corresponding
-        source Nodes must be returned if you're globbing in a build
-        directory (initialized with VariantDir()).  The default behavior
-        is to return Nodes local to the VariantDir().
+        This is the internal implementation of the external Glob API.
 
-        The "strings" argument, when true, returns the matches as strings,
-        not Nodes.  The strings are path names relative to this directory.
+        Args:
+          pattern: pathname pattern to match.
+          ondisk: if false, restricts matches to in-memory Nodes.
+            By defafult, matches entries that exist on-disk in addition
+            to in-memory Nodes.
+          source: if true, corresponding source Nodes are returned if
+            globbing in a variant directory.  The default behavior
+            is to return Nodes local to the variant directory.
+          strings: if true, returns the matches as strings instead of
+            Nodes. The strings are path names relative to this directory.
+          exclude: if not ``None``, must be a pattern or a list of patterns
+            following the same POSIX shell semantics.  Elements matching at
+            least one pattern from *exclude* will be excluded from the result.
 
-        The underlying algorithm is adapted from the glob.glob() function
-        in the Python library (but heavily modified), and uses fnmatch()
-        under the covers.
         """
         dirname, basename = os.path.split(pathname)
         if not dirname:
-            return sorted(self._glob1(basename, ondisk, source, strings),
-                          key=lambda t: str(t))
-        if has_glob_magic(dirname):
-            list = self.glob(dirname, ondisk, source, strings=False)
+            result = self._glob1(basename, ondisk, source, strings)
         else:
-            list = [self.Dir(dirname, create=True)]
-        result = []
-        for dir in list:
-            r = dir._glob1(basename, ondisk, source, strings)
-            if strings:
-                r = [os.path.join(str(dir), x) for x in r]
-            result.extend(r)
+            if has_glob_magic(dirname):
+                list = self.glob(dirname, ondisk, source, strings=False, exclude=exclude)
+            else:
+                list = [self.Dir(dirname, create=True)]
+            result = []
+            for dir in list:
+                r = dir._glob1(basename, ondisk, source, strings)
+                if strings:
+                    r = [os.path.join(str(dir), x) for x in r]
+                result.extend(r)
+        if exclude:
+            excludes = []
+            excludeList = SCons.Util.flatten(exclude)
+            for x in excludeList:
+                r = self.glob(x, ondisk, source, strings)
+                excludes.extend(r)
+            result = [x for x in result if not any(fnmatch.fnmatch(str(x), str(e)) for e in SCons.Util.flatten(excludes))]
         return sorted(result, key=lambda a: str(a))
 
-    def _glob1(self, pattern, ondisk=True, source=False, strings=False):
+    # TODO: Return type could be inferred via `@overload` based on truthiness
+    #  of `strings`.
+    def _glob1(self, pattern: str, ondisk: bool = True, source: bool = False, strings: bool = False) -> list[Node] | list[str]:
         """
         Globs for and returns a list of entry names matching a single
         pattern in this directory.
@@ -2044,7 +2295,8 @@ class Dir(Base):
         corresponding entries and returns a Node (or string) relative
         to the current directory if an entry is found anywhere.
 
-        TODO: handle pattern with no wildcard
+        TODO: handle pattern with no wildcard. Python's glob.glob uses
+        a separate _glob0 function to do this.
         """
         search_dir_list = self.get_all_rdirs()
         for srcdir in self.srcdir_list():
@@ -2065,7 +2317,7 @@ class Dir(Base):
                 for name in node_names: selfEntry(name)
             if ondisk:
                 try:
-                    disk_names = os.listdir(dir.abspath)
+                    disk_names = os.listdir(dir._abspath)
                 except os.error:
                     continue
                 names.extend(disk_names)
@@ -2079,7 +2331,6 @@ class Dir(Base):
                     # the overall list will also be filtered later,
                     # after we exit this loop.
                     if pattern[0] != '.':
-                        #disk_names = [ d for d in disk_names if d[0] != '.' ]
                         disk_names = [x for x in disk_names if x[0] != '.']
                     disk_names = fnmatch.filter(disk_names, pattern)
                     dirEntry = dir.Entry
@@ -2095,14 +2346,12 @@ class Dir(Base):
 
         names = set(names)
         if pattern[0] != '.':
-            #names = [ n for n in names if n[0] != '.' ]
             names = [x for x in names if x[0] != '.']
         names = fnmatch.filter(names, pattern)
 
         if strings:
             return names
 
-        #return [ self.entries[_my_normcase(n)] for n in names ]
         return [self.entries[_my_normcase(n)] for n in names]
 
 class RootDir(Dir):
@@ -2113,23 +2362,17 @@ class RootDir(Dir):
     add a separator when creating the path names of entries within
     this directory.
     """
-    def __init__(self, drive, fs):
+
+    __slots__ = ('_lookupDict', 'abspath', 'path')
+
+    def __init__(self, drive: str, fs: FS) -> None:
         if SCons.Debug.track_instances: logInstanceCreation(self, 'Node.FS.RootDir')
-        # We're going to be our own parent directory (".." entry and .dir
-        # attribute) so we have to set up some values so Base.__init__()
-        # won't gag won't it calls some of our methods.
-        self.abspath = ''
-        self.labspath = ''
-        self.path = ''
-        self.tpath = ''
-        self.path_elements = []
-        self.duplicate = 0
-        self.root = self
+        SCons.Node.Node.__init__(self)
 
         # Handle all the types of drives:
         if drive == '':
             # No drive, regular UNIX root or Windows default drive.
-            name = OS_SEP 
+            name = OS_SEP
             dirname = OS_SEP
         elif drive == '//':
             # UNC path
@@ -2140,39 +2383,93 @@ class RootDir(Dir):
             name = drive
             dirname = drive + OS_SEP
 
-        Base.__init__(self, name, self, fs)
+        # Filename with extension as it was specified when the object was
+        # created; to obtain filesystem path, use Python str() function
+        self.name = SCons.Util.silent_intern(name)
+        self.fs = fs #: Reference to parent Node.FS object
+
+        self._path_elements = [self]
+        self.dir = self
+        self._func_rexists = 2
+        self._func_target_from_source = 1
+        self.store_info = 1
 
         # Now set our paths to what we really want them to be. The
         # name should already contain any necessary separators, such
         # as the initial drive letter (the name) plus the directory
         # separator, except for the "lookup abspath," which does not
         # have the drive letter.
-        self.abspath = dirname
-        self.labspath = ''
-        self.path = dirname
-        self.tpath = dirname
-        self._morph()
-
-        # Must be reset after Dir._morph() is invoked...
+        self._abspath = dirname
+        self._labspath = ''
+        self._path = dirname
+        self._tpath = dirname
         self.dirname = dirname
 
-        self._lookupDict = {}
+        # EntryProxy interferes with this class and turns drive paths on
+        # Windows such as "C:" into "C:\C:". Avoid this problem by setting
+        # commonly-accessed attributes directly.
+        self.abspath = self._abspath
+        self.path = self._path
 
-        self._lookupDict[''] = self
-        self._lookupDict['/'] = self
+        self._morph()
 
+        self.duplicate = False
+        self._lookupDict = {'': self, '/': self}
+
+        self.root = self
         # The // entry is necessary because os.path.normpath()
         # preserves double slashes at the beginning of a path on Posix
         # platforms.
-        if not has_unc:
+        if not do_splitdrive:
             self._lookupDict['//'] = self
 
-    def must_be_same(self, klass):
+    def _morph(self) -> None:
+        """Turn a file system Node (either a freshly initialized directory
+        object or a separate Entry object) into a proper directory object.
+
+        Set up this directory's entries and hook it into the file
+        system tree.  Specify that directories (this Node) don't use
+        signatures for calculating whether they're current.
+        """
+
+        self.repositories = []
+        self.srcdir = None
+
+        self.entries = {'.': self, '..': self.dir}
+        self.cwd = self
+        self.searched = 0
+        self._sconsign = None
+        self.variant_dirs = []
+        self.changed_since_last_build = 3
+        self._func_sconsign = 1
+        self._func_exists = 2
+        self._func_get_contents = 2
+
+        # Don't just reset the executor, replace its action list,
+        # because it might have some pre-or post-actions that need to
+        # be preserved.
+        #
+        # But don't reset the executor if there is a non-null executor
+        # attached already. The existing executor might have other
+        # targets, in which case replacing the action list with a
+        # Mkdir action is a big mistake.
+        if not hasattr(self, 'executor'):
+            self.builder = get_MkdirBuilder()
+            self.get_executor().set_action_list(self.builder.action)
+        else:
+            # Prepend MkdirBuilder action to existing action list
+            l = self.get_executor().action_list
+            a = get_MkdirBuilder().action
+            l.insert(0, a)
+            self.get_executor().set_action_list(l)
+
+
+    def must_be_same(self, klass: type) -> None:
         if klass is Dir:
             return
         Base.must_be_same(self, klass)
 
-    def _lookup_abs(self, p, klass, create=1):
+    def _lookup_abs(self, p: str, klass: type, create: bool = True) -> Base:
         """
         Fast (?) lookup of a *normalized* absolute path.
 
@@ -2197,17 +2494,7 @@ class RootDir(Dir):
                 raise SCons.Errors.UserError(msg)
             # There is no Node for this path name, and we're allowed
             # to create it.
-            # (note: would like to use p.rsplit('/',1) here but
-            # that's not in python 2.3)
-            # e.g.: dir_name, file_name = p.rsplit('/',1)
-            last_slash = p.rindex('/')
-            if (last_slash >= 0):
-                dir_name  = p[:last_slash]
-                file_name = p[last_slash+1:]
-            else:
-                dir_name  = p         # shouldn't happen, just in case
-                file_name = ''
-
+            dir_name, file_name = p.rsplit('/', 1)
             dir_node = self._lookup_abs(dir_name, Dir)
             result = klass(file_name, dir_node, self.fs)
 
@@ -2224,26 +2511,23 @@ class RootDir(Dir):
             result.must_be_same(klass)
         return result
 
-    def __str__(self):
-        return self.abspath
+    def __str__(self) -> str:
+        return self._abspath
 
-    def entry_abspath(self, name):
-        return self.abspath + name
+    def entry_abspath(self, name: str) -> str:
+        return self._abspath + name
 
-    def entry_labspath(self, name):
+    def entry_labspath(self, name: str) -> str:
         return '/' + name
 
-    def entry_path(self, name):
-        return self.path + name
+    def entry_path(self, name: str) -> str:
+        return self._path + name
 
-    def entry_tpath(self, name):
-        return self.tpath + name
+    def entry_tpath(self, name: str) -> str:
+        return self._tpath + name
 
-    def is_under(self, dir):
-        if self is dir:
-            return 1
-        else:
-            return 0
+    def is_under(self, dir: DirNode) -> bool:
+        return True if self is dir else False
 
     def up(self):
         return None
@@ -2254,29 +2538,68 @@ class RootDir(Dir):
     def src_builder(self):
         return _null
 
+
 class FileNodeInfo(SCons.Node.NodeInfoBase):
-    current_version_id = 1
+    __slots__ = ('csig', 'timestamp', 'size')
+    current_version_id = 2
 
     field_list = ['csig', 'timestamp', 'size']
 
     # This should get reset by the FS initialization.
-    fs = None
+    fs: FS | None = None
 
-    def str_to_node(self, s):
+    def str_to_node(self, s: str) -> EntryNode:
         top = self.fs.Top
         root = top.root
+        # Python 3.13/Win changed isabs() - after you split C:/foo/bar,
+        # the path part is no longer considerd absolute. Save the passed
+        # path for the isabs check so we can get the right answer.
+        path = s
         if do_splitdrive:
             drive, s = _my_splitdrive(s)
             if drive:
                 root = self.fs.get_root(drive)
-        if not os.path.isabs(s):
-            s = top.labspath + '/' + s
+        if not os.path.isabs(path):
+            s = top.get_labspath() + '/' + s
         return root._lookup_abs(s, Entry)
 
-class FileBuildInfo(SCons.Node.BuildInfoBase):
-    current_version_id = 1
+    def __eq__(self, other) -> bool:
+        return self.csig == other.csig and self.timestamp == other.timestamp and self.size == other.size
 
-    def convert_to_sconsign(self):
+    def __ne__(self, other) -> bool:
+        return not self.__eq__(other)
+
+
+class FileBuildInfo(SCons.Node.BuildInfoBase):
+    """
+    This is info loaded from sconsign.
+
+    Attributes unique to FileBuildInfo:
+        dependency_map : Caches file->csig mapping
+            for all dependencies.  Currently this is only used when using
+            MD5-timestamp decider.
+            It's used to ensure that we copy the correct csig from the
+            previous build to be written to .sconsign when current build
+            is done. Previously the matching of csig to file was strictly
+            by order they appeared in bdepends, bsources, or bimplicit,
+            and so a change in order or count of any of these could
+            yield writing wrong csig, and then false positive rebuilds
+    """
+    __slots__ = ['dependency_map', ]
+    current_version_id = 2
+
+    def __setattr__(self, key: str, value: Any | None) -> None:
+
+        # If any attributes are changed in FileBuildInfo, we need to
+        # invalidate the cached map of file name to content signature
+        # heald in dependency_map. Currently only used with
+        # MD5-timestamp decider
+        if key != 'dependency_map' and hasattr(self, 'dependency_map'):
+            del self.dependency_map
+
+        return super().__setattr__(key, value)
+
+    def convert_to_sconsign(self) -> None:
         """
         Converts this FileBuildInfo object for writing to a .sconsign file
 
@@ -2287,14 +2610,15 @@ class FileBuildInfo(SCons.Node.BuildInfoBase):
         if os_sep_is_slash:
             node_to_str = str
         else:
-            def node_to_str(n):
+            def node_to_str(n) -> str:
                 try:
-                    s = n.path
+                    s = n.get_internal_path()
                 except AttributeError:
                     s = str(n)
                 else:
                     s = s.replace(OS_SEP, '/')
                 return s
+
         for attr in ['bsources', 'bdepends', 'bimplicit']:
             try:
                 val = getattr(self, attr)
@@ -2302,7 +2626,8 @@ class FileBuildInfo(SCons.Node.BuildInfoBase):
                 pass
             else:
                 setattr(self, attr, list(map(node_to_str, val)))
-    def convert_from_sconsign(self, dir, name):
+
+    def convert_from_sconsign(self, dir, name) -> None:
         """
         Converts a newly-read FileBuildInfo object for in-SCons use
 
@@ -2310,7 +2635,8 @@ class FileBuildInfo(SCons.Node.BuildInfoBase):
         perform--but we're leaving this method here to make that clear.
         """
         pass
-    def prepare_dependencies(self):
+
+    def prepare_dependencies(self) -> None:
         """
         Prepares a FileBuildInfo object for explaining what changed
 
@@ -2330,76 +2656,97 @@ class FileBuildInfo(SCons.Node.BuildInfoBase):
                 nodeinfos = getattr(self, sattr)
             except AttributeError:
                 continue
+            if strings is None or nodeinfos is None:
+                continue
             nodes = []
             for s, ni in zip(strings, nodeinfos):
                 if not isinstance(s, SCons.Node.Node):
                     s = ni.str_to_node(s)
                 nodes.append(s)
             setattr(self, nattr, nodes)
-    def format(self, names=0):
+
+    def format(self, names: int = 0) -> str:
         result = []
         bkids = self.bsources + self.bdepends + self.bimplicit
         bkidsigs = self.bsourcesigs + self.bdependsigs + self.bimplicitsigs
         for bkid, bkidsig in zip(bkids, bkidsigs):
             result.append(str(bkid) + ': ' +
                           ' '.join(bkidsig.format(names=names)))
+        if not hasattr(self,'bact'):
+            self.bact = "none"
         result.append('%s [%s]' % (self.bactsig, self.bact))
         return '\n'.join(result)
+
 
 class File(Base):
     """A class for files in a file system.
     """
 
-    memoizer_counters = []
+    __slots__ = ['scanner_paths',
+                 'cachedir_csig',
+                 'cachesig',
+                 'repositories',
+                 'srcdir',
+                 'entries',
+                 'searched',
+                 '_sconsign',
+                 'variant_dirs',
+                 'root',
+                 'dirname',
+                 'on_disk_entries',
+                 'released_target_info',
+                 'contentsig']
 
     NodeInfo = FileNodeInfo
     BuildInfo = FileBuildInfo
 
-    md5_chunksize = 64
+    # Although the command-line argument is in kilobytes, this is in bytes.
+    hash_chunksize = 65536
 
-    def diskcheck_match(self):
+    def diskcheck_match(self) -> None:
         diskcheck_match(self, self.isdir,
                         "Directory %s found where file expected.")
 
-    def __init__(self, name, directory, fs):
+    def __init__(self, name: str, directory: DirNode, fs: FS) -> None:
         if SCons.Debug.track_instances: logInstanceCreation(self, 'Node.FS.File')
-        Base.__init__(self, name, directory, fs)
+        super().__init__(name, directory, fs)
         self._morph()
 
-    def Entry(self, name):
+    def Entry(self, name: str) -> EntryNode:
         """Create an entry node named 'name' relative to
         the directory of this file."""
         return self.dir.Entry(name)
 
-    def Dir(self, name, create=True):
+    def Dir(self, name: str, create: bool = True) -> DirNode:
         """Create a directory node named 'name' relative to
         the directory of this file."""
         return self.dir.Dir(name, create=create)
 
-    def Dirs(self, pathlist):
+    def Dirs(self, pathlist: list[str | Node]) -> list[DirNode]:
         """Create a list of directories relative to the SConscript
         directory of this file."""
         return [self.Dir(p) for p in pathlist]
 
-    def File(self, name):
+    def File(self, name: str) -> FileNode:
         """Create a file node named 'name' relative to
         the directory of this file."""
         return self.dir.File(name)
 
-    #def generate_build_dict(self):
-    #    """Return an appropriate dictionary of values for building
-    #    this File."""
-    #    return {'Dir' : self.Dir,
-    #            'File' : self.File,
-    #            'RDirs' : self.RDirs}
-
-    def _morph(self):
+    def _morph(self) -> None:
         """Turn a file system node into a File object."""
         self.scanner_paths = {}
         if not hasattr(self, '_local'):
-            self._local = 0
+            self._local = False
         if not hasattr(self, 'released_target_info'):
             self.released_target_info = False
+
+        self.store_info = 1
+        self._func_exists = 4
+        self._func_get_contents = 3
+
+        # Initialize this Node's decider function to decide_source() because
+        # every file is a source file until it has a Builder attached...
+        self.changed_since_last_build = 4
 
         # If there was already a Builder set on this entry, then
         # we need to make sure we call the target-decider function,
@@ -2412,62 +2759,35 @@ class File(Base):
         # not clear right now how to fix that, stick with what works
         # until it becomes clear...
         if self.has_builder():
-            self.changed_since_last_build = self.decide_target
+            self.changed_since_last_build = 5
 
-    def scanner_key(self):
+    def scanner_key(self) -> str:
         return self.get_suffix()
 
-    def get_contents(self):
-        if not self.rexists():
-            return ''
-        fname = self.rfile().abspath
-        try:
-            contents = open(fname, "rb").read()
-        except EnvironmentError, e:
-            if not e.filename:
-                e.filename = fname
-            raise
-        return contents
+    def get_contents(self) -> bytes:
+        """Return the contents of the file as bytes."""
+        return SCons.Node._get_contents_map[self._func_get_contents](self)
 
-    # This attempts to figure out what the encoding of the text is
-    # based upon the BOM bytes, and then decodes the contents so that
-    # it's a valid python string.
-    def get_text_contents(self):
-        contents = self.get_contents()
-        # The behavior of various decode() methods and functions
-        # w.r.t. the initial BOM bytes is different for different
-        # encodings and/or Python versions.  ('utf-8' does not strip
-        # them, but has a 'utf-8-sig' which does; 'utf-16' seems to
-        # strip them; etc.)  Just sidestep all the complication by
-        # explicitly stripping the BOM before we decode().
-        if contents.startswith(codecs.BOM_UTF8):
-            return contents[len(codecs.BOM_UTF8):].decode('utf-8')
-        if contents.startswith(codecs.BOM_UTF16_LE):
-            return contents[len(codecs.BOM_UTF16_LE):].decode('utf-16-le')
-        if contents.startswith(codecs.BOM_UTF16_BE):
-            return contents[len(codecs.BOM_UTF16_BE):].decode('utf-16-be')
-        return contents
+    def get_text_contents(self) -> str:
+        """Return the contents of the file as text."""
+        return SCons.Util.to_Text(self.get_contents())
 
-    def get_content_hash(self):
-        """
-        Compute and return the MD5 hash for this file.
-        """
+    def get_content_hash(self) -> str:
+        """Compute and return the hash for this file."""
         if not self.rexists():
-            return SCons.Util.MD5signature('')
-        fname = self.rfile().abspath
+            # special marker to help distinguish from empty file
+            return hash_signature(SCons.Util.NOFILE)
+        fname = self.rfile().get_abspath()
         try:
-            cs = SCons.Util.MD5filesignature(fname,
-                chunksize=SCons.Node.FS.File.md5_chunksize*1024)
-        except EnvironmentError, e:
+            cs = hash_file_signature(fname, chunksize=File.hash_chunksize)
+        except OSError as e:
             if not e.filename:
                 e.filename = fname
             raise
         return cs
-        
 
-    memoizer_counters.append(SCons.Memoize.CountValue('get_size'))
-
-    def get_size(self):
+    @SCons.Memoize.CountMethodCall
+    def get_size(self) -> int:
         try:
             return self._memo['get_size']
         except KeyError:
@@ -2476,15 +2796,14 @@ class File(Base):
         if self.rexists():
             size = self.rfile().getsize()
         else:
-            size = 0
+            # sentinel value for doesn't exist, even in repository
+            size = -1
 
         self._memo['get_size'] = size
-
         return size
 
-    memoizer_counters.append(SCons.Memoize.CountValue('get_timestamp'))
-
-    def get_timestamp(self):
+    @SCons.Memoize.CountMethodCall
+    def get_timestamp(self) -> int:
         try:
             return self._memo['get_timestamp']
         except KeyError:
@@ -2496,16 +2815,7 @@ class File(Base):
             timestamp = 0
 
         self._memo['get_timestamp'] = timestamp
-
         return timestamp
-
-    def store_info(self):
-        # Merge our build information into the already-stored entry.
-        # This accomodates "chained builds" where a file that's a target
-        # in one build (SConstruct file) is a source in a different build.
-        # See test/chained-build.py for the use case.
-        if do_store_info:
-            self.dir.sconsign().store_info(self.name, self)
 
     convert_copy_attrs = [
         'bsources',
@@ -2516,14 +2826,13 @@ class File(Base):
         'ninfo',
     ]
 
-
     convert_sig_attrs = [
         'bsourcesigs',
         'bimplicitsigs',
         'bdependsigs',
     ]
 
-    def convert_old_entry(self, old_entry):
+    def convert_old_entry(self, old_entry: SConsignEntry) -> SConsignEntry:
         # Convert a .sconsign entry from before the Big Signature
         # Refactoring, doing what we can to convert its information
         # to the new .sconsign entry format.
@@ -2591,7 +2900,6 @@ class File(Base):
         # If it was actually a build signature, then it will cause a
         # rebuild anyway when it doesn't match the new content signature,
         # but that's probably the best we can do.
-        import SCons.SConsign
         new_entry = SCons.SConsign.SConsignEntry()
         new_entry.binfo = self.new_binfo()
         binfo = new_entry.binfo
@@ -2619,9 +2927,8 @@ class File(Base):
             delattr(old_entry, attr)
         return new_entry
 
-    memoizer_counters.append(SCons.Memoize.CountValue('get_stored_info'))
-
-    def get_stored_info(self):
+    @SCons.Memoize.CountMethodCall
+    def get_stored_info(self) -> SConsignEntry:
         try:
             return self._memo['get_stored_info']
         except KeyError:
@@ -2629,8 +2936,7 @@ class File(Base):
 
         try:
             sconsign_entry = self.dir.sconsign().get_entry(self.name)
-        except (KeyError, EnvironmentError):
-            import SCons.SConsign
+        except (KeyError, OSError):
             sconsign_entry = SCons.SConsign.SConsignEntry()
             sconsign_entry.binfo = self.new_binfo()
             sconsign_entry.ninfo = self.new_ninfo()
@@ -2648,21 +2954,20 @@ class File(Base):
 
         return sconsign_entry
 
-    def get_stored_implicit(self):
+    def get_stored_implicit(self) -> list[Node] | None:
         binfo = self.get_stored_info().binfo
         binfo.prepare_dependencies()
         try: return binfo.bimplicit
         except AttributeError: return None
 
-    def rel_path(self, other):
+    def rel_path(self, other: Base) -> str:
         return self.dir.rel_path(other)
 
-    def _get_found_includes_key(self, env, scanner, path):
+    def _get_found_includes_key(self, env: EnvironmentBase, scanner: ScannerBase | None, path):
         return (id(env), id(scanner), path)
 
-    memoizer_counters.append(SCons.Memoize.CountDict('get_found_includes', _get_found_includes_key))
-
-    def get_found_includes(self, env, scanner, path):
+    @SCons.Memoize.CountDictCall(_get_found_includes_key)
+    def get_found_includes(self, env: EnvironmentBase, scanner: ScannerBase | None, path):
         """Return the included implicit dependencies in this file.
         Cache results so we only scan the file once per path
         regardless of how many times this information is requested.
@@ -2680,9 +2985,7 @@ class File(Base):
                 pass
 
         if scanner:
-            # result = [n.disambiguate() for n in scanner(self, env, path)]
-            result = scanner(self, env, path)
-            result = [N.disambiguate() for N in result]
+            result = [n.disambiguate() for n in scanner(self, env, path)]
         else:
             result = []
 
@@ -2690,14 +2993,13 @@ class File(Base):
 
         return result
 
-    def _createDir(self):
+    def _createDir(self) -> None:
         # ensure that the directories for this node are
         # created.
         self.dir._create()
 
-    def push_to_cache(self):
-        """Try to push the node into a cache
-        """
+    def push_to_cache(self) -> bool:
+        """Try to push the node into a cache."""
         # This should get called before the Nodes' .built() method is
         # called, which would clear the build signature if the file has
         # a source scanner.
@@ -2706,27 +3008,27 @@ class File(Base):
         # the node to cache so that the memoization of the self.exists()
         # return value doesn't interfere.
         if self.nocache:
-            return
+            return None
         self.clear_memoized_values()
         if self.exists():
-            self.get_build_env().get_CacheDir().push(self)
+            return self.get_build_env().get_CacheDir().push(self)
 
-    def retrieve_from_cache(self):
+    def retrieve_from_cache(self) -> bool:
         """Try to retrieve the node's content from a cache
 
         This method is called from multiple threads in a parallel build,
         so only do thread safe stuff here. Do thread unsafe stuff in
         built().
 
-        Returns true if the node was successfully retrieved.
+        Returns True if the node was successfully retrieved.
         """
         if self.nocache:
-            return None
+            return False
         if not self.is_derived():
-            return None
+            return False
         return self.get_build_env().get_CacheDir().retrieve(self)
 
-    def visited(self):
+    def visited(self) -> None:
         if self.exists() and self.executor is not None:
             self.get_build_env().get_CacheDir().push_if_forced(self)
 
@@ -2745,37 +3047,37 @@ class File(Base):
             # any build information that's stored in the .sconsign file
             # into our binfo object so it doesn't get lost.
             old = self.get_stored_info()
-            self.get_binfo().__dict__.update(old.binfo.__dict__)
+            self.get_binfo().merge(old.binfo)
 
-        self.store_info()
+        SCons.Node.store_info_map[self.store_info](self)
 
-    def release_target_info(self):
+    def release_target_info(self) -> None:
         """Called just after this node has been marked
          up-to-date or was built completely.
-         
+
          This is where we try to release as many target node infos
          as possible for clean builds and update runs, in order
          to minimize the overall memory consumption.
-         
+
          We'd like to remove a lot more attributes like self.sources
          and self.sources_set, but they might get used
          in a next build step. For example, during configuration
-         the source files for a built *.o file are used to figure out
+         the source files for a built E{*}.o file are used to figure out
          which linker to use for the resulting Program (gcc vs. g++)!
          That's why we check for the 'keep_targetinfo' attribute,
          config Nodes and the Interactive mode just don't allow
-         an early release of most variables. 
+         an early release of most variables.
 
          In the same manner, we can't simply remove the self.attributes
          here. The smart linking relies on the shared flag, and some
          parts of the java Tool use it to transport information
          about nodes...
-         
+
          @see: built() and Node.release_target_info()
          """
-        if (self.released_target_info or SCons.Node.interactive):
+        if self.released_target_info or SCons.Node.interactive:
             return
-        
+
         if not hasattr(self.attributes, 'keep_targetinfo'):
             # Cache some required values, before releasing
             # stuff like env, executor and builder...
@@ -2787,31 +3089,26 @@ class File(Base):
             self._memo.pop('rfile', None)
             self.prerequisites = None
             # Cleanup lists, but only if they're empty
-            if not len(self.ignore_set):
+            if not self.ignore_set:
                 self.ignore_set = None
-            if not len(self.implicit_set):
+            if not self.implicit_set:
                 self.implicit_set = None
-            if not len(self.depends_set):
+            if not self.depends_set:
                 self.depends_set = None
-            if not len(self.ignore):
+            if not self.ignore:
                 self.ignore = None
-            if not len(self.depends):
+            if not self.depends:
                 self.depends = None
             # Mark this node as done, we only have to release
             # the memory once...
             self.released_target_info = True
 
-    def find_src_builder(self):
+    def find_src_builder(self) -> BuilderBase | None:
         if self.rexists():
             return None
         scb = self.dir.src_builder()
         if scb is _null:
-            if diskcheck_sccs(self.dir, self.name):
-                scb = get_DefaultSCCSBuilder()
-            elif diskcheck_rcs(self.dir, self.name):
-                scb = get_DefaultRCSBuilder()
-            else:
-                scb = None
+            scb = None
         if scb is not None:
             try:
                 b = self.builder
@@ -2821,7 +3118,7 @@ class File(Base):
                 self.builder_set(scb)
         return scb
 
-    def has_src_builder(self):
+    def has_src_builder(self) -> bool:
         """Return whether this Node has a source builder or not.
 
         If this Node doesn't have an explicit source code builder, this
@@ -2838,17 +3135,17 @@ class File(Base):
             scb = self.sbuilder = self.find_src_builder()
         return scb is not None
 
-    def alter_targets(self):
+    def alter_targets(self) -> tuple[list[Base], str]:
         """Return any corresponding targets in a variant directory.
         """
         if self.is_derived():
-            return [], None
+            return [], ""
         return self.fs.variant_dir_target_climb(self, self.dir, [self.name])
 
-    def _rmv_existing(self):
+    def _rmv_existing(self) -> None:
         self.clear_memoized_values()
-        if print_duplicate:
-            print "dup: removing existing target %s"%self
+        if SCons.Node.print_duplicate:
+            print(f"dup: removing existing target {self}")
         e = Unlink(self, [], None)
         if isinstance(e, SCons.Errors.BuildError):
             raise e
@@ -2857,45 +3154,50 @@ class File(Base):
     # Taskmaster interface subsystem
     #
 
-    def make_ready(self):
+    def make_ready(self) -> None:
         self.has_src_builder()
         self.get_binfo()
 
-    def prepare(self):
+    def prepare(self) -> None:
         """Prepare for this file to be created."""
         SCons.Node.Node.prepare(self)
 
         if self.get_state() != SCons.Node.up_to_date:
-            if self.exists():
+            # Exists will report False for dangling symlinks so if it
+            # exists or is a link (which would mean it's a dangling
+            # link) then we should remove it as appropriate.
+            if self.exists() or self.islink():
                 if self.is_derived() and not self.precious:
                     self._rmv_existing()
             else:
                 try:
                     self._createDir()
-                except SCons.Errors.StopError, drive:
-                    desc = "No drive `%s' for target `%s'." % (drive, self)
-                    raise SCons.Errors.StopError(desc)
+                except SCons.Errors.StopError as drive:
+                    raise SCons.Errors.StopError(f"No drive `{drive}' for target `{self}'.")
 
     #
     #
     #
 
-    def remove(self):
+    def remove(self) -> bool:
         """Remove this file."""
         if self.exists() or self.islink():
-            self.fs.unlink(self.path)
-            return 1
-        return None
+            self.fs.unlink(self.get_internal_path())
+            return True
+        return False
 
-    def do_duplicate(self, src):
+    def do_duplicate(self, src: Base) -> None:
+        """Create a duplicate of this file from the specified source."""
         self._createDir()
-        if print_duplicate:
-            print "dup: relinking variant '%s' from '%s'"%(self, src)
+        if SCons.Node.print_duplicate:
+            print(f"dup: relinking variant '{self}' from '{src}'")
         Unlink(self, None, None)
-        e = Link(self, src, None)
-        if isinstance(e, SCons.Errors.BuildError):
-            desc = "Cannot duplicate `%s' in `%s': %s." % (src.path, self.dir.path, e.errstr)
-            raise SCons.Errors.StopError(desc)
+        try:
+            e = Link(self, src, None)
+            if isinstance(e, SCons.Errors.BuildError):
+                raise e
+        except SCons.Errors.BuildError as e:
+            raise SCons.Errors.StopError(f"Cannot duplicate `{src.get_internal_path()}' in `{self.dir._path}': {e.errstr}.")
         self.linked = 1
         # The Link() action may or may not have actually
         # created the file, depending on whether the -n
@@ -2903,36 +3205,13 @@ class File(Base):
         # _rexists attributes so they can be reevaluated.
         self.clear()
 
-    memoizer_counters.append(SCons.Memoize.CountValue('exists'))
-
-    def exists(self):
+    @SCons.Memoize.CountMethodCall
+    def exists(self) -> bool:
         try:
             return self._memo['exists']
         except KeyError:
             pass
-        # Duplicate from source path if we are set up to do this.
-        if self.duplicate and not self.is_derived() and not self.linked:
-            src = self.srcnode()
-            if src is not self:
-                # At this point, src is meant to be copied in a variant directory.
-                src = src.rfile()
-                if src.abspath != self.abspath:
-                    if src.exists():
-                        self.do_duplicate(src)
-                        # Can't return 1 here because the duplication might
-                        # not actually occur if the -n option is being used.
-                    else:
-                        # The source file does not exist.  Make sure no old
-                        # copy remains in the variant directory.
-                        if print_duplicate:
-                            print "dup: no src for %s, unlinking old variant copy"%self
-                        if Base.exists(self) or self.islink():
-                            self.fs.unlink(self.path)
-                        # Return None explicitly because the Base.exists() call
-                        # above will have cached its value if the file existed.
-                        self._memo['exists'] = None
-                        return None
-        result = Base.exists(self)
+        result = SCons.Node._exists_map[self._func_exists](self)
         self._memo['exists'] = result
         return result
 
@@ -2940,11 +3219,11 @@ class File(Base):
     # SIGNATURE SUBSYSTEM
     #
 
-    def get_max_drift_csig(self):
+    def get_max_drift_csig(self) -> str:
         """
         Returns the content signature currently stored for this node
         if it's been unmodified longer than the max_drift value, or the
-        max_drift value is 0.  Returns None otherwise.
+        max_drift value is 0.  Returns an empty string otherwise.
         """
         old = self.get_stored_info()
         mtime = self.get_timestamp()
@@ -2964,17 +3243,10 @@ class File(Base):
             except AttributeError:
                 pass
 
-        return None
+        return ""
 
-    def get_csig(self):
-        """
-        Generate a node's content signature, the digested signature
-        of its content.
-
-        node - the node
-        cache - alternate node to use for the signature cache
-        returns - the content signature
-        """
+    def get_csig(self) -> str:
+        """Generate a node's content signature."""
         ninfo = self.get_ninfo()
         try:
             return ninfo.csig
@@ -2982,14 +3254,16 @@ class File(Base):
             pass
 
         csig = self.get_max_drift_csig()
-        if csig is None:
-
+        if not csig:
             try:
-                if self.get_size() < SCons.Node.FS.File.md5_chunksize:
+                size = self.get_size()
+                if size == -1:
+                    contents = SCons.Util.NOFILE
+                elif size < File.hash_chunksize:
                     contents = self.get_contents()
                 else:
                     csig = self.get_content_hash()
-            except IOError:
+            except OSError:
                 # This can happen if there's actually a directory on-disk,
                 # which can be the case if they've disabled disk checks,
                 # or if an action with a File target actually happens to
@@ -2997,7 +3271,7 @@ class File(Base):
                 csig = ''
             else:
                 if not csig:
-                    csig = SCons.Util.MD5signature(contents)
+                    csig = SCons.Util.hash_signature(contents)
 
         ninfo.csig = csig
 
@@ -3007,43 +3281,43 @@ class File(Base):
     # DECISION SUBSYSTEM
     #
 
-    def builder_set(self, builder):
+    def builder_set(self, builder: BuilderBase | None) -> None:
         SCons.Node.Node.builder_set(self, builder)
-        self.changed_since_last_build = self.decide_target
+        self.changed_since_last_build = 5
 
-    def built(self):
+    def built(self) -> None:
         """Called just after this File node is successfully built.
-        
+
          Just like for 'release_target_info' we try to release
          some more target node attributes in order to minimize the
          overall memory consumption.
-         
+
          @see: release_target_info
         """
 
         SCons.Node.Node.built(self)
 
-        if (not SCons.Node.interactive and 
+        if (not SCons.Node.interactive and
             not hasattr(self.attributes, 'keep_targetinfo')):
-            # Ensure that the build infos get computed and cached...        
-            self.store_info()
+            # Ensure that the build infos get computed and cached...
+            SCons.Node.store_info_map[self.store_info](self)
             # ... then release some more variables.
             self._specific_sources = False
-            self.labspath = None
+            self._labspath = ""
             self._save_str()
             self.cwd = None
-             
+
             self.scanner_paths = None
 
-    def changed(self, node=None, allowcache=False):
+    def changed(self, node: Node | None = None, allowcache: bool = False) -> bool:
         """
         Returns if the node is up-to-date with respect to the BuildInfo
-        stored last time it was built. 
-        
+        stored last time it was built.
+
         For File nodes this is basically a wrapper around Node.changed(),
         but we allow the return value to get cached after the reference
         to the Executor got released in release_target_info().
-        
+
         @see: Node.changed()
         """
         if node is None:
@@ -3051,62 +3325,244 @@ class File(Base):
                 return self._memo['changed']
             except KeyError:
                 pass
-        
+
         has_changed = SCons.Node.Node.changed(self, node)
         if allowcache:
             self._memo['changed'] = has_changed
         return has_changed
 
-    def changed_content(self, target, prev_ni):
+    def changed_content(self, target: FileNode, prev_ni: NodeInfoBase, repo_node: Node | None = None) -> bool:
         cur_csig = self.get_csig()
         try:
             return cur_csig != prev_ni.csig
         except AttributeError:
-            return 1
+            return True
 
-    def changed_state(self, target, prev_ni):
+    def changed_state(self, target: FileNode, prev_ni: NodeInfoBase, repo_node: Node | None = None) -> bool:
         return self.state != SCons.Node.up_to_date
 
-    def changed_timestamp_then_content(self, target, prev_ni):
-        if not self.changed_timestamp_match(target, prev_ni):
+
+    # Caching node -> string mapping for the below method
+    __dmap_cache = {}
+    __dmap_sig_cache = {}
+
+
+    def _build_dependency_map(self, binfo: BuildInfoBase) -> dict[FileNode, BuildInfoBase]:
+        """
+        Build mapping from file -> signature
+
+        Args:
+            self - self
+            binfo - buildinfo from node being considered
+
+        Returns:
+            dictionary of file->signature mappings
+        """
+
+        # For an "empty" binfo properties like bsources
+        # do not exist: check this to avoid exception.
+        if (len(binfo.bsourcesigs) + len(binfo.bdependsigs) +
+            len(binfo.bimplicitsigs)) == 0:
+            return {}
+
+        binfo.dependency_map = dict(
+            zip(
+                chain(binfo.bsources, binfo.bdepends, binfo.bimplicit),
+                chain(binfo.bsourcesigs, binfo.bdependsigs, binfo.bimplicitsigs),
+            )
+        )
+
+        return binfo.dependency_map
+
+    # @profile
+    def _add_strings_to_dependency_map(self, dmap: dict[str | FileNode, BuildInfoBase]) -> dict[str | FileNode, BuildInfoBase]:
+        """
+        In the case comparing node objects isn't sufficient, we'll add the strings for the nodes to the dependency map
+        :return:
+        """
+
+        first_string = str(next(iter(dmap)))
+
+        # print("DMAP:%s"%id(dmap))
+        if first_string not in dmap:
+            string_dict = {str(child): signature for child, signature in dmap.items()}
+            dmap.update(string_dict)
+        return dmap
+
+    def _get_previous_signatures(self, dmap: dict[str | FileNode, BuildInfoBase]) -> BuildInfoBase | None:
+        """
+        Return a list of corresponding csigs from previous
+        build in order of the node/files in children.
+
+        Args:
+            self - self
+            dmap - Dictionary of file -> csig
+
+        Returns:
+            List of csigs for provided list of children
+        """
+        prev = []
+        # MD5_TIMESTAMP_DEBUG = False
+
+        if len(dmap) == 0:
+            if MD5_TIMESTAMP_DEBUG: print("Nothing dmap shortcutting")
+            return None
+        elif MD5_TIMESTAMP_DEBUG: print("len(dmap):%d"%len(dmap))
+
+
+        # First try retrieving via Node
+        if MD5_TIMESTAMP_DEBUG: print("Checking if self is in  map:%s id:%s type:%s"%(str(self), id(self), type(self)))
+        df = dmap.get(self)
+        if df:
+            return df
+
+        # Now check if self's repository file is in map.
+        rf = self.rfile()
+        if MD5_TIMESTAMP_DEBUG: print("Checking if self.rfile  is in  map:%s id:%s type:%s"%(str(rf), id(rf), type(rf)))
+        rfm = dmap.get(rf)
+        if rfm:
+            return rfm
+
+        # get default string for node and then also string swapping os.altsep for os.sep (/ for \)
+        c_strs = [str(self)]
+
+        if os.altsep:
+            c_strs.append(c_strs[0].replace(os.sep, os.altsep))
+
+        # In some cases the dependency_maps' keys are already strings check.
+        # Check if either string is now in dmap.
+        for s in c_strs:
+            if MD5_TIMESTAMP_DEBUG: print("Checking if str(self) is in map  :%s" % s)
+            df = dmap.get(s)
+            if df:
+                return df
+
+        # Strings don't exist in map, add them and try again
+        # If there are no strings in this dmap, then add them.
+        # This may not be necessary, we could walk the nodes in the dmap and check each string
+        # rather than adding ALL the strings to dmap. In theory that would be n/2 vs 2n str() calls on node
+        # if not dmap.has_strings:
+        dmap = self._add_strings_to_dependency_map(dmap)
+
+        # In some cases the dependency_maps' keys are already strings check.
+        # Check if either string is now in dmap.
+        for s in c_strs:
+            if MD5_TIMESTAMP_DEBUG: print("Checking if str(self) is in map (now with strings)  :%s" % s)
+            df = dmap.get(s)
+            if df:
+                return df
+
+        # Lastly use nodes get_path() to generate string and see if that's in dmap
+        if not df:
             try:
-                self.get_ninfo().csig = prev_ni.csig
+                # this should yield a path which matches what's in the sconsign
+                c_str = self.get_path()
+                if os.altsep:
+                    c_str = c_str.replace(os.sep, os.altsep)
+
+                if MD5_TIMESTAMP_DEBUG: print("Checking if self.get_path is in map (now with strings)  :%s" % s)
+
+                df = dmap.get(c_str, None)
+
+            except AttributeError:
+                raise FileBuildInfoFileToCsigMappingError("No mapping from file name to content signature for :%s"%c_str)
+
+        return df
+
+    def changed_timestamp_then_content(self, target: FileNode, prev_ni: NodeInfoBase, node: Node | None = None) -> bool:
+        """
+        Used when decider for file is Timestamp-MD5
+
+        NOTE: If the timestamp hasn't changed this will skip md5'ing the
+              file and just copy the prev_ni provided.  If the prev_ni
+              is wrong. It will propagate it.
+              See: https://github.com/SCons/scons/issues/2980
+
+        Args:
+            self - dependency
+            target - target
+            prev_ni - The NodeInfo object loaded from previous builds .sconsign
+            node - Node instance.  Check this node for file existence/timestamp
+                   if specified.
+
+        Returns:
+            Boolean - Indicates if node(File) has changed.
+        """
+
+        if node is None:
+            node = self
+        # Now get sconsign name -> csig map and then get proper prev_ni if possible
+        bi = node.get_stored_info().binfo
+        rebuilt = False
+        try:
+            dependency_map = bi.dependency_map
+        except AttributeError:
+            dependency_map = self._build_dependency_map(bi)
+            rebuilt = True
+
+        if len(dependency_map) == 0:
+            # If there's no dependency map, there's no need to find the
+            # prev_ni as there aren't any
+            # shortcut the rest of the logic
+            if MD5_TIMESTAMP_DEBUG: print("Skipping checks len(dmap)=0")
+
+            # We still need to get the current file's csig
+            # This should be slightly faster than calling self.changed_content(target, new_prev_ni)
+            self.get_csig()
+            return True
+
+        new_prev_ni = self._get_previous_signatures(dependency_map)
+        new = self.changed_timestamp_match(target, new_prev_ni)
+
+        if MD5_TIMESTAMP_DEBUG:
+            old = self.changed_timestamp_match(target, prev_ni)
+
+            if old != new:
+                print("Mismatch self.changed_timestamp_match(%s, prev_ni) old:%s new:%s"%(str(target), old, new))
+                new_prev_ni = self._get_previous_signatures(dependency_map)
+
+        if not new:
+            try:
+                # NOTE: We're modifying the current node's csig in a query.
+                self.get_ninfo().csig = new_prev_ni.csig
             except AttributeError:
                 pass
             return False
-        return self.changed_content(target, prev_ni)
+        return self.changed_content(target, new_prev_ni)
 
-    def changed_timestamp_newer(self, target, prev_ni):
+    def changed_timestamp_newer(self, target: FileNode, prev_ni: NodeInfoBase, repo_node: Node | None = None) -> bool:
         try:
             return self.get_timestamp() > target.get_timestamp()
         except AttributeError:
-            return 1
+            return True
 
-    def changed_timestamp_match(self, target, prev_ni):
+    def changed_timestamp_match(self, target: FileNode, prev_ni: NodeInfoBase, repo_node: Node | None = None) -> bool:
+        """
+        Return True if the timestamps don't match or if there is no previous timestamp
+
+        Args:
+            target:
+            prev_ni: Information about the node from the previous build
+            repo_node:
+        """
         try:
             return self.get_timestamp() != prev_ni.timestamp
         except AttributeError:
-            return 1
+            return True
 
-    def decide_source(self, target, prev_ni):
-        return target.get_build_env().decide_source(self, target, prev_ni)
+    def is_up_to_date(self) -> bool:
+        """Check for whether the Node is current.
 
-    def decide_target(self, target, prev_ni):
-        return target.get_build_env().decide_target(self, target, prev_ni)
-
-    # Initialize this Node's decider function to decide_source() because
-    # every file is a source file until it has a Builder attached...
-    changed_since_last_build = decide_source
-
-    def is_up_to_date(self):
-        T = 0
+        In all cases self is the target we're checking to see if it's up to date
+        """
+        T = False
         if T: Trace('is_up_to_date(%s):' % self)
         if not self.exists():
             if T: Trace(' not self.exists():')
-            # The file doesn't exist locally...
+            # The file (always a target) doesn't exist locally...
             r = self.rfile()
             if r != self:
-                # ...but there is one in a Repository...
+                # ...but there is one (always a target) in a Repository...
                 if not self.changed(r):
                     if T: Trace(' changed(%s):' % r)
                     # ...and it's even up-to-date...
@@ -3114,21 +3570,22 @@ class File(Base):
                         # ...and they'd like a local copy.
                         e = LocalCopy(self, r, None)
                         if isinstance(e, SCons.Errors.BuildError):
-                            raise 
-                        self.store_info()
+                            # Likely this should be re-raising exception e
+                            # (which would be BuildError)
+                            raise e
+                        SCons.Node.store_info_map[self.store_info](self)
                     if T: Trace(' 1\n')
-                    return 1
+                    return True
             self.changed()
             if T: Trace(' None\n')
-            return None
+            return False
         else:
             r = self.changed()
             if T: Trace(' self.exists():  %s\n' % r)
             return not r
 
-    memoizer_counters.append(SCons.Memoize.CountValue('rfile'))
-
-    def rfile(self):
+    @SCons.Memoize.CountMethodCall
+    def rfile(self) -> FileNode:
         try:
             return self._memo['rfile']
         except KeyError:
@@ -3136,12 +3593,14 @@ class File(Base):
         result = self
         if not self.exists():
             norm_name = _my_normcase(self.name)
-            for dir in self.dir.get_all_rdirs():
-                try: node = dir.entries[norm_name]
-                except KeyError: node = dir.file_on_disk(self.name)
+            for repo_dir in self.dir.get_all_rdirs():
+                try:
+                    node = repo_dir.entries[norm_name]
+                except KeyError:
+                    node = repo_dir.file_on_disk(self.name)
+
                 if node and node.exists() and \
-                   (isinstance(node, File) or isinstance(node, Entry) \
-                    or not node.is_derived()):
+                    (isinstance(node, (File, Entry)) or not node.is_derived()):
                         result = node
                         # Copy over our local attributes to the repository
                         # Node so we identify shared object files in the
@@ -3160,10 +3619,32 @@ class File(Base):
         self._memo['rfile'] = result
         return result
 
-    def rstr(self):
+    def find_repo_file(self) -> list[FileNode]:
+        """For this node, find if there exists a corresponding file in one or more repositories
+
+        Returns:
+            list of corresponding files in repositories
+        """
+        retvals = []
+
+        norm_name = _my_normcase(self.name)
+        for repo_dir in self.dir.get_all_rdirs():
+            try:
+                node = repo_dir.entries[norm_name]
+            except KeyError:
+                node = repo_dir.file_on_disk(self.name)
+
+            if node and node.exists() and \
+                (isinstance(node, (File, Entry)) or not node.is_derived()):
+                    retvals.append(node)
+
+        return retvals
+
+
+    def rstr(self) -> str:
         return str(self.rfile())
 
-    def get_cachedir_csig(self):
+    def get_cachedir_csig(self) -> str:
         """
         Fetch a Node's content signature for purposes of computing
         another Node's cachesig.
@@ -3182,33 +3663,33 @@ class File(Base):
         except AttributeError:
             pass
 
-        cachedir, cachefile = self.get_build_env().get_CacheDir().cachepath(self)
+        cache = self.get_build_env().get_CacheDir()
+        cachedir, cachefile = cache.cachepath(self)
         if not self.exists() and cachefile and os.path.exists(cachefile):
-            self.cachedir_csig = SCons.Util.MD5filesignature(cachefile, \
-                SCons.Node.FS.File.md5_chunksize * 1024)
+            self.cachedir_csig = cache.get_cachedir_csig(self)
         else:
             self.cachedir_csig = self.get_csig()
         return self.cachedir_csig
 
-    def get_contents_sig(self):
+    def get_contents_sig(self) -> str:
         """
         A helper method for get_cachedir_bsig.
 
         It computes and returns the signature for this
         node's contents.
         """
-        
+
         try:
             return self.contentsig
         except AttributeError:
             pass
-        
+
         executor = self.get_executor()
 
-        result = self.contentsig = SCons.Util.MD5signature(executor.get_contents())
+        result = self.contentsig = hash_signature(executor.get_contents())
         return result
 
-    def get_cachedir_bsig(self):
+    def get_cachedir_bsig(self) -> str:
         """
         Return the signature for a cached file, including
         its children.
@@ -3217,43 +3698,44 @@ class File(Base):
         because multiple targets built by the same action will all
         have the same build signature, and we have to differentiate
         them somehow.
+
+        Signature should normally be string of hex digits.
         """
         try:
             return self.cachesig
         except AttributeError:
             pass
-        
+
         # Collect signatures for all children
         children = self.children()
         sigs = [n.get_cachedir_csig() for n in children]
+
         # Append this node's signature...
         sigs.append(self.get_contents_sig())
+
         # ...and it's path
-        sigs.append(self.path)
+        sigs.append(self.get_internal_path())
+
         # Merge this all into a single signature
-        result = self.cachesig = SCons.Util.MD5collect(sigs)
+        result = self.cachesig = hash_collect(sigs)
         return result
 
-default_fs = None
+default_fs: FS | None = None
 
-def get_default_fs():
+def get_default_fs() -> FS:
     global default_fs
     if not default_fs:
         default_fs = FS()
     return default_fs
 
-class FileFinder(object):
+class FileFinder:
     """
     """
-    if SCons.Memoize.use_memoizer:
-        __metaclass__ = SCons.Memoize.Memoized_Metaclass
 
-    memoizer_counters = []
-
-    def __init__(self):
+    def __init__(self) -> None:
         self._memo = {}
 
-    def filedir_lookup(self, p, fd=None):
+    def filedir_lookup(self, p: DirNode, fd: str = "") -> DirNode | None:
         """
         A helper method for find_file() that looks up a directory for
         a file we're trying to find.  This only creates the Dir Node if
@@ -3265,10 +3747,13 @@ class FileFinder(object):
         below), but that doesn't work unless you have nested scopes,
         so we define it here just so this work under Python 1.5.2.
         """
-        if fd is None:
+        if not fd:
             fd = self.default_filedir
         dir, name = os.path.split(fd)
-        drive, d = _my_splitdrive(dir)
+        if do_splitdrive:
+            drive, d = _my_splitdrive(dir)
+        else:
+            drive, d = "", dir
         if not name and d[:1] in ('/', OS_SEP):
             #return p.fs.get_root(drive).dir_on_disk(name)
             return p.fs.get_root(drive)
@@ -3288,27 +3773,24 @@ class FileFinder(object):
             return node
         return None
 
-    def _find_file_key(self, filename, paths, verbose=None):
-        return (filename, paths)
-        
-    memoizer_counters.append(SCons.Memoize.CountDict('find_file', _find_file_key))
+    def _find_file_key(self, filename: str, paths: list[DirNode], verbose: bool | str | Callable[[str], None] = False) -> tuple[str, tuple[DirNode, ...]]:
+        # Note: paths could be a list, which is not hashable. If it is, convert
+        # it to a tuple, which is hashable.
+        paths_entry = tuple(paths) if isinstance(paths, list) else paths
+        return (filename, paths_entry)
 
-    def find_file(self, filename, paths, verbose=None):
+    @SCons.Memoize.CountDictCall(_find_file_key)
+    def find_file(self, filename: str, paths: list[DirNode], verbose: bool | str | Callable[[str], None] = False) -> FileNode | None:
         """
-        find_file(str, [Dir()]) -> [nodes]
+        Find a node corresponding to either a derived file or a file that exists already.
 
-        filename - a filename to find
-        paths - a list of directory path *nodes* to search in.  Can be
-                represented as a list, a tuple, or a callable that is
-                called with no arguments and returns the list or tuple.
+        Only the first file found is returned, and none is returned if no file is found.
 
-        returns - the node created from the found file.
+        filename: A filename to find
+        paths: A list of directory path *nodes* to search in.  Can be represented as a list, a tuple, or a callable that is called with no arguments and returns the list or tuple.
 
-        Find a node corresponding to either a derived file or a file
-        that exists already.
+        returns The node created from the found file.
 
-        Only the first file found is returned, and none is returned
-        if no file is found.
         """
         memo_key = self._find_file_key(filename, paths)
         try:
@@ -3325,41 +3807,11 @@ class FileFinder(object):
         if verbose and not callable(verbose):
             if not SCons.Util.is_String(verbose):
                 verbose = "find_file"
-            _verbose = u'  %s: ' % verbose
+            _verbose = '  %s: ' % verbose
             verbose = lambda s: sys.stdout.write(_verbose + s)
 
         filedir, filename = os.path.split(filename)
         if filedir:
-            # More compact code that we can't use until we drop
-            # support for Python 1.5.2:
-            #
-            #def filedir_lookup(p, fd=filedir):
-            #    """
-            #    A helper function that looks up a directory for a file
-            #    we're trying to find.  This only creates the Dir Node
-            #    if it exists on-disk, since if the directory doesn't
-            #    exist we know we won't find any files in it...  :-)
-            #    """
-            #    dir, name = os.path.split(fd)
-            #    if dir:
-            #        p = filedir_lookup(p, dir)
-            #        if not p:
-            #            return None
-            #    norm_name = _my_normcase(name)
-            #    try:
-            #        node = p.entries[norm_name]
-            #    except KeyError:
-            #        return p.dir_on_disk(name)
-            #    if isinstance(node, Dir):
-            #        return node
-            #    if isinstance(node, Entry):
-            #        node.must_be_same(Dir)
-            #        return node
-            #    if isinstance(node, Dir) or isinstance(node, Entry):
-            #        return node
-            #    return None
-            #paths = [_f for _f in map(filedir_lookup, paths) if _f]
-
             self.default_filedir = filedir
             paths = [_f for _f in map(self.filedir_lookup, paths) if _f]
 
@@ -3381,7 +3833,7 @@ class FileFinder(object):
 find_file = FileFinder().find_file
 
 
-def invalidate_node_memos(targets):
+def invalidate_node_memos(targets: str | Node | list[str | Node]) -> None:
     """
     Invalidate the memoized values of all Nodes (files or directories)
     that are associated with the given entries. Has been added to
@@ -3406,23 +3858,24 @@ def invalidate_node_memos(targets):
         return
 
     if not SCons.Util.is_List(targets):
-        targets = [targets]
-    
-    for entry in targets:
+        targets = [targets]  # type: ignore[list-item]
+
+    for entry in cast(list, targets):
         # If the target is a Node object, clear the cache. If it is a
         # filename, look up potentially existing Node object first.
         try:
-            entry.clear_memoized_values()
+            cast(Node, entry).clear_memoized_values()
         except AttributeError:
             # Not a Node object, try to look up Node by filename.  XXX
             # This creates Node objects even for those filenames which
             # do not correspond to an existing Node object.
-            node = get_default_fs().Entry(entry)
+            node = get_default_fs().Entry(cast(str, entry))
             if node:
-                node.clear_memoized_values()                        
+                node.clear_memoized_values()
 
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:
+# Typechecking aliases. Only relevant for this file, as these classes define functions shadow
+#  their own class names.
+EntryNode = Entry
+DirNode = Dir
+FileNode = File
+

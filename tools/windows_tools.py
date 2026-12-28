@@ -29,7 +29,6 @@ import sys
 import SCons.Environment
 import generic_tools
 import shutil
-import _winreg
 import re
 
 from os.path import join,isdir
@@ -73,7 +72,7 @@ def dir_enumerator(factory,count,abs_path,node,node_path,directories,components)
         dir_path = node_path+(d,)
         if dir_path in directories:
             sub_directory = directories[dir_path]
-            print 'directory hit for',dir_path
+            print('directory hit for',dir_path)
         else:
             count = count + 1
             sub_directory = factory.createElement( 'Directory' )
@@ -112,7 +111,7 @@ def generate_guids(root):
         attribute = value
         for node in node_list:
             if not node.hasAttribute(attribute):
-                hash = md5(node.toxml()).hexdigest()
+                hash = md5(node.toxml().encode('utf-8')).hexdigest()
                 hash_str = '%s-%s-%s-%s-%s' % ( hash[:8], hash[8:12], hash[12:16], hash[16:20], hash[20:] )
                 node.attributes[attribute] = hash_str
 
@@ -123,6 +122,7 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
         generic_tools.PiGenericEnvironment.__init__(self,'win32','EigenLabs','Belcanto',None,TARGET_ARCH='x86')
 
         self.Replace(IS_WINDOWS=True)
+        self.Replace(HAS_PICO=True)
         self.Replace(PI_MODPREFIX='')
         self.Replace(PI_MODSUFFIX='.pyd')
         self.Replace(PI_MODLINKFLAGS='$SHLINKFLAGS')
@@ -173,7 +173,7 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
         version = self.subst('$PI_RELEASE').split('-')[0]
         if re.match("^\\d+\\.\\d+$", version):
             version = version+".0"
-        print 'wsx for collection',name,'containing',package
+        print('wsx for collection',name,'containing',package)
         meta = self.shared.package_descriptions[package]
 
         pkgid = meta.get('pkgid')
@@ -249,7 +249,7 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
             action.attributes['Directory'] = 'Components'
             action.attributes['Impersonate'] = 'yes' if u else 'no'
             action.attributes['Return'] = 'ignore'
-            action.attributes['ExeCommand'] = '[Components]bin\%s.exe [CURRENTDIRECTORY]' % v
+            action.attributes['ExeCommand'] = '[Components]bin\\%s.exe [CURRENTDIRECTORY]' % v
 
             Product.childNodes.append(action)
 
@@ -374,7 +374,7 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
 
 
         if not pkgid:
-            hash = md5(Product.toxml()).hexdigest()
+            hash = md5(Product.toxml().encode('utf-8')).hexdigest()
             pkgid = '%s-%s-%s-%s-%s' % ( hash[:8], hash[8:12], hash[12:16], hash[16:20], hash[20:] )
 
         Product.attributes['UpgradeCode']  = pkgid
@@ -392,7 +392,7 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
 
         generate_guids(root)
 
-        open(filename,'w').write( doc.toprettyxml() )
+        open(filename,'w',encoding='utf-8').write( doc.toprettyxml() )
 
     def get_stage(self,package):
         env = self.Clone()
@@ -591,7 +591,7 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
 
     def PiRuntime(self,package):
         env = self.Clone()
-        target = os.path.join(os.path.dirname(self['PI_PYTHON']),'python26.dll')
+        target = os.path.join(os.path.dirname(self['PI_PYTHON']),'python%d%d.dll' % sys.version_info[:2])
         f2 = env.File(target)
 
         run_file=env.Install(env.subst('$BINRUNDIR'),f2)
@@ -627,7 +627,7 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
             
         return generic_tools.PiGenericEnvironment.PiPipBinding(env,module,spec,**kwds)
 
-    def PiSharedLibrary(self,target,sources,libraries=[],package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False):
+    def PiSharedLibrary(self,target,sources,libraries=[],package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False,native=True):
         env = self.Clone()
 
         env.Append(PILIBS=libraries)
@@ -661,6 +661,8 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
 
         env.addlibuser(bin_dll,libraries)
         env.addlibname(run_lib[0],target,dependencies=libraries)
+        if native:
+            env.add_native(run_lib,[target])
 
         if package:
             env.set_package(package)

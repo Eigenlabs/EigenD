@@ -1,11 +1,7 @@
-"""SCons.Tool.JavaCommon
-
-Stuff for processing Java.
-
-"""
-
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# MIT License
+#
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -25,17 +21,89 @@ Stuff for processing Java.
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-__revision__ = "src/engine/SCons/Tool/JavaCommon.py  2014/03/02 14:18:15 garyo"
+"""Common routines for processing Java. """
+
+from __future__ import annotations
 
 import os
-import os.path
 import re
+import glob
+from pathlib import Path
 
-java_parsing = 1
+import SCons.Util
 
-default_java_version = '1.4'
+java_parsing = True
+
+default_java_version = '25.0'
+
+# Ancient Java versions that require special handling for anonymous inner classes.
+# Versions from 1.5 onwards use the modern stack-based behavior.
+ANCIENT_JAVA_VERSIONS = ('1.1', '1.2', '1.3', '1.4')
+
+
+def _version_uses_scope_state(version: str) -> bool:
+    """Determine if a Java version uses ScopeState for anonymous inner classes.
+
+    Only Java 1.8 and newer versions benefit from ScopeState tracking.
+
+    Args:
+        version: Java version string (e.g., '1.8', '11.0', '21', '26.0')
+
+    Returns:
+        True if the version should use ScopeState, False otherwise.
+    """
+    # Ancient versions never use ScopeState
+    if version in ANCIENT_JAVA_VERSIONS:
+        return False
+
+    try:
+        # Handle "1.X" format (e.g., "1.5", "1.6", "1.7", "1.8")
+        if version.startswith('1.'):
+            minor = int(version[2:].split('.')[0])
+            return minor >= 8  # 1.8 and later
+        else:
+            # Handle "X" or "X.Y" format (e.g., "9", "11.0", "21")
+            major = int(version.split('.')[0])
+            return major >= 9  # Java 9 and later (which is Java 1.9, so >= 1.8)
+    except (ValueError, IndexError):
+        # If we can't parse it, assume it's a modern version
+        return True
+
+# Glob patterns for use in finding where the JDK is.
+#
+# These are pairs, (*dir_glob, *version_dir_glob) depending on whether
+# a JDK version was requested or not.
+# For now only used for Windows, which doesn't install JDK in a
+# path that would be in env['ENV']['PATH'].  The specific tool will
+# add the discovered path to this.  Since Oracle changed the rules,
+# there are many possible vendors, we can't guess them all, but take a shot.
+java_win32_dir_glob = 'C:/Program Files*/*/*jdk*/bin'
+
+# On windows, since Java 9, there is a dash between 'jdk' and the version
+# string that wasn't there before. this glob should catch either way.
+java_win32_version_dir_glob = 'C:/Program Files*/*/*jdk*%s*/bin'
+
+# Glob patterns for use in finding where the JDK headers are.
+# These are pairs, *dir_glob used in the general case,
+# *version_dir_glob if matching only a specific version.
+java_macos_include_dir_glob = '/System/Library/Frameworks/JavaVM.framework/Headers/'
+java_macos_version_include_dir_glob = '/System/Library/Frameworks/JavaVM.framework/Versions/%s*/Headers/'
+
+java_linux_include_dirs_glob = [
+    '/usr/lib/jvm/default-java/include',
+    '/usr/lib/jvm/java-*/include',
+    '/opt/oracle-jdk-bin-*/include',
+    '/opt/openjdk-bin-*/include',
+    '/usr/lib/openjdk-*/include',
+]
+# Need to match path like below (from Centos 7)
+# /usr/lib/jvm/java-1.8.0-openjdk-1.8.0.191.b12-0.el7_5.x86_64/include/
+java_linux_version_include_dirs_glob = [
+    '/usr/lib/jvm/java-*-sun-%s*/include',
+    '/usr/lib/jvm/java-%s*-openjdk*/include',
+    '/usr/java/jdk%s*/include',
+]
 
 if java_parsing:
     # Parse Java files for class names.
@@ -55,19 +123,29 @@ if java_parsing:
     #     any alphanumeric token surrounded by angle brackets (generics);
     #     the multi-line comment begin and end tokens /* and */;
     #     array declarations "[]".
-    _reToken = re.compile(r'(\n|\\\\|//|\\[\'"]|[\'"\{\}\;\.\(\)]|' +
-                          r'\d*\.\d*|[A-Za-z_][\w\$\.]*|<[A-Za-z_]\w+>|' +
-                          r'/\*|\*/|\[\])')
+    #     Lambda function symbols: ->
+    _reToken = re.compile(r'(\n|\\\\|//|\\[\'"]|[\'"{\};.()]|' +
+                          r'\d*\.\d*|[A-Za-z_][\w$.]*|<[A-Za-z_]\w+>|' +
+                          r'/\*|\*/|\[\]|->)')
 
-    class OuterState(object):
+
+    class OuterState:
         """The initial state for parsing a Java file for classes,
         interfaces, and anonymous inner classes."""
-        def __init__(self, version=default_java_version):
 
-            if not version in ('1.1', '1.2', '1.3','1.4', '1.5', '1.6', '1.7',
-                               '5', '6'):
-                msg = "Java version %s not supported" % version
-                raise NotImplementedError(msg)
+        def __init__(self, version=default_java_version) -> None:
+            # Validate that this is a recognized Java version format.
+            # We accept any reasonable version string; only ancient versions (1.1-1.4)
+            # require special handling. Assume future Java versions are fine until
+            # proven otherwise (this replaces earlier explicit lists of "good" versions).
+            try:
+                if version not in ANCIENT_JAVA_VERSIONS:
+                    # For modern versions, do basic validation of format
+                    parts = version.split('.')
+                    if not parts[0].isdigit():
+                        raise ValueError(f"Invalid Java version format: {version}")
+            except (AttributeError, ValueError):
+                raise ValueError(f"Invalid Java version format: {version}")
 
             self.version = version
             self.listClasses = []
@@ -80,7 +158,7 @@ if java_parsing:
             self.anonStacksStack = [[0]]
             self.package = None
 
-        def trace(self):
+        def trace(self) -> None:
             pass
 
         def __getClassState(self):
@@ -115,25 +193,26 @@ if java_parsing:
                 ret = SkipState(1, self)
                 self.skipState = ret
                 return ret
-        
-        def __getAnonStack(self):
+
+        def _getAnonStack(self):
             return self.anonStacksStack[-1]
 
-        def openBracket(self):
+        def openBracket(self) -> None:
             self.brackets = self.brackets + 1
 
-        def closeBracket(self):
+        def closeBracket(self) -> None:
             self.brackets = self.brackets - 1
             if len(self.stackBrackets) and \
-               self.brackets == self.stackBrackets[-1]:
+                    self.brackets == self.stackBrackets[-1]:
                 self.listOutputs.append('$'.join(self.listClasses))
                 self.localClasses.pop()
                 self.listClasses.pop()
                 self.anonStacksStack.pop()
                 self.stackBrackets.pop()
             if len(self.stackAnonClassBrackets) and \
-               self.brackets == self.stackAnonClassBrackets[-1]:
-                self.__getAnonStack().pop()
+                    self.brackets == self.stackAnonClassBrackets[-1] and \
+                    not _version_uses_scope_state(self.version):
+                self._getAnonStack().pop()
                 self.stackAnonClassBrackets.pop()
 
         def parseToken(self, token):
@@ -145,13 +224,13 @@ if java_parsing:
                 self.openBracket()
             elif token == '}':
                 self.closeBracket()
-            elif token in [ '"', "'" ]:
+            elif token in ['"', "'"]:
                 return IgnoreState(token, self)
             elif token == "new":
                 # anonymous inner class
                 if len(self.listClasses) > 0:
                     return self.__getAnonClassState()
-                return self.__getSkipState() # Skip the class name
+                return self.__getSkipState()  # Skip the class name
             elif token in ['class', 'interface', 'enum']:
                 if len(self.listClasses) == 0:
                     self.nextAnon = 1
@@ -166,33 +245,109 @@ if java_parsing:
                 return self.__getSkipState()
             return self
 
-        def addAnonClass(self):
-            """Add an anonymous inner class"""
-            if self.version in ('1.1', '1.2', '1.3', '1.4'):
+        def addAnonClass(self) -> None:
+            """Add an anonymous inner class.
+
+            Modern versions (1.5+) use scope-based parsing for more accurate handling.
+            Ancient versions (1.1-1.4) use simple sequential numbering.
+            """
+            if self.version in ANCIENT_JAVA_VERSIONS:
+                # Ancient Java versions: simple sequential numbering
                 clazz = self.listClasses[0]
                 self.listOutputs.append('%s$%d' % (clazz, self.nextAnon))
-            elif self.version in ('1.5', '1.6', '1.7', '5', '6'):
+            else:
                 self.stackAnonClassBrackets.append(self.brackets)
                 className = []
                 className.extend(self.listClasses)
-                self.__getAnonStack()[-1] = self.__getAnonStack()[-1] + 1
-                for anon in self.__getAnonStack():
+                self._getAnonStack()[-1] = self._getAnonStack()[-1] + 1
+                for anon in self._getAnonStack():
                     className.append(str(anon))
                 self.listOutputs.append('$'.join(className))
 
             self.nextAnon = self.nextAnon + 1
-            self.__getAnonStack().append(0)
+            self._getAnonStack().append(0)
 
-        def setPackage(self, package):
+        def setPackage(self, package) -> None:
             self.package = package
 
-    class AnonClassState(object):
+
+    class ScopeState:
+        """
+        A state that parses code within a scope normally,
+        within the confines of a scope.
+        """
+
+        def __init__(self, old_state) -> None:
+            self.outer_state = old_state.outer_state
+            self.old_state = old_state
+            self.brackets = 0
+
+        def __getClassState(self):
+            try:
+                return self.classState
+            except AttributeError:
+                ret = ClassState(self)
+                self.classState = ret
+                return ret
+
+        def __getAnonClassState(self):
+            try:
+                return self.anonState
+            except AttributeError:
+                ret = SkipState(1, AnonClassState(self))
+                self.anonState = ret
+                return ret
+
+        def __getSkipState(self):
+            try:
+                return self.skipState
+            except AttributeError:
+                ret = SkipState(1, self)
+                self.skipState = ret
+                return ret
+
+        def openBracket(self) -> None:
+            self.brackets = self.brackets + 1
+
+        def closeBracket(self) -> None:
+            self.brackets = self.brackets - 1
+
+        def parseToken(self, token):
+            # if self.brackets == 0:
+            #     return self.old_state.parseToken(token)
+            if token[:2] == '//':
+                return IgnoreState('\n', self)
+            elif token == '/*':
+                return IgnoreState('*/', self)
+            elif token == '{':
+                self.openBracket()
+            elif token == '}':
+                self.closeBracket()
+                if self.brackets == 0:
+                    self.outer_state._getAnonStack().pop()
+                    return self.old_state
+            elif token in ['"', "'"]:
+                return IgnoreState(token, self)
+            elif token == "new":
+                # anonymous inner class
+                return self.__getAnonClassState()
+            elif token == '.':
+                # Skip the attribute, it might be named "class", in which
+                # case we don't want to treat the following token as
+                # an inner class name...
+                return self.__getSkipState()
+            return self
+
+
+    class AnonClassState:
         """A state that looks for anonymous inner classes."""
-        def __init__(self, old_state):
+
+        def __init__(self, old_state) -> None:
             # outer_state is always an instance of OuterState
             self.outer_state = old_state.outer_state
             self.old_state = old_state
             self.brace_level = 0
+
         def parseToken(self, token):
             # This is an anonymous class if and only if the next
             # non-whitespace token is a bracket. Everything between
@@ -212,46 +367,55 @@ if java_parsing:
                 if token == 'new':
                     # look further for anonymous inner class
                     return SkipState(1, AnonClassState(self))
-                elif token in [ '"', "'" ]:
+                elif token in ['"', "'"]:
                     return IgnoreState(token, self)
                 elif token == ')':
                     self.brace_level = self.brace_level - 1
                 return self
             if token == '{':
                 self.outer_state.addAnonClass()
+                if _version_uses_scope_state(self.outer_state.version):
+                    return ScopeState(old_state=self.old_state).parseToken(token)
             return self.old_state.parseToken(token)
 
-    class SkipState(object):
+
+    class SkipState:
         """A state that will skip a specified number of tokens before
         reverting to the previous state."""
-        def __init__(self, tokens_to_skip, old_state):
+
+        def __init__(self, tokens_to_skip, old_state) -> None:
             self.tokens_to_skip = tokens_to_skip
             self.old_state = old_state
+
         def parseToken(self, token):
             self.tokens_to_skip = self.tokens_to_skip - 1
             if self.tokens_to_skip < 1:
                 return self.old_state
             return self
 
-    class ClassState(object):
+
+    class ClassState:
         """A state we go into when we hit a class or interface keyword."""
-        def __init__(self, outer_state):
+
+        def __init__(self, outer_state) -> None:
             # outer_state is always an instance of OuterState
             self.outer_state = outer_state
+
         def parseToken(self, token):
             # the next non-whitespace token should be the name of the class
             if token == '\n':
                 return self
             # If that's an inner class which is declared in a method, it
             # requires an index prepended to the class-name, e.g.
-            # 'Foo$1Inner' (Tigris Issue 2087)
+            # 'Foo$1Inner'
+            # https://github.com/SCons/scons/issues/2087
             if self.outer_state.localClasses and \
-                self.outer_state.stackBrackets[-1] > \
-                self.outer_state.stackBrackets[-2]+1:
+                    self.outer_state.stackBrackets[-1] > \
+                    self.outer_state.stackBrackets[-2] + 1:
                 locals = self.outer_state.localClasses[-1]
                 try:
                     idx = locals[token]
-                    locals[token] = locals[token]+1
+                    locals[token] = locals[token] + 1
                 except KeyError:
                     locals[token] = 1
                 token = str(locals[token]) + token
@@ -260,29 +424,39 @@ if java_parsing:
             self.outer_state.anonStacksStack.append([0])
             return self.outer_state
 
-    class IgnoreState(object):
+
+    class IgnoreState:
         """A state that will ignore all tokens until it gets to a
         specified token."""
-        def __init__(self, ignore_until, old_state):
+
+        def __init__(self, ignore_until, old_state) -> None:
             self.ignore_until = ignore_until
             self.old_state = old_state
+
         def parseToken(self, token):
             if self.ignore_until == token:
                 return self.old_state
             return self
 
-    class PackageState(object):
+
+    class PackageState:
         """The state we enter when we encounter the package keyword.
         We assume the next token will be the package name."""
-        def __init__(self, outer_state):
+
+        def __init__(self, outer_state) -> None:
             # outer_state is always an instance of OuterState
             self.outer_state = outer_state
+
         def parseToken(self, token):
             self.outer_state.setPackage(token)
             return self.outer_state
 
+
     def parse_java_file(fn, version=default_java_version):
-        return parse_java(open(fn, 'r').read(), version)
+        with open(fn, "rb") as f:
+            data = SCons.Util.to_Text(f.read())
+        return parse_java(data, version)
+
 
     def parse_java(contents, version=default_java_version, trace=None):
         """Parse a .java file and return a double of package directory,
@@ -307,17 +481,108 @@ else:
     # Java-file parsing takes too long (although it shouldn't relative
     # to how long the Java compiler itself seems to take...).
 
-    def parse_java_file(fn):
+    def parse_java_file(fn, version=default_java_version):
         """ "Parse" a .java file.
 
         This actually just splits the file name, so the assumption here
         is that the file name matches the public class name, and that
         the path to the file is the same as the package name.
         """
-        return os.path.split(file)
+        return os.path.split(fn)
 
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:
+
+def get_java_install_dirs(platform, version=None) -> list[str]:
+    """ Find possible java jdk installation directories.
+
+    Returns a list for use as `default_paths` when looking up actual
+    java binaries with :meth:`SCons.Tool.find_program_path`.
+    The paths are sorted by version, latest first.
+
+    Args:
+        platform: selector for search algorithm.
+        version: if not None, restrict the search to this version.
+
+    Returns:
+        list of default paths for jdk.
+    """
+
+    if platform == 'win32':
+        paths = []
+        if version:
+            paths = glob.glob(java_win32_version_dir_glob % version)
+        else:
+            paths = glob.glob(java_win32_dir_glob)
+
+        def win32getvnum(java):
+            """ Generates a sort key for win32 jdk versions.
+
+            We'll have gotten a path like ...something/*jdk*/bin because
+            that is the pattern we glob for. To generate the sort key,
+            extracts the next-to-last component, then trims it further if
+            it had a complex name, like 'java-1.8.0-openjdk-1.8.0.312-1',
+            to try and put it on a common footing with the more common style,
+            which looks like 'jdk-11.0.2'.
+
+            This is certainly fragile, and if someone has a 9.0 it won't
+            sort right since this will still be alphabetic, BUT 9.0 was
+            not an LTS release and is 30 mos out of support as this note
+            is written so just assume it will be okay.
+            """
+            d = Path(java).parts[-2]
+            if not d.startswith('jdk'):
+                d = 'jdk' + d.rsplit('jdk', 1)[-1]
+            return d
+
+        return sorted(paths, key=win32getvnum, reverse=True)
+
+    # other platforms, do nothing for now: we expect the standard
+    # paths to be enough to find a jdk (e.g. use alternatives system)
+    return []
+
+
+def get_java_include_paths(env, javac, version) -> list[str]:
+    """Find java include paths for JNI building.
+
+    Cannot be called in isolation - `javac` refers to an already detected
+    compiler. Normally would would call :func:`get_java_install_dirs` first
+    and then do lookups on the paths it returns before calling us.
+
+    Args:
+        env: construction environment, used to extract platform.
+        javac: path to detected javac.
+        version: if not None, restrict the search to this version.
+
+    Returns:
+        list of include directory paths.
+    """
+
+    if not javac:
+        return []
+
+    # on Windows, we have a path to the actual javac, so look locally
+    if env['PLATFORM'] == 'win32':
+        javac_bin_dir = os.path.dirname(javac)
+        java_inc_dir = os.path.normpath(os.path.join(javac_bin_dir, '..', 'include'))
+        paths = [java_inc_dir, os.path.join(java_inc_dir, 'win32')]
+
+    # for the others, we probably found something which isn't in the JDK dir,
+    # so use the predefined patterns to glob for an include directory.
+    elif env['PLATFORM'] == 'darwin':
+        if not version:
+            paths = [java_macos_include_dir_glob]
+        else:
+            paths = sorted(glob.glob(java_macos_version_include_dir_glob % version))
+    else:
+        base_paths = []
+        if not version:
+            for p in java_linux_include_dirs_glob:
+                base_paths.extend(glob.glob(p))
+        else:
+            for p in java_linux_version_include_dirs_glob:
+                base_paths.extend(glob.glob(p % version))
+
+        paths = []
+        for p in base_paths:
+            paths.extend([p, os.path.join(p, 'linux')])
+
+    return paths

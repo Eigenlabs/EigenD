@@ -20,6 +20,7 @@
 #include <picross/pic_power.h>
 #include <picross/pic_log.h>
 
+#import <Foundation/Foundation.h>
 #include <CoreServices/CoreServices.h>
 #include <Carbon/Carbon.h>
 
@@ -46,7 +47,7 @@ void pic::disable_powersaving(void)
   // Does the App Nap API even exist on this Mac?
   if ([[NSProcessInfo processInfo] respondsToSelector:@selector(beginActivityWithOptions:reason:)]) {
       // If the API exists, then disable App Nap...
-      NSActivityOptions options = NSActivityLatencyCritical or NSActivityUserInitiated;
+      NSActivityOptions options = NSActivityLatencyCritical | NSActivityUserInitiated;
       [[NSProcessInfo processInfo] beginActivityWithOptions: options reason:@"Avoiding hiccups and reduce latency"];
   }
 }

@@ -1,12 +1,6 @@
-"""SCons.Executor
-
-A module for executing actions with specific lists of target and source
-Nodes.
-
-"""
-
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -27,20 +21,28 @@ Nodes.
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-__revision__ = "src/engine/SCons/Executor.py  2014/03/02 14:18:15 garyo"
+"""Execute actions with specific lists of target and source Nodes."""
+
+from __future__ import annotations
 
 import collections
+from contextlib import suppress
 
-import SCons.Debug
-from SCons.Debug import logInstanceCreation
 import SCons.Errors
 import SCons.Memoize
+import SCons.Util
+from SCons.compat import NoSlotsPyPy
+import SCons.Debug
+from SCons.Debug import logInstanceCreation
 
-
-class Batch(object):
+class Batch:
     """Remembers exact association between targets
     and sources of executor."""
-    def __init__(self, targets=[], sources=[]):
+
+    __slots__ = ('targets',
+                 'sources')
+
+    def __init__(self, targets=[], sources=[]) -> None:
         self.targets = targets
         self.sources = sources
 
@@ -56,7 +58,7 @@ class TSList(collections.UserList):
     a list during variable expansion.  We're not really using any
     collections.UserList methods in practice.
     """
-    def __init__(self, func):
+    def __init__(self, func) -> None:
         self.func = func
     def __getattr__(self, attr):
         nl = self.func()
@@ -64,32 +66,28 @@ class TSList(collections.UserList):
     def __getitem__(self, i):
         nl = self.func()
         return nl[i]
-    def __getslice__(self, i, j):
-        nl = self.func()
-        i = max(i, 0); j = max(j, 0)
-        return nl[i:j]
-    def __str__(self):
+    def __str__(self) -> str:
         nl = self.func()
         return str(nl)
-    def __repr__(self):
+    def __repr__(self) -> str:
         nl = self.func()
         return repr(nl)
 
-class TSObject(object):
+class TSObject:
     """A class that implements $TARGET or $SOURCE expansions by wrapping
     an Executor method.
     """
-    def __init__(self, func):
+    def __init__(self, func) -> None:
         self.func = func
     def __getattr__(self, attr):
         n = self.func()
         return getattr(n, attr)
-    def __str__(self):
+    def __str__(self) -> str:
         n = self.func()
         if n:
             return str(n)
         return ''
-    def __repr__(self):
+    def __repr__(self) -> str:
         n = self.func()
         if n:
             return repr(n)
@@ -109,7 +107,48 @@ def rfile(node):
         return rfile()
 
 
-class Executor(object):
+def execute_nothing(obj, target, kw) -> int:
+    return 0
+
+def execute_action_list(obj, target, kw):
+    """Actually execute the action list."""
+    env = obj.get_build_env()
+    kw = obj.get_kw(kw)
+    status = 0
+    for act in obj.get_action_list():
+        args = ([], [], env)
+        status = act(*args, **kw)
+        if isinstance(status, SCons.Errors.BuildError):
+            status.executor = obj
+            raise status    # TODO pylint E0702: raising int not allowed
+        elif status:
+            msg = "Error %s" % status
+            raise SCons.Errors.BuildError(
+                errstr=msg,
+                node=obj.batches[0].targets,
+                executor=obj,
+                action=act)
+    return status
+
+_do_execute_map = {0 : execute_nothing,
+                   1 : execute_action_list}
+
+
+def execute_actions_str(obj):
+    env = obj.get_build_env()
+    return "\n".join([action.genstring(obj.get_all_targets(),
+                                       obj.get_all_sources(),
+                                       env)
+                      for action in obj.get_action_list()])
+
+def execute_null_str(obj) -> str:
+    return ''
+
+_execute_str_map = {0 : execute_null_str,
+                    1 : execute_actions_str}
+
+
+class Executor(metaclass=NoSlotsPyPy):
     """A class for controlling instances of executing an action.
 
     This largely exists to hold a single association of an action,
@@ -117,24 +156,30 @@ class Executor(object):
     and sources for later processing as needed.
     """
 
-    if SCons.Memoize.use_memoizer:
-        __metaclass__ = SCons.Memoize.Memoized_Metaclass
+    __slots__ = ('pre_actions',
+                 'post_actions',
+                 'env',
+                 'overridelist',
+                 'batches',
+                 'builder_kw',
+                 '_memo',
+                 'lvars',
+                 'action_list',
+                 '_do_execute',
+                 '_execute_str')
 
-    memoizer_counters = []
-
-    def __init__(self, action, env=None, overridelist=[{}],
-                 targets=[], sources=[], builder_kw={}):
+    def __init__(self, action, env=None, overridelist=None,
+                 targets=[], sources=[], builder_kw=None) -> None:
         if SCons.Debug.track_instances: logInstanceCreation(self, 'Executor.Executor')
         self.set_action_list(action)
         self.pre_actions = []
         self.post_actions = []
         self.env = env
-        self.overridelist = overridelist
-        if targets or sources:
-            self.batches = [Batch(targets[:], sources[:])]
-        else:
-            self.batches = []
-        self.builder_kw = builder_kw
+        self.overridelist = [{}] if overridelist is None else overridelist
+        self.batches = [Batch(targets[:], sources[:])] if targets or sources else []
+        self.builder_kw = {} if builder_kw is None else builder_kw
+        self._do_execute: int = 1  # map key
+        self._execute_str: int = 1  # map key
         self._memo = {}
 
     def get_lvars(self):
@@ -142,75 +187,82 @@ class Executor(object):
             return self.lvars
         except AttributeError:
             self.lvars = {
-                'CHANGED_SOURCES' : TSList(self._get_changed_sources),
-                'CHANGED_TARGETS' : TSList(self._get_changed_targets),
-                'SOURCE' : TSObject(self._get_source),
-                'SOURCES' : TSList(self._get_sources),
-                'TARGET' : TSObject(self._get_target),
-                'TARGETS' : TSList(self._get_targets),
-                'UNCHANGED_SOURCES' : TSList(self._get_unchanged_sources),
-                'UNCHANGED_TARGETS' : TSList(self._get_unchanged_targets),
+                'CHANGED_SOURCES': TSList(self._get_changed_sources),
+                'CHANGED_TARGETS': TSList(self._get_changed_targets),
+                'SOURCE': TSObject(self._get_source),
+                'SOURCES': TSList(self._get_sources),
+                'TARGET': TSObject(self._get_target),
+                'TARGETS': TSList(self._get_targets),
+                'UNCHANGED_SOURCES': TSList(self._get_unchanged_sources),
+                'UNCHANGED_TARGETS': TSList(self._get_unchanged_targets),
             }
             return self.lvars
 
-    def _get_changes(self):
-        cs = []
-        ct = []
-        us = []
-        ut = []
+    def _get_changes(self) -> None:
+        """Populate all the changed/unchanged lists.
+
+        .. versionchanged:: 4.10.0
+           ``_changed_sources``, ``_changed_targets``, ``_unchanged_sources``
+           and ``_unchanged_targets`` are no longer separate instance
+           attributes, but rather saved in the :attr:`_memo` dict.
+        """
+        changed_sources = []
+        changed_targets = []
+        unchanged_sources = []
+        unchanged_targets = []
         for b in self.batches:
-            if b.targets[0].is_up_to_date():
-                us.extend(list(map(rfile, b.sources)))
-                ut.extend(b.targets)
+            # don't add targets marked always build to unchanged lists
+            # add to changed list as they always need to build
+            if not b.targets[0].always_build and b.targets[0].is_up_to_date():
+                unchanged_sources.extend(list(map(rfile, b.sources)))
+                unchanged_targets.extend(b.targets)
             else:
-                cs.extend(list(map(rfile, b.sources)))
-                ct.extend(b.targets)
-        self._changed_sources_list = SCons.Util.NodeList(cs)
-        self._changed_targets_list = SCons.Util.NodeList(ct)
-        self._unchanged_sources_list = SCons.Util.NodeList(us)
-        self._unchanged_targets_list = SCons.Util.NodeList(ut)
+                changed_sources.extend(list(map(rfile, b.sources)))
+                changed_targets.extend(b.targets)
+        self._memo["_get_changed_sources"] = changed_sources
+        self._memo["_get_changed_targets"] = changed_targets
+        self._memo["_get_unchanged_sources"] = unchanged_sources
+        self._memo["_get_unchanged_targets"] = unchanged_targets
 
+    @SCons.Memoize.CountMethodCall
     def _get_changed_sources(self, *args, **kw):
-        try:
-            return self._changed_sources_list
-        except AttributeError:
-            self._get_changes()
-            return self._changed_sources_list
+        with suppress(KeyError):
+            return self._memo["_get_changed_sources"]
+        self._get_changes()  # sets the memo entry
+        return self._memo["_get_changed_sources"]
 
+    @SCons.Memoize.CountMethodCall
     def _get_changed_targets(self, *args, **kw):
-        try:
-            return self._changed_targets_list
-        except AttributeError:
-            self._get_changes()
-            return self._changed_targets_list
+        with suppress(KeyError):
+            return self._memo["_get_changed_targets"]
+        self._get_changes()  # sets the memo entry
+        return self._memo["_get_changed_targets"]
 
     def _get_source(self, *args, **kw):
-        #return SCons.Util.NodeList([rfile(self.batches[0].sources[0]).get_subst_proxy()])
         return rfile(self.batches[0].sources[0]).get_subst_proxy()
 
     def _get_sources(self, *args, **kw):
         return SCons.Util.NodeList([rfile(n).get_subst_proxy() for n in self.get_all_sources()])
 
     def _get_target(self, *args, **kw):
-        #return SCons.Util.NodeList([self.batches[0].targets[0].get_subst_proxy()])
         return self.batches[0].targets[0].get_subst_proxy()
 
     def _get_targets(self, *args, **kw):
         return SCons.Util.NodeList([n.get_subst_proxy() for n in self.get_all_targets()])
 
+    @SCons.Memoize.CountMethodCall
     def _get_unchanged_sources(self, *args, **kw):
-        try:
-            return self._unchanged_sources_list
-        except AttributeError:
-            self._get_changes()
-            return self._unchanged_sources_list
+        with suppress(KeyError):
+            return self._memo["_get_unchanged_sources"]
+        self._get_changes()  # sets the memo entry
+        return self._memo["_get_unchanged_sources"]
 
+    @SCons.Memoize.CountMethodCall
     def _get_unchanged_targets(self, *args, **kw):
-        try:
-            return self._unchanged_targets_list
-        except AttributeError:
-            self._get_changes()
-            return self._unchanged_targets_list
+        with suppress(KeyError):
+            return self._memo["_get_unchanged_targets"]
+        self._get_changes()  # sets the memo entry
+        return self._memo["_get_unchanged_targets"]
 
     def get_action_targets(self):
         if not self.action_list:
@@ -221,10 +273,8 @@ class Executor(object):
         return self.get_lvars()[targets_string]
 
     def set_action_list(self, action):
-        import SCons.Util
         if not SCons.Util.is_List(action):
             if not action:
-                import SCons.Errors
                 raise SCons.Errors.UserError("Executor must have an action.")
             action = [action]
         self.action_list = action
@@ -259,33 +309,32 @@ class Executor(object):
         over and over), so removing the duplicates once up front should
         save the Taskmaster a lot of work.
         """
-        result = SCons.Util.UniqueList([])
+        result = []
         for target in self.get_all_targets():
             result.extend(target.children())
-        return result
+        return SCons.Util.uniquer_hashables(result)
 
     def get_all_prerequisites(self):
         """Returns all unique (order-only) prerequisites for all batches
         of this Executor.
         """
-        result = SCons.Util.UniqueList([])
+        result = []
         for target in self.get_all_targets():
             if target.prerequisites is not None:
                 result.extend(target.prerequisites)
-        return result
+        return SCons.Util.uniquer_hashables(result)
 
     def get_action_side_effects(self):
 
         """Returns all side effects for all batches of this
         Executor used by the underlying Action.
         """
-        result = SCons.Util.UniqueList([])
+        result = []
         for target in self.get_action_targets():
             result.extend(target.side_effects)
-        return result
+        return SCons.Util.uniquer_hashables(result)
 
-    memoizer_counters.append(SCons.Memoize.CountValue('get_build_env'))
-
+    @SCons.Memoize.CountMethodCall
     def get_build_env(self):
         """Fetch or create the appropriate build Environment
         for this Executor.
@@ -306,7 +355,7 @@ class Executor(object):
 
         import SCons.Defaults
         env = self.env or SCons.Defaults.DefaultEnvironment()
-        build_env = env.Override(overrides)
+        build_env = env.Override(overrides) if overrides else env
 
         self._memo['get_build_env'] = build_env
 
@@ -330,41 +379,17 @@ class Executor(object):
         result['executor'] = self
         return result
 
-    def do_nothing(self, target, kw):
-        return 0
-
-    def do_execute(self, target, kw):
-        """Actually execute the action list."""
-        env = self.get_build_env()
-        kw = self.get_kw(kw)
-        status = 0
-        for act in self.get_action_list():
-            #args = (self.get_all_targets(), self.get_all_sources(), env)
-            args = ([], [], env)
-            status = act(*args, **kw)
-            if isinstance(status, SCons.Errors.BuildError):
-                status.executor = self
-                raise status
-            elif status:
-                msg = "Error %s" % status
-                raise SCons.Errors.BuildError(
-                    errstr=msg, 
-                    node=self.batches[0].targets,
-                    executor=self, 
-                    action=act)
-        return status
-
     # use extra indirection because with new-style objects (Python 2.2
     # and above) we can't override special methods, and nullify() needs
     # to be able to do this.
 
     def __call__(self, target, **kw):
-        return self.do_execute(target, kw)
+        return _do_execute_map[self._do_execute](self, target, kw)
 
-    def cleanup(self):
+    def cleanup(self) -> None:
         self._memo = {}
 
-    def add_sources(self, sources):
+    def add_sources(self, sources) -> None:
         """Add source files to this Executor's list.  This is necessary
         for "multi" Builders that can be called repeatedly to build up
         a source file list for a given target."""
@@ -377,7 +402,7 @@ class Executor(object):
     def get_sources(self):
         return self.batches[0].sources
 
-    def add_batch(self, targets, sources):
+    def add_batch(self, targets, sources) -> None:
         """Add pair of associated target and source to this Executor's list.
         This is necessary for "batch" Builders that can be called repeatedly
         to build up a list of matching target and source files that will be
@@ -395,95 +420,80 @@ class Executor(object):
                 msg = "Source `%s' not found, needed by target `%s'."
                 raise SCons.Errors.StopError(msg % (s, self.batches[0].targets[0]))
 
-    def add_pre_action(self, action):
+    def add_pre_action(self, action) -> None:
         self.pre_actions.append(action)
 
-    def add_post_action(self, action):
+    def add_post_action(self, action) -> None:
         self.post_actions.append(action)
 
     # another extra indirection for new-style objects and nullify...
 
-    def my_str(self):
-        env = self.get_build_env()
-        return "\n".join([action.genstring(self.get_all_targets(),
-                                           self.get_all_sources(),
-                                           env)
-                          for action in self.get_action_list()])
+    def __str__(self) -> str:
+        return _execute_str_map[self._execute_str](self)
 
-
-    def __str__(self):
-        return self.my_str()
-
-    def nullify(self):
+    def nullify(self) -> None:
         self.cleanup()
-        self.do_execute = self.do_nothing
-        self.my_str     = lambda: ''
+        self._do_execute = 0
+        self._execute_str = 0
 
-    memoizer_counters.append(SCons.Memoize.CountValue('get_contents'))
-
+    @SCons.Memoize.CountMethodCall
     def get_contents(self):
         """Fetch the signature contents.  This is the main reason this
         class exists, so we can compute this once and cache it regardless
         of how many target or source Nodes there are.
+
+        Returns bytes
         """
         try:
             return self._memo['get_contents']
         except KeyError:
             pass
         env = self.get_build_env()
-        result = "".join([action.get_contents(self.get_all_targets(),
-                                              self.get_all_sources(),
-                                              env)
-                          for action in self.get_action_list()])
+
+        action_list = self.get_action_list()
+        all_targets = self.get_all_targets()
+        all_sources = self.get_all_sources()
+
+        result = bytearray("",'utf-8').join([action.get_contents(all_targets,
+                                                                 all_sources,
+                                                                 env)
+                                             for action in action_list])
+
         self._memo['get_contents'] = result
         return result
 
-    def get_timestamp(self):
+    def get_timestamp(self) -> int:
         """Fetch a time stamp for this Executor.  We don't have one, of
         course (only files do), but this is the interface used by the
         timestamp module.
         """
         return 0
 
-    def scan_targets(self, scanner):
+    def scan_targets(self, scanner) -> None:
         # TODO(batch):  scan by batches
         self.scan(scanner, self.get_all_targets())
 
-    def scan_sources(self, scanner):
+    def scan_sources(self, scanner) -> None:
         # TODO(batch):  scan by batches
         if self.batches[0].sources:
             self.scan(scanner, self.get_all_sources())
 
-    def scan(self, scanner, node_list):
+    def scan(self, scanner, node_list) -> None:
         """Scan a list of this Executor's files (targets or sources) for
         implicit dependencies and update all of the targets with them.
         This essentially short-circuits an N*M scan of the sources for
         each individual target, which is a hell of a lot more efficient.
         """
         env = self.get_build_env()
+        path = self.get_build_scanner_path
+        kw = self.get_kw()
 
         # TODO(batch):  scan by batches)
         deps = []
-        if scanner:
-            for node in node_list:
-                node.disambiguate()
-                s = scanner.select(node)
-                if not s:
-                    continue
-                path = self.get_build_scanner_path(s)
-                deps.extend(node.get_implicit_deps(env, s, path))
-        else:
-            kw = self.get_kw()
-            for node in node_list:
-                node.disambiguate()
-                scanner = node.get_env_scanner(env, kw)
-                if not scanner:
-                    continue
-                scanner = scanner.select(node)
-                if not scanner:
-                    continue
-                path = self.get_build_scanner_path(scanner)
-                deps.extend(node.get_implicit_deps(env, scanner, path))
+
+        for node in node_list:
+            node.disambiguate()
+            deps.extend(node.get_implicit_deps(env, scanner, path, kw))
 
         deps.extend(self.get_implicit_deps())
 
@@ -493,8 +503,7 @@ class Executor(object):
     def _get_unignored_sources_key(self, node, ignore=()):
         return (node,) + tuple(ignore)
 
-    memoizer_counters.append(SCons.Memoize.CountDict('get_unignored_sources', _get_unignored_sources_key))
-
+    @SCons.Memoize.CountDictCall(_get_unignored_sources_key)
     def get_unignored_sources(self, node, ignore=()):
         key = (node,) + tuple(ignore)
         try:
@@ -542,52 +551,69 @@ class Executor(object):
 
 
 
-_batch_executors = {}
+_batch_executors: dict[str, Executor] = {}
 
-def GetBatchExecutor(key):
+def GetBatchExecutor(key: str) -> Executor:
     return _batch_executors[key]
 
-def AddBatchExecutor(key, executor):
+def AddBatchExecutor(key: str, executor: Executor) -> None:
     assert key not in _batch_executors
     _batch_executors[key] = executor
 
 nullenv = None
 
 
+class NullEnvironment(SCons.Util.Null):
+    import SCons.CacheDir
+    _CacheDir_path = None
+    _CacheDir = SCons.CacheDir.CacheDir(None)
+    def get_CacheDir(self):
+        return self._CacheDir
+
+
 def get_NullEnvironment():
     """Use singleton pattern for Null Environments."""
     global nullenv
 
-    import SCons.Util
-    class NullEnvironment(SCons.Util.Null):
-        import SCons.CacheDir
-        _CacheDir_path = None
-        _CacheDir = SCons.CacheDir.CacheDir(None)
-        def get_CacheDir(self):
-            return self._CacheDir
-
-    if not nullenv:
+    if nullenv is None:
         nullenv = NullEnvironment()
     return nullenv
 
-class Null(object):
+class Null(metaclass=NoSlotsPyPy):
     """A null Executor, with a null build Environment, that does
     nothing when the rest of the methods call it.
 
     This might be able to disappear when we refactor things to
     disassociate Builders from Nodes entirely, so we're not
     going to worry about unit tests for this--at least for now.
+
+    Note the slots have to match :class:`Executor` exactly,
+    or the :meth:`_morph` will fail.
     """
-    def __init__(self, *args, **kw):
-        if SCons.Debug.track_instances: logInstanceCreation(self, 'Executor.Null')
+
+    __slots__ = ('pre_actions',
+                 'post_actions',
+                 'env',
+                 'overridelist',
+                 'batches',
+                 'builder_kw',
+                 '_memo',
+                 'lvars',
+                 'action_list',
+                 '_do_execute',
+                 '_execute_str')
+
+    def __init__(self, *args, **kw) -> None:
+        if SCons.Debug.track_instances:
+            logInstanceCreation(self, 'Executor.Null')
         self.batches = [Batch(kw['targets'][:], [])]
     def get_build_env(self):
         return get_NullEnvironment()
     def get_build_scanner_path(self):
         return None
-    def cleanup(self):
+    def cleanup(self) -> None:
         pass
-    def prepare(self):
+    def prepare(self) -> None:
         pass
     def get_unignored_sources(self, *args, **kw):
         return tuple(())
@@ -605,32 +631,26 @@ class Null(object):
         return []
     def get_action_side_effects(self):
         return []
-    def __call__(self, *args, **kw):
+    def __call__(self, *args, **kw) -> int:
         return 0
-    def get_contents(self):
+    def get_contents(self) -> str:
         return ''
-    def _morph(self):
+    def _morph(self) -> None:
         """Morph this Null executor to a real Executor object."""
         batches = self.batches
         self.__class__ = Executor
-        self.__init__([])            
+        self.__init__([])
         self.batches = batches
 
     # The following methods require morphing this Null Executor to a
     # real Executor object.
 
-    def add_pre_action(self, action):
+    def add_pre_action(self, action) -> None:
         self._morph()
         self.add_pre_action(action)
-    def add_post_action(self, action):
+    def add_post_action(self, action) -> None:
         self._morph()
         self.add_post_action(action)
-    def set_action_list(self, action):
+    def set_action_list(self, action) -> None:
         self._morph()
         self.set_action_list(action)
-
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:

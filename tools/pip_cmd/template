@@ -15,14 +15,6 @@
 namespace
 {
 
-#if PY_VERSION_HEX >= 0x02050000
-    typedef Py_ssize_t pip_ssize_t;
-#else
-    typedef int pip_ssize_t;
-#endif
-
-    static bool pip_usegil = false;
-
     // unlocks python and relocks it on dtor
     class unlock_p2c
     {
@@ -47,46 +39,62 @@ namespace
     };
 
     // locks python and unlocks it on dtor
+    //
+    // Threads calling into the main interpreter use the PyGILState api, which
+    // reuses the python thread state the thread already has (if any) and is
+    // safe if the thread already holds the lock.  That api only knows about the
+    // main interpreter, so calls into any other interpreter get a thread
+    // state of their own for the duration of the call.
+    //
+    // Reusing a thread state means that it can have an exception pending, for
+    // example if it is destroying an object while unwinding.  That is put aside
+    // for the duration of the call, and anything the call leaves behind is dropped.
     class lock_c2p
     {
         public:
-            lock_c2p(PyInterpreterState *interp, bool fake=false): t_(0), gs_(PyGILState_LOCKED), f_(fake)
+            lock_c2p(PyInterpreterState *interp, bool fake=false): t_(0), gs_(PyGILState_UNLOCKED), et_(0), ev_(0), tb_(0), f_(fake)
             {
-                if(!f_)
-                {
-                    if(!pip_usegil)
-                    {
-                        PyEval_AcquireLock();
-                        t_=PyThreadState_New(interp);
-                        PyEval_ReleaseLock();
-                        PyEval_AcquireThread(t_);
-                        return;
-                    }
+                if(f_) return;
 
+                // PyGILState reuses whatever state this thread already has,
+                // so it can only be used if that state is for the main interpreter
+                PyThreadState *own = PyGILState_GetThisThreadState();
+
+                if(interp==PyInterpreterState_Main() && (!own || PyThreadState_GetInterpreter(own)==interp))
+                {
                     gs_ = PyGILState_Ensure();
+                    PyErr_Fetch(&et_,&ev_,&tb_);
+                    return;
                 }
-             }
+
+                t_ = PyThreadState_New(interp);
+                PyEval_AcquireThread(t_);
+            }
 
             ~lock_c2p()
             {
-                if(!f_)
-                {
-                    if(!pip_usegil)
-                    {
-                        PyEval_ReleaseThread(t_);
-                        PyEval_AcquireLock();
-                        PyThreadState_Delete(t_);
-                        PyEval_ReleaseLock();
-                        return;
-                    }
+                if(f_) return;
 
+                if(!t_)
+                {
+                    PyErr_Restore(et_,ev_,tb_);
                     PyGILState_Release(gs_);
+                    return;
                 }
+
+                // the thread state must be cleared with the lock held,
+                // deleting the current thread state releases the lock
+                PyThreadState_Clear(t_);
+                PyThreadState_DeleteCurrent();
             }
 
         private:
+            lock_c2p(const lock_c2p &);
+            lock_c2p &operator=(const lock_c2p &);
+
             PyThreadState *t_;
             PyGILState_STATE gs_;
+            PyObject *et_, *ev_, *tb_;
             bool f_;
     };
 
@@ -108,37 +116,62 @@ struct pip_err_t: std::exception
     std::string what_;
 };
 
-static const char *module_docstring = <<moddoc>>;
+// A c string returned by python points into the python object, which is released
+// before the caller sees it.  These keep a copy, which lasts until
+// the same handler is next called on the same thread.
+template <class T> struct pip_keep_t
+{
+    void operator()(T &) {}
+};
 
+template <> struct pip_keep_t<const char *>
+{
+    void operator()(const char *&s) { copy_ = s; s = copy_.c_str(); }
+    std::string copy_;
+};
+
+template <> struct pip_keep_t<const unsigned char *>
+{
+    void operator()(const unsigned char *&s) { copy_ = (const char *)s; s = (const unsigned char *)copy_.c_str(); }
+    std::string copy_;
+};
+
+static const char module_docstring[] = <<moddoc>>;
+
+
+// Conversions between C++ and Python.
+//
+// char, const char *, stdstr and strset are text: str in Python and UTF-8 in C++.
+// const unsigned char * and stdbytes are raw data: bytes in Python.
 
 PyObject *tpcvt_uc(void *a)
 {
-    return PyInt_FromLong(*((unsigned char *)a));
+    return PyLong_FromLong(*((unsigned char *)a));
 }
 
 PyObject *tpcvt_s(void *a)
 {
-    return PyInt_FromLong(*((short *)a));
+    return PyLong_FromLong(*((short *)a));
 }
 
 PyObject *tpcvt_us(void *a)
 {
-    return PyInt_FromLong(*((unsigned short *)a));
+    return PyLong_FromLong(*((unsigned short *)a));
 }
 
 PyObject *tpcvt_i(void *a)
 {
-    return PyInt_FromLong(*((int *)a));
+    return PyLong_FromLong(*((int *)a));
 }
 
 PyObject *tpcvt_ui(void *a)
 {
-    return PyInt_FromLong(*((unsigned int *)a));
+    return PyLong_FromUnsignedLong(*((unsigned int *)a));
 }
 
 PyObject *tpcvt_l(void *a)
 {
-    return PyInt_FromLong(*((long *)a));
+    return PyLong_FromLong(*((long *)a));
 }
 
 PyObject *tpcvt_ul(void *a)
@@ -174,7 +207,7 @@ PyObject *tpcvt_b(void *a)
 PyObject *tpcvt_c(void *a)
 {
     char c = *((const char *)a);
-    return PyString_FromStringAndSize(&c,1);
+    return PyUnicode_FromStringAndSize(&c,1);
 }
 
 PyObject *tpcvt_strset(void *a)
@@ -184,9 +217,20 @@ PyObject *tpcvt_strset(void *a)
 
     PyObject *o = PySet_New(NULL);
 
+    if(!o) return 0;
+
     for(i=s->begin(); i!= s->end(); i++)
     {
-        PySet_Add(o,PyString_FromStringAndSize(i->c_str(),i->length()));
+        PyObject *e = PyUnicode_FromStringAndSize(i->c_str(),i->length());
+
+        if(!e || PySet_Add(o,e)<0)
+        {
+            Py_XDECREF(e);
+            Py_DECREF(o);
+            return 0;
+        }
+
+        Py_DECREF(e);
     }
 
     return o;
@@ -195,17 +239,23 @@ PyObject *tpcvt_strset(void *a)
 PyObject *tpcvt_stdstr(void *a)
 {
     std::string *s = (std::string *)a;
-    return PyString_FromStringAndSize(s->c_str(),s->length());
+    return PyUnicode_FromStringAndSize(s->c_str(),s->length());
+}
+
+PyObject *tpcvt_stdbytes(void *a)
+{
+    std::string *s = (std::string *)a;
+    return PyBytes_FromStringAndSize(s->c_str(),s->length());
 }
 
 PyObject *tpcvt_str(void *a)
 {
-    return PyString_FromString(*((const char **)a));
+    return PyUnicode_FromString(*((const char **)a));
 }
 
 PyObject *tpcvt_ustr(void *a)
 {
-    return PyString_FromString((const char *)*((const unsigned char **)a));
+    return PyBytes_FromString((const char *)*((const unsigned char **)a));
 }
 
 PyObject *tpcvt_py(void *a)
@@ -217,11 +267,6 @@ PyObject *tpcvt_py(void *a)
 
 static long fplong(PyObject *o)
 {
-    if(PyInt_Check(o))
-    {
-        return PyInt_AsLong(o);
-    }
-
     if(PyLong_Check(o))
     {
         return PyLong_AsLong(o);
@@ -238,11 +283,6 @@ static long fplong(PyObject *o)
 
 static long long fplonglong(PyObject *o)
 {
-    if(PyInt_Check(o))
-    {
-        return PyInt_AsLong(o);
-    }
-
     if(PyLong_Check(o))
     {
         return PyLong_AsLongLong(o);
@@ -259,19 +299,6 @@ static long long fplonglong(PyObject *o)
 
 static unsigned long fpulong(PyObject *o)
 {
-    if(PyInt_Check(o))
-    {
-        long v = PyInt_AsLong(o);
-
-        if(v<0)
-        {
-            PyErr_SetString(PyExc_OverflowError,"negative value supplied for conversion to unsigned");
-            return 0;
-        }
-
-        return v;
-    }
-
     if(PyLong_Check(o))
     {
         return PyLong_AsUnsignedLong(o);
@@ -296,19 +323,6 @@ static unsigned long fpulong(PyObject *o)
 
 static unsigned long long fpulonglong(PyObject *o)
 {
-    if(PyInt_Check(o))
-    {
-        long v = PyInt_AsLong(o);
-
-        if(v<0)
-        {
-            PyErr_SetString(PyExc_OverflowError,"negative value supplied for conversion to unsigned");
-            return 0;
-        }
-
-        return v;
-    }
-
     if(PyLong_Check(o))
     {
         return PyLong_AsUnsignedLongLong(o);
@@ -338,14 +352,9 @@ static double fpdouble(PyObject *o)
         return PyFloat_AsDouble(o);
     }
 
-    if(PyInt_Check(o))
-    {
-        return (double)PyInt_AsLong(o);
-    }
-
     if(PyLong_Check(o))
     {
-        return (double)PyLong_AsLongLong(o);
+        return PyLong_AsDouble(o);
     }
 
     PyErr_SetString(PyExc_TypeError,"bad type supplied for conversion to double");
@@ -470,8 +479,9 @@ int fpcvt_b(PyObject *o, void *a)
 
 int fpcvt_c(PyObject *o, void *a)
 {
-    char *s; pip_ssize_t l;
-    if(PyString_AsStringAndSize(o,&s,&l)>=0)
+    Py_ssize_t l;
+    const char *s = PyUnicode_AsUTF8AndSize(o,&l);
+    if(s)
     {
         if(l==1)
         {
@@ -486,8 +496,20 @@ int fpcvt_c(PyObject *o, void *a)
 
 int fpcvt_stdstr(PyObject *o, void *a)
 {
-    char *s; pip_ssize_t l;
-    if(PyString_AsStringAndSize(o,&s,&l)>=0)
+    Py_ssize_t l;
+    const char *s = PyUnicode_AsUTF8AndSize(o,&l);
+    if(s)
+    {
+        *((std::string *)a) = std::string(s,l);
+        return 1;
+    }
+    return 0;
+}
+
+int fpcvt_stdbytes(PyObject *o, void *a)
+{
+    char *s; Py_ssize_t l;
+    if(PyBytes_AsStringAndSize(o,&s,&l)>=0)
     {
         *((std::string *)a) = std::string(s,l);
         return 1;
@@ -498,36 +520,53 @@ int fpcvt_stdstr(PyObject *o, void *a)
 int fpcvt_strset(PyObject *o, void *a)
 {
     std::set<std::string> *s = (std::set<std::string> *)a;
-    Py_ssize_t pos = 0;
-    PyObject *e;
+    PyObject *i, *e;
 
     s->clear();
 
-    while(_PySet_Next(o,&pos,&e))
+    if(!PyAnySet_Check(o))
     {
-        char *ss; pip_ssize_t sl;
-
-        if(PyString_AsStringAndSize(e,&ss,&sl)<0)
-        {
-            return 0;
-        }
-
-        s->insert(std::string(ss,sl));
+        PyErr_SetString(PyExc_TypeError,"expected set");
+        return 0;
     }
 
-    return 1;
+    if(!(i = PyObject_GetIter(o)))
+    {
+        return 0;
+    }
+
+    while((e = PyIter_Next(i)))
+    {
+        Py_ssize_t sl;
+        const char *ss = PyUnicode_AsUTF8AndSize(e,&sl);
+
+        if(ss)
+        {
+            s->insert(std::string(ss,sl));
+        }
+
+        Py_DECREF(e);
+
+        if(!ss)
+        {
+            break;
+        }
+    }
+
+    Py_DECREF(i);
+    return PyErr_Occurred()?0:1;
 }
 
 int fpcvt_str(PyObject *o, void *a)
 {
-    const char *s = PyString_AsString(o);
+    const char *s = PyUnicode_AsUTF8(o);
     if(s) { *((const char **)a) = s; return 1; }
     return 0;
 }
 
 int fpcvt_ustr(PyObject *o, void *a)
 {
-    const unsigned char *s = (unsigned char *)PyString_AsString(o);
+    const unsigned char *s = (unsigned char *)PyBytes_AsString(o);
     if(s) { *((const unsigned char **)a) = s; return 1; }
     return 0;
 }
@@ -713,8 +752,13 @@ struct <<name>>_wrapper_: public <<name>>_type_ <<ifdef(isabstract){ // ABSTRACT
 
             if(!fpcvt_<<returns.cvt>>(result,&rptr))
             {
+                PyErr_Print();
+                Py_DECREF(result);
                 throw pip_err_t("wrong type result converting <<returns.cvt>>");
             }
+
+            static thread_local pip_keep_t<<<returns.ctype>>> keep;
+            keep(rptr);
 
             try
             {
@@ -790,7 +834,7 @@ struct <<name>>_wrapper_: public <<name>>_type_ <<ifdef(isabstract){ // ABSTRACT
 }ifdefstr>>
 
 <<ifdefcmp(__cmp__){
-    // special method __cmp__ returning int doc <<__cmp__.docstring>>
+    // special method __cmp__ (as rich comparison) returning int doc <<__cmp__.docstring>>
 
     int special_cmp_call_(<<__cmp__.arg.rtype>> a)
     {
@@ -804,47 +848,48 @@ struct <<name>>_wrapper_: public <<name>>_type_ <<ifdef(isabstract){ // ABSTRACT
         return 0;
     }
 
-    static int special_cmp_method_(<<name>>_object_ *self, <<name>>_object_ *other)
+    static PyObject *special_cmp_method_(PyObject *self, PyObject *other, int op)
     {
-        <<name>>_wrapper_ *o = (<<name>>_wrapper_ *)(self->object);
-        PyObject *oo = <<name>>_dispatcher_->wrap(other->object,false);
-        <<__cmp__.arg.ctype>> ooa;
-
-        if(!o || !oo)
+        // no order is defined between a <<name>> and anything else
+        if(!PyObject_TypeCheck(self,<<name>>_dispatcher_->type) || !PyObject_TypeCheck(other,<<name>>_dispatcher_->type))
         {
-            PyErr_SetString(PyExc_RuntimeError,"null <<name>> c++ object in __cmp__, probably forgot to __init__");
-            Py_DECREF(oo);
-            return -1;
+            Py_RETURN_NOTIMPLEMENTED;
         }
 
-        if(!fpcvt_<<__cmp__.arg.cvt>>(oo,&ooa))
+        <<name>>_wrapper_ *o = (<<name>>_wrapper_ *)(((<<name>>_object_ *)self)->object);
+        <<__cmp__.arg.ctype>> ooa;
+
+        if(!o)
         {
-            Py_DECREF(oo);
-            return -1;
+            PyErr_SetString(PyExc_RuntimeError,"null <<name>> c++ object in __cmp__, probably forgot to __init__");
+            return 0;
+        }
+
+        if(!fpcvt_<<__cmp__.arg.cvt>>(other,&ooa))
+        {
+            return 0;
         }
 
         try
         {
+            int r;
+
             {   unlock_p2c unlock <<ifdeflock(__cmp__.flags.locked){(true)}ifdeflock>>;
-                int r = o->special_cmp_call_(<<__cmp__.arg.c2r>>ooa);
-                {   relock_p2c relock(unlock);
-                    Py_DECREF(oo);
-                    return r;
-                }
+                r = o->special_cmp_call_(<<__cmp__.arg.c2r>>ooa);
             }
+
+            Py_RETURN_RICHCOMPARE(r,0,op);
         }
         catch(const std::exception &e)
         {
             PyErr_SetString(PyExc_RuntimeError,e.what());
-            Py_DECREF(oo);
-            return -1;
         }
         catch(...)
         {
             PyErr_SetString(PyExc_RuntimeError,"c++ exception in <<name>>::__cmp__");
-            Py_DECREF(oo);
-            return -1;
         }
+
+        return 0;
     }
 
 }ifdefcmp>>
@@ -860,21 +905,21 @@ struct <<name>>_wrapper_: public <<name>>_type_ <<ifdef(isabstract){ // ABSTRACT
                 ();
     }
 
-    static long special_hash_method_(<<name>>_object_ *self)
+    static Py_hash_t special_hash_method_(<<name>>_object_ *self)
     {
         <<name>>_wrapper_ *o = (<<name>>_wrapper_ *)(self->object);
 
         if(!o)
         {
             PyErr_SetString(PyExc_RuntimeError,"null <<name>> c++ object, probably forgot to __init__");
-            return 0;
+            return -1;
         }
 
         try
         {
             {   unlock_p2c unlock  <<ifdeflock(__hash__.flags.locked){(true)}ifdeflock>>;
-                long r = o->special_hash_call_();
-                return r;
+                Py_hash_t r = o->special_hash_call_();
+                return (r==-1)?-2:r; // -1 is reserved for errors
             }
         }
         catch(const std::exception &e)
@@ -886,7 +931,7 @@ struct <<name>>_wrapper_: public <<name>>_type_ <<ifdef(isabstract){ // ABSTRACT
             PyErr_SetString(PyExc_RuntimeError,"c++ exception in <<name>>::__hash__");
         }
 
-        return 0;
+        return -1;
     }
 
 }ifdefhash>>
@@ -1244,7 +1289,7 @@ static void <<name>>_dealloc_(<<name>>_object_* self)
 {
     <<ifdefgc(isgc){PyObject_GC_UnTrack((PyObject *)self); }ifdefgc>>
     <<name>>_delete_(self);
-    self->ob_type->tp_free((PyObject*)self);
+    Py_TYPE(self)->tp_free((PyObject*)self);
 }
 
 static PyObject * <<name>>_new_(PyTypeObject *type, PyObject *args, PyObject *kwds)
@@ -1276,7 +1321,7 @@ static int <<name>>_init_(<<name>>_object_ *self, PyObject *args, PyObject *kwds
         {
             try
             {
-                PyInterpreterState *interp = PyThreadState_Get()->interp;
+                PyInterpreterState *interp = PyInterpreterState_Get();
                 {   unlock_p2c unlock;
                     self->object = new <<parent.name>>_wrapper_((PyObject *)self,interp <<loop2(args){,<<c2r>>a<<index>>}loop2>>);
                 }
@@ -1298,6 +1343,9 @@ static int <<name>>_init_(<<name>>_object_ *self, PyObject *args, PyObject *kwds
             <<parent.root>>_dispatcher_->insert(std::make_pair(self->object,(PyObject *)self));
             return 0;
         }
+
+        // these arguments didn't match, try the next constructor
+        PyErr_Clear();
     }
 
     }loop_ctors>>
@@ -1331,16 +1379,15 @@ static const char *<<name>>_docstring_ = <<docstring>>;
 
 PyTypeObject <<name>>_typeobject_ = 
 {
-    PyObject_HEAD_INIT(NULL)
-    0,                         /*ob_size*/
+    PyVarObject_HEAD_INIT(NULL,0)
     "<<parent.module>>.<<name>>",/*tp_name*/
     sizeof(<<name>>_object_),          /*tp_basicsize*/
     0,                         /*tp_itemsize*/
     (destructor)<<name>>_dealloc_, /*tp_dealloc*/
-    0,                         /*tp_print*/
+    0,                         /*tp_vectorcall_offset*/
     0,                         /*tp_getattr*/
     0,                         /*tp_setattr*/
-    <<ifdefcmp(__cmp__){ (cmpfunc)<<name>>_wrapper_::special_cmp_method_ }ifdefcmp>> <<ifndefcmp(__cmp__){ 0 }ifndefcmp>>, /* tp_cmp */
+    0,                         /*tp_as_async*/
     <<ifdefrepr(__repr__){ (reprfunc)<<name>>_wrapper_::special_repr_method_ }ifdefrepr>> <<ifndefrepr(__repr__){ 0 }ifndefrepr>>, /* tp_repr */
     0,                         /*tp_as_number*/
     0,                         /*tp_as_sequence*/
@@ -1355,7 +1402,7 @@ PyTypeObject <<name>>_typeobject_ =
     (char *)<<name>>_docstring_,       /* tp_doc */
     <<ifdefgc(isgc){(traverseproc)<<name>>_wrapper_::gc_traverse_method_ }ifdefgc>> <<ifndefgc(isgc){0 }ifndefgc>>,   /* tp_traverse */
     <<ifdefgc(isgc){(inquiry)<<name>>_wrapper_::gc_clear_method_ }ifdefgc>> <<ifndefgc(isgc){0 }ifndefgc>>,           /* tp_clear */
-    0,                         /* tp_richcompare */
+    <<ifdefcmp(__cmp__){ <<name>>_wrapper_::special_cmp_method_ }ifdefcmp>> <<ifndefcmp(__cmp__){ 0 }ifndefcmp>>, /* tp_richcompare */
     0,                         /* tp_weaklistoffset */
     0,                         /* tp_iter */
     0,                         /* tp_iternext */
@@ -1394,7 +1441,7 @@ PyObject *<<name>>_wrapcopy_(<<name>>_type_ *o)
         <<ifdef_iscopyable(iscopyable){
 
             <<name>>_object_ *obj = 
-                <<ifndefgc(isgc){PyObject_NEW(<<name>>_object_, <<name>>_dispatcher_->type); }ifndefgc>>
+                <<ifndefgc(isgc){PyObject_New(<<name>>_object_, <<name>>_dispatcher_->type); }ifndefgc>>
                 <<ifdefgc(isgc){PyObject_GC_New(<<name>>_object_, <<name>>_dispatcher_->type); }ifdefgc>>
 
             if(!obj)
@@ -1402,11 +1449,12 @@ PyObject *<<name>>_wrapcopy_(<<name>>_type_ *o)
                 return 0;
             }
 
-            <<ifdefgc(isgc){PyObject_GC_Track((PyObject *)obj); }ifdefgc>>
-
+            obj->object=0;
             obj->wrapped=0;
             obj->locked=0;
             obj->owned=true;
+
+            <<ifdefgc(isgc){PyObject_GC_Track((PyObject *)obj); }ifdefgc>>
 
             try
             {
@@ -1457,17 +1505,17 @@ PyObject *<<name>>_wrap_(<<name>>_type_ *o, bool owned)
     }
 
     <<name>>_object_ *self = 
-        <<ifndefgc(isgc){PyObject_NEW(<<name>>_object_, &<<name>>_typeobject_); }ifndefgc>>
+        <<ifndefgc(isgc){PyObject_New(<<name>>_object_, &<<name>>_typeobject_); }ifndefgc>>
         <<ifdefgc(isgc){PyObject_GC_New(<<name>>_object_, &<<name>>_typeobject_); }ifdefgc>>
 
     if(!self) return 0;
-
-    <<ifdefgc(isgc){PyObject_GC_Track((PyObject *)self); }ifdefgc>>
 
     self->object = o;
     self->wrapped = 0;
     self->locked = 0;
     self->owned = owned;
+
+    <<ifdefgc(isgc){PyObject_GC_Track((PyObject *)self); }ifdefgc>>
 
     if(self->owned)
     {
@@ -1484,7 +1532,7 @@ PyObject *<<name>>_wrap_(<<name>>_type_ *o, bool owned)
         return 0;
     }
 
-    if(!PyType_IsSubtype(o->ob_type, &<<name>>_typeobject_))
+    if(!PyType_IsSubtype(Py_TYPE(o), &<<name>>_typeobject_))
     {
         PyErr_SetString(PyExc_TypeError,"expected <<name>> object");
         return 0;
@@ -1655,20 +1703,22 @@ static PyMethodDef module_method_table[] = {
 #ifdef __GNUC__
   #pragma GCC visibility pop
   #pragma GCC visibility push(default)
-  #define MODULE_VISIBILITY __attribute__ ((visibility("default")))
-#else
-  #define MODULE_VISIBILITY
 #endif
 
 
-PyMODINIT_FUNC MODULE_VISIBILITY init<<module>>(void)
+static struct PyModuleDef module_definition =
+{
+    PyModuleDef_HEAD_INIT,
+    "<<module>>",              /* m_name */
+    module_docstring,          /* m_doc */
+    -1,                        /* m_size */
+    module_method_table,       /* m_methods */
+};
+
+PyMODINIT_FUNC PyInit_<<module>>(void)
 {
     PyObject *m;
     PyObject *s;
-
-    PyEval_InitThreads();
-
-    pip_usegil = (getenv("PIP_USEGIL")!=0);
 
     <<loop(classes){
         <<ifndef_imported(imported){
@@ -1679,19 +1729,23 @@ PyMODINIT_FUNC MODULE_VISIBILITY init<<module>>(void)
     <<loop(imports){
         if(!(m=PyImport_ImportModule("<<name>>")))
         {
-            return;
+            return 0;
         }
 
         <<loop_classes(classes){
-            if(!(s=PyObject_GetAttrString(m,"pip_<<name>>_dispatch")) || !PyCObject_Check(s))
+            if(!(s=PyObject_GetAttrString(m,"pip_<<name>>_dispatch")) || !PyCapsule_IsValid(s,"pip_<<name>>_dispatch"))
             {
                 PyErr_SetString(PyExc_RuntimeError,"incorrect or missing pip_<<name>>_dispatch in module <<parent.name>>");
-                return;
+                Py_XDECREF(s);
+                Py_DECREF(m);
+                return 0;
             }
 
-            <<name>>_dispatcher_ = (<<name>>_dispatch_ *)PyCObject_AsVoidPtr(s);
+            <<name>>_dispatcher_ = (<<name>>_dispatch_ *)PyCapsule_GetPointer(s,"pip_<<name>>_dispatch");
             Py_DECREF(s);
         }loop_classes>>
+
+        Py_DECREF(m);
 
     }loop>>
 
@@ -1706,27 +1760,21 @@ PyMODINIT_FUNC MODULE_VISIBILITY init<<module>>(void)
     <<loop(classes){
         <<ifndef_imported(imported){
             if(PyType_Ready(&<<name>>_typeobject_)<0)
-                return;
+                return 0;
         }ifndef_imported>>
     }loop>>
 
-    if(!(m=Py_InitModule("<<module>>",module_method_table)))
+    if(!(m=PyModule_Create(&module_definition)))
     {
-        return;
+        return 0;
     }
-
-    if(!(s=PyString_FromString(module_docstring)))
-    {
-        return;
-    }
-
-    PyModule_AddObject(m,"__doc__",s);
 
     <<loop(classes){
         <<ifndef_imported(imported){
-            if(!(s=PyCObject_FromVoidPtr(<<name>>_dispatcher_,0)))
+            if(!(s=PyCapsule_New(<<name>>_dispatcher_,"pip_<<name>>_dispatch",0)))
             {
-                return;
+                Py_DECREF(m);
+                return 0;
             }
 
             PyModule_AddObject(m,"pip_<<name>>_dispatch",s);
@@ -1735,8 +1783,7 @@ PyMODINIT_FUNC MODULE_VISIBILITY init<<module>>(void)
         }ifndef_imported>>
     }loop>>
 
-    <<loop(classes){
-    }loop>>
+    return m;
 }
 
 #ifdef __GNUC__

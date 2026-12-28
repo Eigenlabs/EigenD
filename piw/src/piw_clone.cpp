@@ -706,7 +706,7 @@ void piw::clone_t::set_filtered_output(unsigned name, const piw::cookie_t &cooki
 
 void piw::clone_t::set_filtered_data_output(unsigned name, const piw::cookie_t &cookie, const piw::d2d_nb_t &filter, unsigned filtered_signal)
 {
-    PIC_ASSERT(signal>0);
+    PIC_ASSERT(filtered_signal>0);
     root_->add_output(name, cookie, filter, filtered_signal);
 }
 

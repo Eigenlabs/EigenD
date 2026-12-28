@@ -316,8 +316,15 @@ fftw_files = Split("""
 
 env.Append(CPPPATH=fftw_dirs)
 
+if env['IS_MACOSX_ARM64']:
+    # these are written for SSE, without it fftw uses the scalar codelets
+    fftw_files = [f for f in fftw_files if '/simd/codelets/' not in f]
+
 if env['IS_WINDOWS']:
     env.Append(CCFLAGS='-DCOMPILING_FFTW -DFFTW_DLL')
+
+if env['IS_MACOSX']:
+    env.Append(CCFLAGS='-Wno-unused-but-set-variable')
 
 if env['IS_LINUX']:
     env.Append(CCFLAGS='-march=core2 -Wno-unused-but-set-variable')

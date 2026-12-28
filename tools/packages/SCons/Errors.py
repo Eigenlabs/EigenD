@@ -1,5 +1,6 @@
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -19,81 +20,71 @@
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-"""SCons.Errors
+"""SCons exception classes.
 
-This file contains the exception classes used to handle internal
-and user errors in SCons.
-
+Used to handle internal and user errors in SCons.
 """
 
-__revision__ = "src/engine/SCons/Errors.py  2014/03/02 14:18:15 garyo"
+from __future__ import annotations
 
-import SCons.Util
+import shutil
+from typing import TYPE_CHECKING
 
-import exceptions
+from SCons.Util.sctypes import to_String, is_String
+
+if TYPE_CHECKING:
+    from SCons.Executor import Executor
+
+# Note that not all Errors are defined here, some are at the point of use
+
 
 class BuildError(Exception):
-    """ Errors occuring while building.
+    """SCons Errors that can occur while building.
 
-    BuildError have the following attributes:
+    A :class:`BuildError` exception contains information both
+    about the erorr itself, and what caused the error.
 
-        Information about the cause of the build error:
-        -----------------------------------------------
+    Attributes:
+       node: (*cause*) the error occurred while building this target node(s)
+       errstr: (*info*) a description of the error message
+       status: (*info*) the return code of the action that caused the build error.
+          Must be set to a non-zero value even if the build error is not due
+          to an action returning a non-zero returned code.
+       exitstatus: (*info*) SCons exit status due to this build error.
+          Must be nonzero unless due to an explicit :meth:`Exit` call.
+          Not always the same as ``status``, since actions return a status
+          code that should be respected, but SCons typically exits with 2
+          irrespective of the return value of the failed action.
+       filename: (*info*) The name of the file or directory that caused the
+          build error. Set to ``None`` if no files are associated with
+          this error. This might be different from the target
+          being built. For example, failure to create the
+          directory in which the target file will appear. It
+          can be ``None`` if the error is not due to a particular
+          filename.
+       executor: (*cause*) the executor that caused the build to fail (might
+          be ``None`` if the build failures is not due to the executor failing)
+       action: (*cause*) the action that caused the build to fail (might be
+          ``None`` if the build failures is not due to the an
+          action failure)
+       command: (*cause*) the command line for the action that caused the
+          build to fail (might be ``None`` if the build failures
+          is not due to the an action failure)
+       exc_info: (*info*) Info about exception that caused the build
+          error. Set to ``(None, None, None)`` if this build
+          error is not due to an exception.
 
-        errstr : a description of the error message
+    """
 
-        status : the return code of the action that caused the build
-                 error. Must be set to a non-zero value even if the
-                 build error is not due to an action returning a
-                 non-zero returned code.
+    def __init__(self,
+                 node=None, errstr: str="Unknown error", status: int=2, exitstatus: int=2,
+                 filename=None, executor: Executor | None = None, action=None, command=None,
+                 exc_info=(None, None, None)) -> None:
 
-        exitstatus : SCons exit status due to this build error.
-                     Must be nonzero unless due to an explicit Exit()
-                     call.  Not always the same as status, since
-                     actions return a status code that should be
-                     respected, but SCons typically exits with 2
-                     irrespective of the return value of the failed
-                     action.
+        # py3: errstr should be string and not bytes.
 
-        filename : The name of the file or directory that caused the
-                   build error. Set to None if no files are associated with
-                   this error. This might be different from the target
-                   being built. For example, failure to create the
-                   directory in which the target file will appear. It
-                   can be None if the error is not due to a particular
-                   filename.
-
-        exc_info : Info about exception that caused the build
-                   error. Set to (None, None, None) if this build
-                   error is not due to an exception.
-
-
-        Information about the cause of the location of the error:
-        ---------------------------------------------------------
-
-        node : the error occured while building this target node(s)
-        
-        executor : the executor that caused the build to fail (might
-                   be None if the build failures is not due to the
-                   executor failing)
-        
-        action : the action that caused the build to fail (might be
-                 None if the build failures is not due to the an
-                 action failure)
-
-        command : the command line for the action that caused the
-                  build to fail (might be None if the build failures
-                  is not due to the an action failure)
-        """
-
-    def __init__(self, 
-                 node=None, errstr="Unknown error", status=2, exitstatus=2,
-                 filename=None, executor=None, action=None, command=None,
-                 exc_info=(None, None, None)):
-        
-        self.errstr = errstr
+        self.errstr = to_String(errstr)
         self.status = status
         self.exitstatus = exitstatus
         self.filename = filename
@@ -104,10 +95,10 @@ class BuildError(Exception):
         self.action = action
         self.command = command
 
-        Exception.__init__(self, node, errstr, status, exitstatus, filename, 
-                           executor, action, command, exc_info)
+        super().__init__(node, errstr, status, exitstatus, filename,
+                         executor, action, command, exc_info)
 
-    def __str__(self):
+    def __str__(self) -> str:
         if self.filename:
             return self.filename + ': ' + self.errstr
         else:
@@ -122,29 +113,34 @@ class UserError(Exception):
 class StopError(Exception):
     pass
 
-class EnvironmentError(Exception):
+class SConsEnvironmentError(Exception):
     pass
 
 class MSVCError(IOError):
     pass
 
 class ExplicitExit(Exception):
-    def __init__(self, node=None, status=None, *args):
+    def __init__(self, node=None, status=None, *args) -> None:
         self.node = node
         self.status = status
         self.exitstatus = status
-        Exception.__init__(self, *args)
+        super().__init__(*args)
 
 def convert_to_BuildError(status, exc_info=None):
-    """
-    Convert any return code a BuildError Exception.
+    """Convert a return code to a BuildError Exception.
 
-    `status' can either be a return code or an Exception.
-    The buildError.status we set here will normally be
+    The `buildError.status` we set here will normally be
     used as the exit status of the "scons" process.
+
+    Args:
+      status: can either be a return code or an Exception.
+      exc_info (tuple, optional): explicit exception information.
+
     """
+
     if not exc_info and isinstance(status, Exception):
         exc_info = (status.__class__, status, None)
+
 
     if isinstance(status, BuildError):
         buildError = status
@@ -163,17 +159,38 @@ def convert_to_BuildError(status, exc_info=None):
             status=2,
             exitstatus=2,
             exc_info=exc_info)
-    elif isinstance(status, exceptions.EnvironmentError):
+    elif isinstance(status, shutil.SameFileError):
+        # PY3 has a exception for when copying file to itself
+        # It's object provides info differently than below
+        try:
+            filename = status.filename
+        except AttributeError:
+            filename = None
+
+        buildError = BuildError(
+            errstr=status.args[0],
+            status=status.errno,
+            exitstatus=2,
+            filename=filename,
+            exc_info=exc_info)
+
+    elif isinstance(status, (SConsEnvironmentError, OSError, IOError)):
         # If an IOError/OSError happens, raise a BuildError.
         # Report the name of the file or directory that caused the
         # error, which might be different from the target being built
         # (for example, failure to create the directory in which the
         # target file will appear).
-        try: filename = status.filename
-        except AttributeError: filename = None
-        buildError = BuildError( 
-            errstr=status.strerror,
-            status=status.errno,
+        filename = getattr(status, 'filename', None)
+        strerror = getattr(status, 'strerror', None)
+        if strerror is None:
+            strerror = str(status)
+        errno = getattr(status, 'errno', None)
+        if errno is None:
+            errno = 2
+
+        buildError = BuildError(
+            errstr=strerror,
+            status=errno,
             exitstatus=2,
             filename=filename,
             exc_info=exc_info)
@@ -183,7 +200,7 @@ def convert_to_BuildError(status, exc_info=None):
             status=2,
             exitstatus=2,
             exc_info=exc_info)
-    elif SCons.Util.is_String(status):
+    elif is_String(status):
         buildError = BuildError(
             errstr=status,
             status=2,
@@ -193,13 +210,7 @@ def convert_to_BuildError(status, exc_info=None):
             errstr="Error %s" % status,
             status=status,
             exitstatus=2)
-    
-    #import sys
-    #sys.stderr.write("convert_to_BuildError: status %s => (errstr %s, status %s)"%(status,buildError.errstr, buildError.status))
-    return buildError
 
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:
+    #import sys
+    #sys.stderr.write("convert_to_BuildError: status %s => (errstr %s, status %s)\n"%(status,buildError.errstr, buildError.status))
+    return buildError

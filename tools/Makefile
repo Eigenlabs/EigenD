@@ -1,10 +1,13 @@
-.PHONY: all etc html clean tags save load stage pkg test
+.PHONY: all native etc html clean tags save load stage pkg test
 
 TOOLS ?= tools
 SCONS ?= $(TOOLS)/scons.py
 
 all:
 	@$(SCONS) -f $(TOOLS)/SConstruct -j1 target-default
+
+native:
+	@$(SCONS) -f $(TOOLS)/SConstruct target-native
 
 single:
 	@$(SCONS) -f $(TOOLS)/SConstruct -j1 target-default

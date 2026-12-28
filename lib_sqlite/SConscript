@@ -23,7 +23,10 @@ Import('env')
 sqlite_env = env.Clone()
 
 if env['IS_MACOSX']:
-    sqlite_env.Append(CCFLAGS="-Wno-unused-const-variable -DSQLITE_API='__attribute__ ((visibility(\"default\")))'")
+    sqlite_env.Append(CCFLAGS="-Wno-unused-const-variable -Wno-unused-but-set-variable -Wno-implicit-const-int-float-conversion -DSQLITE_API='__attribute__ ((visibility(\"default\")))'")
+
+if env['IS_LINUX']:
+    sqlite_env.Append(CCFLAGS='-Wno-unused-const-variable')
 
 sqlite_env.Append(CPPDEFINES=['SQLITE_ENABLE_COLUMN_METADATA','SQLITE_ENABLE_RTREE'])
 sqlite_env.PiSharedLibrary('pisqlite',Split('sqlite3.c'),package='eigend',deffile='sqlite3.def')

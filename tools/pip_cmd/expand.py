@@ -19,22 +19,17 @@
 #
 
 
-import sys
-import parse
 import re
-import string
-import types
-import copy
 
-def fetch_val(dict,name):
-    if type(dict)!= types.DictType or len(name) == 0:
+def fetch_val(tree,name):
+    if not isinstance(tree,dict) or len(name) == 0:
         return None
 
     n = name[0]
-    if not dict.has_key(n):
+    if n not in tree:
         return None
 
-    v = dict[n]
+    v = tree[n]
     if len(name) == 1:
         return v
 
@@ -68,10 +63,10 @@ class expand_state:
         output=''
         var=self.fetch_name(arg)
         if var:
-            if isinstance(var,types.ListType) or isinstance(var,types.TupleType):
+            if isinstance(var,(list,tuple)):
                 i=0;
                 for iter in var:
-                    if type(iter) is types.DictType:
+                    if isinstance(iter,dict):
                         state = expand_state(iter,self,i)
                         output += state.expand(code)
                         i+=1

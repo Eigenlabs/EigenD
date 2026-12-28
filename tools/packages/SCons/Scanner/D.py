@@ -1,14 +1,6 @@
-"""SCons.Scanner.D
-
-Scanner for the Digital Mars "D" programming language.
-
-Coded by Andy Friesen
-17 Nov 2003
-
-"""
-
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -28,46 +20,45 @@ Coded by Andy Friesen
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-__revision__ = "src/engine/SCons/Scanner/D.py  2014/03/02 14:18:15 garyo"
+"""Scanner for the Digital Mars "D" programming language.
 
-import re
+Coded by Andy Friesen, 17 Nov 2003
+"""
 
-import SCons.Scanner
+import SCons.Node.FS
+from . import Classic
 
 def DScanner():
     """Return a prototype Scanner instance for scanning D source files"""
     ds = D()
     return ds
 
-class D(SCons.Scanner.Classic):
-    def __init__ (self):
-        SCons.Scanner.Classic.__init__ (self,
-            name = "DScanner",
-            suffixes = '$DSUFFIXES',
-            path_variable = 'DPATH',
-            regex = 'import\s+(?:[a-zA-Z0-9_.]+)\s*(?:,\s*(?:[a-zA-Z0-9_.]+)\s*)*;')
+class D(Classic):
+    def __init__(self) -> None:
+        super().__init__(
+            name="DScanner",
+            suffixes='$DSUFFIXES',
+            path_variable='DPATH',
+            regex=r'(?:import\s+)([\w\s=,.]+)(?:\s*:[\s\w,=]+)?(?:;)',
+        )
 
-        self.cre2 = re.compile ('(?:import\s)?\s*([a-zA-Z0-9_.]+)\s*(?:,|;)', re.M)
-
-    def find_include(self, include, source_dir, path):
+    @staticmethod
+    def find_include(include, source_dir, path):
         # translate dots (package separators) to slashes
         inc = include.replace('.', '/')
 
-        i = SCons.Node.FS.find_file(inc + '.d', (source_dir,) + path)
+        # According to https://dlang.org/dmd-linux.html#interface-files
+        # Prefer .di files over .d files when processing includes(imports)
+        i = SCons.Node.FS.find_file(inc + '.di', (source_dir,) + path)
         if i is None:
-            i = SCons.Node.FS.find_file (inc + '.di', (source_dir,) + path)
+            i = SCons.Node.FS.find_file(inc + '.d', (source_dir,) + path)
         return i, include
 
     def find_include_names(self, node):
         includes = []
-        for i in self.cre.findall(node.get_text_contents()):
-            includes = includes + self.cre2.findall(i)
+        for iii in self.cre.findall(node.get_text_contents()):
+            for jjj in iii.split(','):
+                kkk = jjj.split('=')[-1]
+                includes.append(kkk.strip())
         return includes
-
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:

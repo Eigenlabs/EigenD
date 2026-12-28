@@ -43,14 +43,39 @@ bld.cmd target-mpkg
 
 
 
+Any platform:
+to build only the C++ libraries and their python bindings, without JUCE
+make native   (bld.cmd target-native on windows)
+to test the python binding generator
+python3 tools/pip_cmd/pip_test.py
+
+
+Python 3 port
+=============
+
+This branch is being moved to Python 3 and to 64 bit Macs, and is not finished.
+The build tools, the binding generator and the bindings use Python 3.  
+The rest of the Python code, the code which embeds Python in the
+applications, and JUCE have not been moved yet, so only 'make native' is
+expected to work.
+
+The Pico and Micro need a decoder library which only exists for 32 bit
+systems, so they are left out of 64 bit builds.
+
+
 Build requirements
 ==================
+
+Python
+------
+
+Python 3.12 or later, including its headers and library.  The build uses the
+python which runs it.
 
 Runtime Files
 -------------
 
 You will need to have the stock EigenD installed to get the
-runtime support (which is a vanilla Python install) and the
 Windows device drivers.
 
 Steinberg SDK
@@ -80,14 +105,14 @@ Direct X SDK (June 2010) - (https://www.microsoft.com/en-us/download/details.asp
 note: links are subject to change
 
 general notes:
-currently EigenD is using an older version of python, hence the reason we use the runtime supplied
-currently the build is using a version of SCons that is not compatible with VS2013
+the windows build has not been tried since the move to Python 3
 
 
 MacOSX
 ------
 
-XCode 5 or Xcode command line tools (https://developer.apple.com/xcode/downloads/) 
+Xcode or the Xcode command line tools (https://developer.apple.com/xcode/) 
+The build is for the kind of Mac it runs on, Apple silicon or 64 bit Intel, and needs macOS 11 or later.
 updated ctags, not really required but will remove 'error' you see at end of build 
 
 Linux

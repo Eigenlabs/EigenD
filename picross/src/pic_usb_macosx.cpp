@@ -19,6 +19,7 @@
 */
 
 #include <stdlib.h>
+#include <string.h>
 #include <memory>
 #include <iostream>
 #include <cstdio>
@@ -298,7 +299,7 @@ namespace
     static void __finder(void *impl_, IOUSBDeviceInterface197 **device)
     {
         __finderdata *f = (__finderdata *)impl_;
-        unsigned long dl;
+        UInt32 dl;
 
         (*device)->GetLocationID(device,&dl);
 
@@ -792,7 +793,8 @@ restart:
 
     unsigned i = polled_-urb->fnum;
     unsigned char *b = urb->buffer+i*size_;
-    unsigned long long f0 = UnsignedWideToUInt64(AbsoluteToNanoseconds(urb->frame[0].frTimeStamp))/1000ULL;
+    Nanoseconds ns = AbsoluteToNanoseconds(urb->frame[0].frTimeStamp);
+    unsigned long long f0 = (((unsigned long long)ns.hi<<32)|ns.lo)/1000ULL;
 
     for(; i<requests; ++i,b+=size_,++polled_)
     {
@@ -1778,9 +1780,9 @@ void pic::usbenumerator_t::impl_t::device_attached(void *impl_, io_iterator_t i)
     kern_return_t e;
     SInt32 score;
     IOCFPlugInInterface **plug;
-    IOUSBDeviceInterface **device;
+    IOUSBDeviceInterface197 **device;
     char name[10];
-    unsigned long location;
+    UInt32 location;
 
     while((s=IOIteratorNext(i)))
     {
@@ -1800,7 +1802,7 @@ void pic::usbenumerator_t::impl_t::device_attached(void *impl_, io_iterator_t i)
             continue;
         }
         (*device)->GetLocationID(device,&location);
-        sprintf(name,"%08lx",location);
+        sprintf(name,"%08x",(unsigned)location);
 
         notify_context_t *n = new notify_context_t(impl,name);
         e=IOServiceAddInterestNotification(impl->notification_port_,s,kIOGeneralInterest,&notify_context_t::notify,n,&(n->obj_));
@@ -1827,10 +1829,10 @@ void pic::usbenumerator_t::impl_t::device_attached(void *impl_, io_iterator_t i)
 static void _enumerate_visitor_(void *callback_, IOUSBDeviceInterface197 **device)
 {
     char buffer[10];
-    unsigned long name;
+    UInt32 name;
 
     (*device)->GetLocationID(device,&name);
-    sprintf(buffer,"%08lx",name);
+    sprintf(buffer,"%08x",(unsigned)name);
 
     try
     {

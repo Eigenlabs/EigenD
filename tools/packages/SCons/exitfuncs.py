@@ -1,11 +1,6 @@
-"""SCons.exitfuncs
-
-Register functions which are executed when SCons exits for any reason.
-
-"""
-
+# MIT License
 #
-# Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014 The SCons Foundation
+# Copyright The SCons Foundation
 #
 # Permission is hereby granted, free of charge, to any person obtaining
 # a copy of this software and associated documentation files (the
@@ -25,15 +20,15 @@ Register functions which are executed when SCons exits for any reason.
 # LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 # OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 # WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-#
 
-__revision__ = "src/engine/SCons/exitfuncs.py  2014/03/02 14:18:15 garyo"
+"""Register functions which are executed when SCons exits for any reason."""
 
+# This is obsolete now
 
 import atexit
 
 _exithandlers = []
-def _run_exitfuncs():
+def _run_exitfuncs() -> None:
     """run any registered exit functions
 
     _exithandlers is traversed in reverse order so functions are executed
@@ -44,7 +39,7 @@ def _run_exitfuncs():
         func, targs, kargs =  _exithandlers.pop()
         func(*targs, **kargs)
 
-def register(func, *targs, **kargs):
+def register(func, *targs, **kargs) -> None:
     """register a function to be executed upon normal program termination
 
     func - function to be called at exit
@@ -56,9 +51,3 @@ def register(func, *targs, **kargs):
 
 # make our exit function get run by python when it exits
 atexit.register(_run_exitfuncs)
-
-# Local Variables:
-# tab-width:4
-# indent-tabs-mode:nil
-# End:
-# vim: set expandtab tabstop=4 shiftwidth=4:

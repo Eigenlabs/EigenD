@@ -286,14 +286,11 @@ void piw::correlator_t::impl_t::clocksink_ticked(unsigned long long f, unsigned 
     unsigned  long sr = get_sample_rate();
     unsigned bs = get_buffer_size();
 
-    unsigned count=0;
     correlator_voice_t *qi;
     while((qi=queue_.pop_front())!=0)
     {
-        count++;
         qi->process_event();
     }
-    //if(count) pic::logmsg() << "processed " << count << " events";
 
     //CHECKTIME(1)
 

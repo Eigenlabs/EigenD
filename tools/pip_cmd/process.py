@@ -18,9 +18,9 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-import parse
+from pip_cmd import parse
 import os.path
-from error import PipError
+from pip_cmd.error import PipError
 
 #
 # In this module we fix up the parse tree.  This includes setting the root
@@ -55,7 +55,7 @@ def process_inheritance(klasses, name):
 
     for k in klasses:
         if k['name'] == name:
-            if not k.has_key('processed'):
+            if 'processed' not in k:
                 k['processed']=1
 
                 if 'gc' in k['classflags']:
@@ -77,20 +77,20 @@ def process_inheritance(klasses, name):
                     kh[h['name']]=h
 
                 for h in b['handlers']:
-                    if not kh.has_key(h['name']):
+                    if h['name'] not in kh:
                         kh[h['name']]=h
 
-                k['handlers']=kh.values()
+                k['handlers']=list(kh.values())
 
                 km={}
                 for m in k['methods']:
                     km[m['name']]=m
 
                 for m in b['methods']:
-                    if m['isvirtual'] and not km.has_key(m['name']):
+                    if m['isvirtual'] and m['name'] not in km:
                         km[m['name']]=m
 
-                k['methods']=km.values()
+                k['methods']=list(km.values())
 
             return k
 
@@ -105,27 +105,18 @@ def process_imports(path,source_spec,tree):
         included_classes = i['classes']
         included_tree = process(path,included_module,find_spec(path,source_spec,included_spec))
 
-        list=()
-
-        for k in included_classes:
-            list+=(k['name'],)
+        names=set(k['name'] for k in included_classes)
 
         for k in included_tree['classes']:
-            if k['name'] in list:
+            if k['name'] in names:
                 k['imported']=1
                 tree['classes']+=(k,)
             
 
 def process(path,module,specfile):
 
-    input = file(specfile,"rU")
-
-    spec=""
-    for line in input:
-        try: spec += line
-        except StopIteration: break
-
-    input.close();
+    with open(specfile,encoding='utf-8') as input:
+        spec = input.read()
 
     tree = parse.parse(module,spec)
     process_imports(path,specfile,tree)
@@ -144,7 +135,7 @@ def process(path,module,specfile):
                     k['iscopyable']=1
 
         for h in k['handlers']:
-            if h.has_key('ispure'):
+            if 'ispure' in h:
                 k['isabstract']=1
 
     return tree

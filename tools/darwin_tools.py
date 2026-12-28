@@ -88,33 +88,32 @@ def mycopytree(src, dst, symlinks=False, ignore=None):
             else:
                 os.link(srcname, dstname)
             # XXX What about devices, sockets etc.?
-        except (IOError, os.error), why:
+        except OSError as why:
             errors.append((srcname, dstname, str(why)))
         # catch the Error from the recursive copytree so that we can
         # continue with other files
-        except shutil.Error, err:
+        except shutil.Error as err:
             errors.extend(err.args[0])
     try:
         shutil.copystat(src, dst)
-    except OSError, why:
-        if WindowsError is not None and isinstance(why, WindowsError):
-            # Copying file access times may fail on Windows
-            pass
-        else:
-            errors.extend((src, dst, str(why)))
+    except OSError as why:
+        errors.append((src, dst, str(why)))
     if errors:
-        raise shutil.Error, errors
+        raise shutil.Error(errors)
 
 class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
 
-    def __init__(self,platform):
-        unix_tools.PiUnixEnvironment.__init__(self,platform,'usr/local/pi','Library/Eigenlabs',python='/usr/local/pi/bin/python')
+    def __init__(self,platform,arch):
+        unix_tools.PiUnixEnvironment.__init__(self,platform,'usr/local/pi','Library/Eigenlabs')
+        self.Replace(PI_ARCH=arch)
+        self.Replace(PI_MACOSX_MIN='11.0')
         os_major=uname()[2].split('.')[0]
         self.Append(LIBS=Split('dl m pthread'))
-        self.Append(CCFLAGS=Split('-arch i386 -DDEBUG_DATA_ATOMICITY_DISABLED -DPI_PREFIX=\\"$PI_PREFIX\\" -mmacosx-version-min=10.6'))
-        self.Append(LINKFLAGS=Split('-arch i386 -framework Accelerate -Wl,-rpath,@executable_path/ -mmacosx-version-min=10.6'))
+        self.Append(CCFLAGS=Split('-arch $PI_ARCH -DDEBUG_DATA_ATOMICITY_DISABLED -DPI_PREFIX=\\"$PI_PREFIX\\" -mmacosx-version-min=$PI_MACOSX_MIN'))
+        self.Append(LINKFLAGS=Split('-arch $PI_ARCH -framework Accelerate -Wl,-rpath,@executable_path/ -mmacosx-version-min=$PI_MACOSX_MIN'))
 
-        self.Append(CCFLAGS=Split('-ggdb -Werror -Wall -Wno-empty-body -Wno-deprecated-declarations -Wno-format -Wno-unused-function -Wno-unused-private-field -Wno-c++11-extensions -Os -fmessage-length=0 -msse3'))
+        self.Append(CCFLAGS=Split('-ggdb -Werror -Wall -Wno-empty-body -Wno-deprecated-declarations -Wno-format -Wno-unused-function -Wno-unused-private-field -Wno-mismatched-tags -Wno-deprecated-register -Wno-c++11-extensions -Os -fmessage-length=0'))
+        self.Append(CXXFLAGS=Split('-std=gnu++14'))
 
         self.Replace(PI_DLLENVNAME='DYLD_LIBRARY_PATH')
         self.Replace(IS_MACOSX=os_major)
@@ -154,7 +153,7 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
 
         def action(target,source,env):
             t = target[0].abspath
-            outp = file(t,"w")
+            outp = open(t,"w")
             outp.write(source[0].value)
             outp.close()
 
@@ -288,10 +287,10 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
             res_dir = join(d,'Contents','Resources')
             for r in res:
                 if os.path.isfile(r):
-                    print 'link',r,'to',res_dir
+                    print('link',r,'to',res_dir)
                     os.link(r,join(res_dir,basename(r)))
                 else:
-                    print 'copy',r,'to',res_dir
+                    print('copy',r,'to',res_dir)
                     mycopytree(r,join(res_dir,basename(r)))
 
         return self.Command(self.Dir(app,self.Dir(dir)),[],make_app)
@@ -337,7 +336,7 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
             f.write('done\n')
             f.write('exit 0\n')
             f.close()
-            os.chmod(d,0755)
+            os.chmod(d,0o755)
 
         scriptdir = env.Dir(name,env.Dir('script',env.Dir('$PKGDIR')))
         scriptfile = env.File('postinstall',scriptdir)
@@ -353,7 +352,7 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
 
         def make_pkg(target,source,env):
             cmd = 'pkgbuild --identifier com.eigenlabs.%s-%s --component-plist %s --scripts %s --version %s --root %s %s' % (name.capitalize(),v,infonode[0].abspath,scriptdir.abspath,v,source[0].abspath,target[0].abspath)
-            print cmd
+            print(cmd)
             os.system(cmd)
             env.sign(target[0].abspath);
 
@@ -447,19 +446,19 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
             f.close()
 
         infoname = '%s-%s.pkgd' % (name,v)
-        infonode = self.Command(self.File(infoname,self.Dir('info',self.subst('$PKGDIR'))),included_pkgnodes.values(),pkg_info)
+        infonode = self.Command(self.File(infoname,self.Dir('info',self.subst('$PKGDIR'))),list(included_pkgnodes.values()),pkg_info)
 
         def pkg_file(env,target,source):
             d = target[0].abspath
             s = source[0].abspath
             pp = ''.join([' --package-path %s' % p for p in pkg_path])
             cmd = 'productbuild --resources %s --distribution %s %s %s' % (resdir.abspath,infonode[0].abspath,pp,d)
-            print cmd
+            print(cmd)
             os.system(cmd)
             env.sign(d);
 
         mpkgname = '%s-%s.pkg' % (name,v)
-        mpkgnode = self.Command(self.File(mpkgname,self.subst('$PKGDIR')),infonode+included_pkgnodes.values(),pkg_file)
+        mpkgnode = self.Command(self.File(mpkgname,self.subst('$PKGDIR')),infonode+list(included_pkgnodes.values()),pkg_file)
         self.Alias('target-mpkg',mpkgnode)
         return mpkgnode
 
@@ -476,7 +475,7 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
         cert = self.get('PI_CERTFILE')
         if cert:
             cmd = 'codesign -s "Eigenlabs Ltd" "%s"' % (tgt)
-            print cmd
+            print(cmd)
             os.system(cmd)
 
 fastmark_template = """
