@@ -155,7 +155,8 @@ High Level Libraries
 
     pigui
 
-        Some utilities for writing python wx.  
+        What the Commander and the Browser share: how their windows look, and
+        the parts of their Python which talk to EigenD.
 
     pisession
 
@@ -245,7 +246,7 @@ Agents
 
     app_browser2
 
-        The (Python/Wx) based Browser
+        The Browser: a JUCE window, with Python behind it
 
     app_cmdline
 

@@ -1,0 +1,46 @@
+<<<
+#include "browser.h"
+>>>
+
+class c2p[browser::c2p_t]
+{
+    c2p()
+    virtual void set_args(const char *) = 0
+    virtual stdstr get_logfile() = 0
+    virtual bool initialise(p2c *) = 0
+    virtual void quit() = 0
+    virtual void item_selected(int) = 0
+    virtual void item_activated(int) = 0
+    virtual void path_selected(int) = 0
+    virtual void path_activated(int) = 0
+    virtual void window_resized(int,int) = 0
+
+    inline token(self,args)
+    <<<
+        return PyCapsule_New(self,"mediator",0);
+    >>>
+}
+
+class p2c[browser::p2c_t]
+{
+    p2c()
+    virtual void status_changed(const stdstr &, bool) = 0
+    virtual void set_title(const stdstr &) = 0
+    virtual void path_begin() = 0
+    virtual void path_folder(const stdstr &) = 0
+    virtual void path_end() = 0
+    virtual void list_begin() = 0
+    virtual void list_item(int, const stdstr &, const stdstr &, bool) = 0
+    virtual void list_end(bool) = 0
+    virtual void details_begin() = 0
+    virtual void details_item(const stdstr &, const stdstr &) = 0
+    virtual void details_end(bool) = 0
+    virtual void set_words(const stdstr &) = 0
+    virtual void move_selection(int) = 0
+    virtual void activate_selection() = 0
+    virtual void scroll_details(float) = 0
+    virtual void scroll_path(float) = 0
+    virtual void activate_path() = 0
+    virtual void set_text_size(int) = 0
+    virtual void set_window_size(int,int) = 0
+}
