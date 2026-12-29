@@ -20,9 +20,9 @@
 /*
  * EigenD without its window, its audio or its MIDI: everything in the app
  * except what needs JUCE.  It starts Python and the backend as the app does,
- * loads a setup, and quits.  The exit status is 0 if that worked.  The audio,
- * MIDI and plugin host agents need JUCE, so there is an alert about them if the
- * setup has any and JUCE was not built.  Large setups take a few minutes.
+ * loads a setup, and quits.  The exit status is 0 if every agent loaded.  The
+ * audio, MIDI and plugin host agents need JUCE, so a setup which has any fails
+ * if JUCE was not built.  Large setups take a few minutes.
  *
  *   eigend_headless [setup]
  *
@@ -208,13 +208,10 @@ int main(int argc, char **argv)
 
     if(frontend.alerts_)
     {
-        printf("OK, apart from the alerts above\n");
-    }
-    else
-    {
-        printf("OK\n");
+        return fail("loading a setup","see the alerts above");
     }
 
+    printf("OK\n");
     fflush(stdout);
     return 0;
 }
