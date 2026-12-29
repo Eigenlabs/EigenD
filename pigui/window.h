@@ -52,6 +52,10 @@ namespace pigui
     // From the edge of a panel to what is in it, so as to be inside its corners
     const int INSET = 5;
 
+    // The size a window opens with, unless the setup has one for it
+    const int DEFAULT_WIDTH = 1000;
+    const int DEFAULT_HEIGHT = 700;
+
     // The contents of a window: a black border with the logo at the top and the
     // status at the bottom, and white panels with rounded corners
     class WindowView: public Component
@@ -148,12 +152,7 @@ namespace pigui
             void resized() override
             {
                 DocumentWindow::resized();
-
-                if(onResize && !isMinimised())
-                {
-                    const Rectangle<int> area = getAvailableArea();
-                    onResize(jlimit(1,100,roundToInt(100.0*getWidth()/jmax(1,area.getWidth()))),jlimit(1,100,roundToInt(100.0*getHeight()/jmax(1,area.getHeight()))));
-                }
+                reportSize();
             }
 
         protected:
@@ -162,8 +161,18 @@ namespace pigui
                 setUsingNativeTitleBar(true);
                 setContentNonOwned(&view,false);
                 setResizable(true,false);
-                setBounds(getAvailableArea());
+                const Rectangle<int> area = getAvailableArea();
+                setBounds(area.withSizeKeepingCentre(DEFAULT_WIDTH,DEFAULT_HEIGHT).constrainedWithin(area));
                 setResizeLimits(600,450,10000,10000);
+            }
+
+            void reportSize()
+            {
+                if(onResize && !isMinimised())
+                {
+                    const Rectangle<int> area = getAvailableArea();
+                    onResize(jlimit(1,100,roundToInt(100.0*getWidth()/jmax(1,area.getWidth()))),jlimit(1,100,roundToInt(100.0*getHeight()/jmax(1,area.getHeight()))));
+                }
             }
 
             // Percentages of the screen

@@ -144,6 +144,7 @@ void MainWindow::start(browser::c2p_t *backend)
     setVisible(true);
     backend_ = backend;
     onResize = [this](int width, int height) { backend_->window_resized(width,height); };
+    reportSize();
 }
 
 void MainWindow::stop()

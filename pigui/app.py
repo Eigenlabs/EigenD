@@ -67,7 +67,9 @@ class Agent(agent.Agent):
         self.__size = node.Server(change=self.__size_changed)
         self.set_private(node.Server())
         self.get_private()[1] = self.__size
-        self.__set_window_size(MAX_SIZE)
+
+        # The window has its own size to start with, and tells us as it opens
+        self.window_resized(*MAX_SIZE)
 
         for s in scrollers:
             s.enable()
