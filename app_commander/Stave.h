@@ -27,10 +27,11 @@ namespace commander
 {
     namespace colours
     {
-        const Colour background(173,173,173);
-        const Colour panelEdge(130,130,130);
-        const Colour gradientLight(155,155,155);
-        const Colour gradientDark(100,100,100);
+        const Colour window(0,0,0);
+        const Colour windowText(255,255,255);
+        const Colour background(255,255,255);
+        const Colour panelEdge(219,219,219);
+        const Colour scrollBar(174,174,174);
         const Colour divider(204,204,204);
         const Colour text(0,0,0);
         const Colour letter(62,114,190);
@@ -47,9 +48,6 @@ namespace commander
     Font fixedFont(float points);
     float textWidth(const Font &font, const String &text);
     String fromUtf8(const std::string &text);
-
-    // The line around a panel, on its left and bottom
-    void paintPanelEdge(Graphics &g, Rectangle<int> area);
 
     struct Word
     {

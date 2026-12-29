@@ -21,6 +21,7 @@
 #include "CommandPanel.h"
 #include "DictionaryPanel.h"
 #include "HistoryPanel.h"
+#include "Logo.h"
 
 #include <lib_juce/epython.h>
 #include <piagent/pia_scaffold.h>
@@ -29,11 +30,19 @@
 #include <picross/pic_time.h>
 #include <piw/piw_tsd.h>
 
-static const int TITLE_HEIGHT = 30;
-static const int SIDE_WIDTH = 10;
-static const int DIVIDER_WIDTH = 30;
+// The same as the Workbench
+static const int TITLE_HEIGHT = 88;
+static const int BORDER = 16;
+static const int LOGO_HEIGHT = 60;
+static const int LOGO_MARGIN = 31;
+static const float CORNER = 6;
+
+static const int STATUS_HEIGHT = 30;
 static const int LINE_HEIGHT = 120;
 static const float LABEL_POINTS = 11;
+
+// From the edge of a panel to what is in it, so as to be inside its corners
+static const int INSET = 5;
 
 namespace
 {
@@ -41,7 +50,7 @@ namespace
     class MainView: public Component
     {
         public:
-            MainView(): connected_(false)
+            MainView(): connected_(false), logo_(ImageFileFormat::loadFrom(commander::logo,commander::logoSize))
             {
                 setOpaque(true);
                 setWantsKeyboardFocus(true);
@@ -72,6 +81,8 @@ namespace
         private:
             String status_;
             bool connected_;
+            Image logo_;
+            Rectangle<int> panels_[3];
     };
 
     class MainWindow: public DocumentWindow, public commander::p2c_t
@@ -174,57 +185,57 @@ void MainView::resized()
 {
     Rectangle<int> area = getLocalBounds();
     area.removeFromTop(TITLE_HEIGHT);
-    area.removeFromBottom(TITLE_HEIGHT);
-    area.reduce(SIDE_WIDTH,0);
+    area.removeFromBottom(STATUS_HEIGHT);
+    area.reduce(BORDER,0);
 
-    const int spare = area.getHeight()-DIVIDER_WIDTH;
+    panels_[0] = area.removeFromTop((area.getHeight()-BORDER)*3/5);
+    area.removeFromTop(BORDER);
+    panels_[1] = area.removeFromLeft((area.getWidth()-BORDER)/2);
+    area.removeFromLeft(BORDER);
+    panels_[2] = area;
 
-    dictionary_.setBounds(area.removeFromTop(spare*3/5));
-    area.removeFromTop(DIVIDER_WIDTH);
-    history_.setBounds(area.removeFromRight((area.getWidth()-DIVIDER_WIDTH)/2));
-    area.removeFromRight(DIVIDER_WIDTH);
-    line_.setBounds(area.removeFromBottom(jmin(LINE_HEIGHT,area.getHeight()/2)));
-    command_.setBounds(area);
+    dictionary_.setBounds(panels_[0].reduced(INSET));
+    history_.setBounds(panels_[2].reduced(INSET));
+
+    Rectangle<int> commands = panels_[1].reduced(INSET);
+    line_.setBounds(commands.removeFromBottom(jmin(LINE_HEIGHT,commands.getHeight()/2)));
+    command_.setBounds(commands);
 }
 
 void MainView::paint(Graphics &g)
 {
     using namespace commander;
 
-    // Light at the top of the title and of the bottom line, and at the bottom
-    // of the sides
-    const auto fill = [&g](Rectangle<int> area, Colour top, Colour bottom)
+    g.fillAll(colours::window);
+
+    for(const Rectangle<int> &p: panels_)
     {
-        g.setGradientFill(ColourGradient::vertical(top,(float)area.getY(),bottom,(float)area.getBottom()));
-        g.fillRect(area);
-    };
+        const Rectangle<float> edge = p.toFloat().reduced(1.5f);
+        g.setColour(colours::background);
+        g.fillRoundedRectangle(edge,CORNER);
+        g.setColour(colours::panelEdge);
+        g.drawRoundedRectangle(edge,CORNER,3);
+    }
 
-    Rectangle<int> area = getLocalBounds();
-    const Rectangle<int> title = area.removeFromTop(TITLE_HEIGHT);
-    const Rectangle<int> status = area.removeFromBottom(TITLE_HEIGHT);
-
-    fill(title,colours::gradientLight,colours::gradientDark);
-    fill(status,colours::gradientLight,colours::gradientDark);
-    fill(area.withBottom(dictionary_.getBottom()),colours::gradientDark,colours::gradientLight);
-    fill(area.withTop(history_.getY()),colours::gradientDark,colours::gradientLight);
-    fill(Rectangle<int>(0,dictionary_.getBottom(),getWidth(),DIVIDER_WIDTH),colours::gradientLight,colours::gradientDark);
+    // The picture is twice the size, for screens which can show it
+    const int logoWidth = LOGO_HEIGHT*logo_.getWidth()/logo_.getHeight();
+    g.setOpacity(1);
+    g.drawImage(logo_,Rectangle<int>(getWidth()-LOGO_MARGIN-logoWidth,(TITLE_HEIGHT-LOGO_HEIGHT)/2,logoWidth,LOGO_HEIGHT).toFloat());
 
     const Font font = plainFont(LABEL_POINTS);
-    g.setColour(colours::text);
+    g.setColour(colours::windowText);
     g.setFont(font);
-    g.drawText("Belcanto dictionary",title.withTrimmedLeft(SIDE_WIDTH),Justification::centredLeft,true);
+    g.drawText("Belcanto dictionary",Rectangle<int>(BORDER+INSET,TITLE_HEIGHT-26,200,20),Justification::centredLeft,true);
 
-    const Rectangle<int> label = status.withTrimmedRight(SIDE_WIDTH+5);
+    const Rectangle<int> label = getLocalBounds().removeFromBottom(STATUS_HEIGHT).withTrimmedRight(BORDER+INSET);
     g.drawText(status_,label,Justification::centredRight,true);
 
     const Rectangle<float> light = Rectangle<float>(12,12).withCentre(Point<float>(label.getRight()-textWidth(font,status_)-16,(float)label.getCentreY()));
     g.setColour(connected_? Colour(40,190,60): Colour(210,40,40));
     g.fillEllipse(light);
-    g.setColour(colours::gradientDark);
-    g.drawEllipse(light,1);
 }
 
-MainWindow::MainWindow(): DocumentWindow("EigenCommander",commander::colours::background,DocumentWindow::allButtons,true), backend_(0), by_word_(true)
+MainWindow::MainWindow(): DocumentWindow("EigenCommander",commander::colours::window,DocumentWindow::allButtons,true), backend_(0), by_word_(true)
 {
     view_.command_.onCommand = [this](const String &command)
     {
@@ -373,7 +384,7 @@ void CommanderApp::fail(const String &message)
 void CommanderApp::initialise(const String &commandLine)
 {
     look_.reset(new LookAndFeel_V4(LookAndFeel_V4::getLightColourScheme()));
-    look_->setColour(ScrollBar::thumbColourId,commander::colours::gradientDark);
+    look_->setColour(ScrollBar::thumbColourId,commander::colours::scrollBar);
     LookAndFeel::setDefaultLookAndFeel(look_.get());
 
     pic_init_time();

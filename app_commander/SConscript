@@ -22,7 +22,7 @@
 Import('env')
 
 commander_files = Split("""
-    eigencommander.cpp CommandPanel.cpp DictionaryPanel.cpp HistoryPanel.cpp Stave.cpp
+    eigencommander.cpp CommandPanel.cpp DictionaryPanel.cpp HistoryPanel.cpp Logo.cpp Stave.cpp
 """)
 
 widget_libs = Split('pic pia piw pie epython pijuce')

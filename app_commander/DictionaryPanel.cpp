@@ -65,12 +65,11 @@ void commander::DictionaryPanel::update()
 void commander::DictionaryPanel::paint(Graphics &g)
 {
     g.fillAll(colours::background);
-    paintPanelEdge(g,getLocalBounds());
 }
 
 void commander::DictionaryPanel::resized()
 {
-    viewport_.setBounds(getLocalBounds().withTrimmedLeft(2).withTrimmedBottom(2));
+    viewport_.setBounds(getLocalBounds());
     update();
 }
 

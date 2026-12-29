@@ -99,12 +99,11 @@ void commander::HistoryPanel::update(bool showLatest)
 void commander::HistoryPanel::paint(Graphics &g)
 {
     g.fillAll(colours::background);
-    paintPanelEdge(g,getLocalBounds());
 }
 
 void commander::HistoryPanel::resized()
 {
-    viewport_.setBounds(getLocalBounds().withTrimmedLeft(2).withTrimmedBottom(2));
+    viewport_.setBounds(getLocalBounds());
     update(false);
 }
 

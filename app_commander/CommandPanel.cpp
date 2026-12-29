@@ -139,7 +139,6 @@ bool commander::CommandPanel::Output::keyPressed(const KeyPress &key)
 void commander::CommandPanel::paint(Graphics &g)
 {
     g.fillAll(colours::background);
-    paintPanelEdge(g,getLocalBounds());
 
     g.setColour(colours::text);
     g.setFont(input_.getFont());
@@ -188,5 +187,7 @@ void commander::LinePanel::paint(Graphics &g)
     stave.drawWords(g,x,y,words_,colours::note);
     stave.drawNotes(g,x+wordsWidth,y,notes_,possible_? colours::note: colours::error);
 
-    paintPanelEdge(g,getLocalBounds());
+    // between this and the command line above
+    g.setColour(colours::panelEdge);
+    g.fillRect(0,0,getWidth(),2);
 }

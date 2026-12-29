@@ -39,13 +39,6 @@ String commander::fromUtf8(const std::string &text)
     return String::fromUTF8(text.c_str());
 }
 
-void commander::paintPanelEdge(Graphics &g, Rectangle<int> area)
-{
-    g.setColour(colours::panelEdge);
-    g.fillRect(area.removeFromLeft(2));
-    g.fillRect(area.removeFromBottom(2));
-}
-
 commander::Word::Word(const std::string &m, const std::string &e): music(fromUtf8(m).removeCharacters("!")), english(fromUtf8(e)), known(e!="***")
 {
     // Something typed which isn't in the dictionary, and so has no notes
