@@ -22,6 +22,7 @@
 #define __PIW_RING__
 
 #include <piw/piw_data.h>
+#include <atomic>
 
 namespace piw
 {
@@ -160,8 +161,11 @@ namespace piw
 
         private:
             piw::data_nb_t null_;
-            volatile bct_data_t buffer_[SIZE];
-            volatile unsigned in_,out_;
+            // one thread sends and another reads. The indexes are atomic so that a
+            // slot is seen filled before the index which covers it, which ARM
+            // processors don't promise for volatile.
+            bct_data_t buffer_[SIZE];
+            std::atomic<unsigned> in_,out_;
     };
 }
 
