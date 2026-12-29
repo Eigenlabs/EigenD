@@ -828,7 +828,10 @@ class OuterAgent(agent.Agent):
             print('loading rig',self.inner_name,'from',rig_file)
             r = self.__inner_agent.load(rig_file)
             yield r
-            print('rig load errors',r.args()[0])
+            errors = r.args()[0] or []
+            print('rig load errors',errors)
+            for e in errors:
+                delegate.add_error('%s: %s' % (self.get_description(),e))
 
     def agent_presave(self,filename):
         print('starting presave',filename)
