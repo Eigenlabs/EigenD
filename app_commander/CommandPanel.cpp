@@ -159,6 +159,9 @@ void commander::CommandPanel::resized()
     // The text sits on top of the command line until it fills the panel
     output_.setBounds(area.withHeight(1));
     output_.setBounds(area.removeFromBottom(jmin(area.getHeight(),output_.getTextHeight()+4)));
+
+    // Only a caret which moves makes it scroll
+    output_.setCaretPosition(0);
     output_.moveCaretToEnd();
 }
 

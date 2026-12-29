@@ -56,7 +56,7 @@ void commander::HistoryPanel::add(const HistoryItem &item)
         if(i.id==item.id)
         {
             i = item;
-            update(false);
+            update(getHeightBelow());
             return;
         }
     }
@@ -66,19 +66,19 @@ void commander::HistoryPanel::add(const HistoryItem &item)
     if(items.size()>MAX_ITEMS)
         items.erase(items.begin());
 
-    update(true);
+    update(0);
 }
 
 void commander::HistoryPanel::clear()
 {
     content_.items_.clear();
-    update(true);
+    update(0);
 }
 
 void commander::HistoryPanel::setTextSize(float points)
 {
     content_.points_ = points;
-    update(false);
+    update(getHeightBelow());
 }
 
 void commander::HistoryPanel::setPosition(float position)
@@ -86,11 +86,13 @@ void commander::HistoryPanel::setPosition(float position)
     viewport_.setViewPositionProportionately(0,position);
 }
 
-void commander::HistoryPanel::update(bool showLatest)
+int commander::HistoryPanel::getHeightBelow() const
 {
-    // Stay at the same distance from the latest item
-    const int below = showLatest? 0: jmax(0,content_.getHeight()-viewport_.getViewPositionY()-viewport_.getHeight());
+    return jmax(0,content_.getHeight()-viewport_.getViewPositionY()-viewport_.getHeight());
+}
 
+void commander::HistoryPanel::update(int below)
+{
     content_.layout(viewport_.getWidth()-viewport_.getScrollBarThickness(),viewport_.getHeight());
     content_.repaint();
     viewport_.setViewPosition(0,content_.getHeight()-viewport_.getHeight()-below);
@@ -103,8 +105,9 @@ void commander::HistoryPanel::paint(Graphics &g)
 
 void commander::HistoryPanel::resized()
 {
+    const int below = getHeightBelow();
     viewport_.setBounds(getLocalBounds());
-    update(false);
+    update(below);
 }
 
 void commander::HistoryPanel::Content::layout(int width, int minimumHeight)

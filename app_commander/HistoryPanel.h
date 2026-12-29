@@ -79,7 +79,10 @@ namespace commander
                     std::vector<Layout> layouts_;
             };
 
-            void update(bool showLatest);
+            // From the end of what can be seen to the latest item.  This stays
+            // the same when the size of the panel or the text changes.
+            int getHeightBelow() const;
+            void update(int below);
 
             Content content_;
             Viewport viewport_;
