@@ -23,52 +23,24 @@
 #include "HistoryPanel.h"
 #include "Logo.h"
 
-#include <lib_juce/epython.h>
-#include <piagent/pia_scaffold.h>
-#include <picross/pic_functor.h>
-#include <picross/pic_resources.h>
-#include <picross/pic_time.h>
-#include <piw/piw_tsd.h>
+#include <pigui/window.h>
 
-// The same as the Workbench
-static const int TITLE_HEIGHT = 88;
-static const int BORDER = 16;
-static const int LOGO_HEIGHT = 60;
-static const int LOGO_MARGIN = 31;
-static const float CORNER = 6;
-
-static const int STATUS_HEIGHT = 30;
 static const int LINE_HEIGHT = 120;
-static const float LABEL_POINTS = 11;
-
-// From the edge of a panel to what is in it, so as to be inside its corners
-static const int INSET = 5;
 
 namespace
 {
     // The contents of the window
-    class MainView: public Component
+    class MainView: public pigui::WindowView
     {
         public:
-            MainView(): connected_(false), logo_(ImageFileFormat::loadFrom(commander::logo,commander::logoSize))
+            MainView(): pigui::WindowView(commander::logo,commander::logoSize)
             {
-                setOpaque(true);
-                setWantsKeyboardFocus(true);
+                setLabel("Belcanto dictionary");
                 addAndMakeVisible(dictionary_);
                 addAndMakeVisible(command_);
                 addAndMakeVisible(line_);
                 addAndMakeVisible(history_);
             }
-
-            void setStatus(const String &status, bool connected)
-            {
-                status_ = status;
-                connected_ = connected;
-                repaint();
-            }
-
-            void paint(Graphics &g) override;
-            void resized() override;
 
             // Typing always goes to the command line
             void focusGained(FocusChangeType) override { command_.takeFocus(); }
@@ -78,23 +50,18 @@ namespace
             commander::LinePanel line_;
             commander::HistoryPanel history_;
 
-        private:
-            String status_;
-            bool connected_;
-            Image logo_;
-            Rectangle<int> panels_[3];
+        protected:
+            void layoutPanels(Rectangle<int> area) override;
     };
 
-    class MainWindow: public DocumentWindow, public commander::p2c_t
+    class MainWindow: public pigui::AppWindow, public commander::p2c_t
     {
         public:
             MainWindow();
 
             void start(commander::c2p_t *backend);
-            void stop() { backend_ = 0; }
+            void stop();
 
-            void closeButtonPressed() override { JUCEApplication::getInstance()->systemRequestedQuit(); }
-            void resized() override;
             void focusGained(FocusChangeType) override { view_.command_.takeFocus(); }
 
             void status_changed(const std::string &text, bool connected) override;
@@ -114,10 +81,6 @@ namespace
             void set_window_size(int width, int height) override;
 
         private:
-            // The screen, without the parts used by the system or by the
-            // edges of the window
-            Rectangle<int> getAvailableArea() const;
-
             MainView view_;
             commander::c2p_t *backend_;
 
@@ -127,179 +90,57 @@ namespace
             bool by_word_;
     };
 
-    // Runs EigenD's events on the main thread
-    class Events: public MessageListener, virtual public pic::tracked_t
+    class CommanderApp: public pigui::App<commander::c2p_t,MainWindow>
     {
         public:
-            explicit Events(const pic::f_string_t &logger):
-                scaffold_(pic::notify_t::method(this,&Events::service),pic::notify_t::method(this,&Events::gone),logger,pic::f_string_t::method(this,&Events::winch),false,false)
-            {
-            }
-
-            ~Events() override { tracked_invalidate(); }
-
-            pia::scaffold_gui_t *scaffold() { return &scaffold_; }
-
-            void handleMessage(const Message &) override { scaffold_.process_ctx(); }
-
-        private:
-            void service() { postMessage(new Message()); }
-            void gone() {}
-            void winch(const char *) {}
-
-            pia::scaffold_gui_t scaffold_;
-    };
-
-    class CommanderApp: public JUCEApplication, virtual public pic::tracked_t
-    {
-        public:
-            CommanderApp(): backend_(0), logfile_(0) {}
-            ~CommanderApp() override { tracked_invalidate(); }
-
-            const String getApplicationName() override { return "EigenCommander"; }
-            const String getApplicationVersion() override { return PI_RELEASE; }
-            bool moreThanOneInstanceAllowed() override { return false; }
-
-            void initialise(const String &commandLine) override;
-            void shutdown() override;
-            void anotherInstanceStarted(const String &) override;
-
-        private:
-            void log(const char *message);
-            void fail(const String &message);
-
-            // These last until the program ends, as other threads can use them
-            Events *events_;
-            pia::context_t context_;
-            epython::PythonInterface *python_;
-            epython::PythonBackend *python_backend_;
-
-            commander::c2p_t *backend_;
-            std::unique_ptr<LookAndFeel_V4> look_;
-            std::unique_ptr<MainWindow> window_;
-            FILE *logfile_;
+            CommanderApp(): App("EigenCommander","app_commander.backend") {}
     };
 };
 
-void MainView::resized()
+void MainView::layoutPanels(Rectangle<int> area)
 {
-    Rectangle<int> area = getLocalBounds();
-    area.removeFromTop(TITLE_HEIGHT);
-    area.removeFromBottom(STATUS_HEIGHT);
-    area.reduce(BORDER,0);
+    dictionary_.setBounds(addPanel(area.removeFromTop((area.getHeight()-pigui::BORDER)*3/5)));
+    area.removeFromTop(pigui::BORDER);
 
-    panels_[0] = area.removeFromTop((area.getHeight()-BORDER)*3/5);
-    area.removeFromTop(BORDER);
-    panels_[1] = area.removeFromLeft((area.getWidth()-BORDER)/2);
-    area.removeFromLeft(BORDER);
-    panels_[2] = area;
-
-    dictionary_.setBounds(panels_[0].reduced(INSET));
-    history_.setBounds(panels_[2].reduced(INSET));
-
-    Rectangle<int> commands = panels_[1].reduced(INSET);
+    Rectangle<int> commands = addPanel(area.removeFromLeft((area.getWidth()-pigui::BORDER)/2));
     line_.setBounds(commands.removeFromBottom(jmin(LINE_HEIGHT,commands.getHeight()/2)));
     command_.setBounds(commands);
+
+    area.removeFromLeft(pigui::BORDER);
+    history_.setBounds(addPanel(area));
 }
 
-void MainView::paint(Graphics &g)
-{
-    using namespace commander;
-
-    g.fillAll(colours::window);
-
-    for(const Rectangle<int> &p: panels_)
-    {
-        const Rectangle<float> edge = p.toFloat().reduced(1.5f);
-        g.setColour(colours::background);
-        g.fillRoundedRectangle(edge,CORNER);
-        g.setColour(colours::panelEdge);
-        g.drawRoundedRectangle(edge,CORNER,3);
-    }
-
-    // The picture is twice the size, for screens which can show it
-    const int logoWidth = LOGO_HEIGHT*logo_.getWidth()/logo_.getHeight();
-    g.setOpacity(1);
-    g.drawImage(logo_,Rectangle<int>(getWidth()-LOGO_MARGIN-logoWidth,(TITLE_HEIGHT-LOGO_HEIGHT)/2,logoWidth,LOGO_HEIGHT).toFloat());
-
-    const Font font = plainFont(LABEL_POINTS);
-    g.setColour(colours::windowText);
-    g.setFont(font);
-    g.drawText("Belcanto dictionary",Rectangle<int>(BORDER+INSET,TITLE_HEIGHT-26,200,20),Justification::centredLeft,true);
-
-    const Rectangle<int> label = getLocalBounds().removeFromBottom(STATUS_HEIGHT).withTrimmedRight(BORDER+INSET);
-    g.drawText(status_,label,Justification::centredRight,true);
-
-    const Rectangle<float> light = Rectangle<float>(12,12).withCentre(Point<float>(label.getRight()-textWidth(font,status_)-16,(float)label.getCentreY()));
-    g.setColour(connected_? Colour(40,190,60): Colour(210,40,40));
-    g.fillEllipse(light);
-}
-
-MainWindow::MainWindow(): DocumentWindow("EigenCommander",commander::colours::window,DocumentWindow::allButtons,true), backend_(0), by_word_(true)
+MainWindow::MainWindow(): pigui::AppWindow("EigenCommander"), backend_(0), by_word_(true)
 {
     view_.command_.onCommand = [this](const String &command)
     {
         return backend_ && backend_->execute(command.toStdString());
     };
 
-    setUsingNativeTitleBar(true);
-    setContentNonOwned(&view_,false);
-    setResizable(true,false);
-    setBounds(getAvailableArea());
-    setResizeLimits(600,450,10000,10000);
+    setup(view_);
 }
 
 void MainWindow::start(commander::c2p_t *backend)
 {
     setVisible(true);
     backend_ = backend;
+    onResize = [this](int width, int height) { backend_->window_resized(width,height); };
 }
 
-Rectangle<int> MainWindow::getAvailableArea() const
+void MainWindow::stop()
 {
-    const Displays::Display *display = Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds());
-
-    if(!display)
-        return Rectangle<int>(50,50,1000,700);
-
-    Rectangle<int> area = display->userArea;
-
-    const ComponentPeer *peer = getPeer();
-    const ComponentPeer::OptionalBorderSize frame = peer? peer->getFrameSizeIfPresent(): ComponentPeer::OptionalBorderSize();
-
-    // Linux doesn't know the size of the edges until the window has opened, and
-    // until then the position is that of the edges
-    (frame? *frame: BorderSize<int>(0,0,35,10)).subtractFrom(area);
-
-    return area;
+    onResize = nullptr;
+    backend_ = 0;
 }
 
 void MainWindow::set_window_size(int width, int height)
 {
-    const Rectangle<int> area = getAvailableArea();
-    const Rectangle<int> size = area.withSize(area.getWidth()*jlimit(1,100,width)/100,area.getHeight()*jlimit(1,100,height)/100);
-
-    if(isFullScreen())
-        setFullScreen(false);
-
-
-    setBounds(size.withPosition(getPosition()).constrainedWithin(area));
-}
-
-void MainWindow::resized()
-{
-    DocumentWindow::resized();
-
-    if(backend_ && !isMinimised())
-    {
-        const Rectangle<int> area = getAvailableArea();
-        backend_->window_resized(jlimit(1,100,roundToInt(100.0*getWidth()/jmax(1,area.getWidth()))),jlimit(1,100,roundToInt(100.0*getHeight()/jmax(1,area.getHeight()))));
-    }
+    setSizeOnScreen(width,height);
 }
 
 void MainWindow::status_changed(const std::string &text, bool connected)
 {
-    view_.setStatus(commander::fromUtf8(text),connected);
+    view_.setStatus(pigui::fromUtf8(text),connected);
 }
 
 void MainWindow::line_begin()
@@ -371,101 +212,6 @@ void MainWindow::set_text_size(int points)
 {
     view_.dictionary_.setTextSize((float)points);
     view_.history_.setTextSize((float)points);
-}
-
-void CommanderApp::fail(const String &message)
-{
-    log(message.toRawUTF8());
-    AlertWindow::showMessageBox(MessageBoxIconType::WarningIcon,"EigenCommander can't start",message);
-    setApplicationReturnValue(1);
-    quit();
-}
-
-void CommanderApp::initialise(const String &commandLine)
-{
-    look_.reset(new LookAndFeel_V4(LookAndFeel_V4::getLightColourScheme()));
-    look_->setColour(ScrollBar::thumbColourId,commander::colours::scrollBar);
-    LookAndFeel::setDefaultLookAndFeel(look_.get());
-
-    pic_init_time();
-
-    const pic::f_string_t logger = pic::f_string_t::method(this,&CommanderApp::log);
-
-    events_ = new Events(logger);
-    context_ = events_->scaffold()->context("main",pic::status_t(),logger,"eigencommander");
-    piw::tsd_setcontext(context_.entity());
-
-    python_ = new epython::PythonInterface();
-
-    if(!python_->py_startup())
-    {
-        fail(python_->last_error());
-        return;
-    }
-
-    python_backend_ = new epython::PythonBackend();
-
-    if(!python_backend_->init_python("app_commander.backend","main"))
-    {
-        fail(python_backend_->last_error());
-        return;
-    }
-
-    backend_ = (commander::c2p_t *)python_backend_->mediator();
-
-    if(!backend_)
-    {
-        fail(python_backend_->last_error());
-        return;
-    }
-
-    backend_->set_args(commandLine.toRawUTF8());
-
-    const std::string logfile = backend_->get_logfile();
-
-    if(!logfile.empty())
-        logfile_ = pic::fopen(logfile,"w");
-
-    window_.reset(new MainWindow());
-
-    if(!backend_->initialise(window_.get()))
-    {
-        // An EigenCommander that JUCE didn't find
-        setApplicationReturnValue(1);
-        quit();
-        return;
-    }
-
-    window_->start(backend_);
-}
-
-void CommanderApp::shutdown()
-{
-    if(window_)
-    {
-        window_->stop();
-        backend_->quit();
-        window_.reset();
-    }
-
-    LookAndFeel::setDefaultLookAndFeel(nullptr);
-    look_.reset();
-}
-
-void CommanderApp::anotherInstanceStarted(const String &)
-{
-    if(window_)
-    {
-        window_->setMinimised(false);
-        window_->toFront(true);
-    }
-}
-
-void CommanderApp::log(const char *message)
-{
-    FILE *f = logfile_? logfile_: stdout;
-    fprintf(f,"%s\n",message);
-    fflush(f);
 }
 
 START_JUCE_APPLICATION(CommanderApp)

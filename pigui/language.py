@@ -17,290 +17,138 @@
 # You should have received a copy of the GNU General Public License
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
+"""
+The connection to EigenD's Belcanto interpreter, for the programs with windows.
+"""
 
 import piw
-from pi import langproxy,index
 import picross
-from pigui import utils
-from pisession import gui
 
-class LanguageDisplayModel:
-    def __init__(self,langmodel):
-        self.langmodel=langmodel
-        self.__addDisplay()
+from pi import langproxy,utils
 
-    def matchesWord(self,notes):
-        music=''
-        for note in notes:
-            if note!='!':
-                music=music+note
- 
-        reverse = self.get_reverse_lexicon()
-        matches={}
+UNKNOWN='***'
 
-        for key in reverse:
-            if key[:len(music)]==music and len(key)>len(music):
-                matches[key]=reverse[key][0]
+class LanguageIndex(piw.index):
+    """ The Belcanto interpreters which are running. """
 
-        return len(matches)>0        
-
-    def getWordTuples(self,words):
-        tuples=[]
-        reverse = self.get_reverse_lexicon()
-
-        for word in words:
-            english='***'
-            if word[1:] in reverse:
-                english=reverse[word[1:]][0]
-            tuples.append((word,english))
-
-        return tuples
- 
-   
-    def getMusic(self,english):
-        forward = self.get_lexicon()
-
-        if english in forward:
-            return '!'+forward[english][0]
-        else:
-            return ''
-
-    def getEnglish(self,music):
-        reverse = self.get_reverse_lexicon()
-
-        if music in reverse:
-            return reverse[music][0]
-        else:
-            return ''
-
-    def words_to_notes(self,str):
-        words=[]
-        w=[]
-        w=str.split()
-        
-        for m in w:
-            if m[0].isdigit() or m[0]=='-':
-                for n in list(m):
-                    words.append((self.getMusic(n),n)) 
-            else:
-                words.append((self.getMusic(m),m))
-        
-        return words
-
-    def __addDisplay(self):
-        gui.call_bg_async(self.langmodel.addDisplay,self)
-
-    def close(self):
-        self.langmodel.removeDisplay(self)
- 
-    def get_reverse_lexicon(self):
-        return self.langmodel.get_reverse_lexicon()
-
-    def get_lexicon(self):
-        return self.langmodel.get_lexicon()
-
-    def language_disconnected(self):
-        pass
-        
-    def language_ready(self,name):
-        pass
-
-    def language_gone(self,name):
-        pass
- 
-    def cmdline_changed(self,cmdline):
-        pass
-    
-    def context_changed(self,name,listen,lurk):
-        pass
-
-    def history_changed(self,max):
-        pass
-
-    def get_history(self,k):
-        pass
-
-    def history_cleared(self):
-        pass
-
-    def lexicon_changed(self):
-        print('default lexicon changed')
-
-
-class IndexModel(piw.index):
-
-    def __init__(self,database=None):
-        self.__listeners=[]
-        self.agentList=[]
-        self.added=[]
-        self.removed=[]
-        self.database=database
+    def __init__(self,callback):
         piw.index.__init__(self)
+        self.__callback = callback
 
     def index_opened(self):
-        if self.updateList():
-            for listener in self.__listeners:
-                listener.indexUpdate(self.added,self.removed)
+        self.__changed()
 
-    def index_closed(self):
-        print('IndexModel','index_closed')
-        
     def index_changed(self):
-        if self.updateList():
-            print('Index model changed: updating listeners')
-            for listener in self.__listeners:
-                listener.indexUpdate(self.added,self.removed)
-    
-    def updateList(self):
-        listModified=False
-        self.added=[]
-        self.removed=[]
-        newlist=[]
-        for i in range(0,self.member_count()):
-            name = self.member_name(i).repr()
-            newlist.append(utils.stripQuotes(name))
-        for name in newlist:
-            if name not in self.agentList:
-                print('added',name)
-                self.agentList.append(name)
-                self.added.append(name)
-                listModified=True
-        for name in self.agentList:
-            if name not in newlist:
-                print('removed',name)
-                self.agentList.remove(name)
-                self.removed.append(name)
-                listModified=True
-        return listModified
+        self.__changed()
 
-    def addIndexListener(self,listener):
-        self.__listeners.append(listener)
+    def __changed(self):
+        names = [self.member_name(i).as_string() for i in range(self.member_count())]
+        utils.safe(self.__callback,names)
 
-    def removeIndexListener(self,listener):
-        if listener in self.__listeners:
-            self.__listeners.remove(listener)
+class Language:
+    """
+    The connection to a Belcanto interpreter, and the delegate of its LanguageProxy.
 
-    def getName(self,id):
-        if self.database:
-            return self.database.find_desc(id)
-   
-    def getList(self):
-        return self.agentList
+    The state of the connection goes to the window, through
+    frontend.status_changed(text,connected).  Replace the functions at the end
+    for the rest.
+    """
 
-    def root_changed(self,*args):
-        pass
+    def __init__(self,frontend):
+        self.__frontend = frontend
+        self.__proxy = None
+        self.__name = None
+        self.__ready = False
+        self.__index = LanguageIndex(self.__index_changed)
 
+    def open(self):
+        self.__frontend.status_changed('Connecting...',False)
+        piw.tsd_index('<language>',self.__index)
 
-class LanguageModel:
-    def __init__(self):
-        self.lang=None
-        self.initialising=True
-        self.agentIndex=IndexModel()
-        piw.tsd_index('<language>',self.agentIndex)
-        self.agentIndex.addIndexListener(self)
-        self.languageAgents=[]
-        self.langName=''
-        self.displays=[]
-        self.status=0
- 
-    def update(self):
-        self.languageAgents=self.agentIndex.getList()
-        if self.languageAgents and self.initialising:
-            self.connect(self.languageAgents[0])
-        self.initialising =False
+    def close(self):
+        self.__index.close_index()
+        self.__disconnect()
 
-    def indexUpdate(self,added,removed):
-        self.update()
-    
-    def connect(self,name):
-        if self.lang:
-            self.language_disconnected()
-        self.lang=langproxy.LanguageProxy(name,delegate=self)
-        self.langName=name
+    def __index_changed(self,names):
+        if self.__name in names:
+            return
 
-    def get_reverse_lexicon(self):
-        if self.lang:
-            return self.lang.get_reverse_lexicon()
-        return {}
+        self.__disconnect()
 
-    def get_lexicon(self):
-        if self.lang:
-            return self.lang.get_lexicon()
-        return {}
+        if names:
+            print('connecting to',names[0])
+            self.__frontend.status_changed('Connecting...',False)
+            self.__name = names[0]
+            self.__proxy = langproxy.LanguageProxy(self.__name,delegate=self)
+        else:
+            self.__frontend.status_changed('No Belcanto Interpreter',False)
 
-    def disconnect(self):
-        self.lang.close_client()
-
-    def history_changed(self,max):
-        picross.display_active()
-        #print 'history changed, max=',max
-        for display in self.displays:
-            gui.call_fg_async(display.history_changed,max)
-    
-    def lexicon_changed(self):
-        picross.display_active()
-        print('lexicon_changed')
-        #for display in self.displays:
-        #    gui.call_fg_async(display.lexicon_changed)
-    
-    def history_cleared(self):
-        picross.display_active()
-        print('history_cleared')
-        for display in self.displays:
-            gui.call_fg_async(display.history_cleared)
-    
-    def cmdline_changed(self):
-        picross.display_active()
-        cmdline=self.lang.get_cmdline()
-        print('LanguageModel:cmdline_changed, ',cmdline)
-        for display in self.displays:
-            gui.call_fg_async(display.cmdline_changed,cmdline)
-
-    def context_changed(self,name,listeners,lurkers):
-        print('context changed',name,listeners,lurkers)
-        for display in self.displays:
-            gui.call_fg_async(display.context_changed,name,listeners,lurkers)
-
-    def get_history(self,k):
-        if self.lang:
-            return [k,self.lang.get_history(k)]
-
-    def language_ready(self):
-        print('LanguageModel:language_ready') 
-
-        for display in self.displays:
-            gui.call_fg_async(display.language_ready,self.langName)
-
-        self.status=1
-        self.lang.flush()
-
-    def lexicon_changed(self):
-        print('LanguageModel:lexicon_changed')
-        for display in self.displays:
-            gui.call_fg_async(display.lexicon_changed)
-
-    def language_gone(self):
-        print('LanguageModel:language_gone') 
-        for display in self.displays:
-            gui.call_fg_async(display.language_gone,self.langName)
-        self.status=0
-
-    def language_disconnected(self):
-        print('LanguageModel:language_disconnected') 
-        for display in self.displays:
-            gui.call_fg_async(display.language_disconnected)
-        self.status=2
-
-    def addDisplay(self,display):
-        if not display in self.displays:
-            self.displays.append(display)
-            if self.status==1:
-                gui.call_fg_async(display.language_ready,self.langName)
-
-    def removeDisplay(self,display):
-        self.displays.remove(display)
+    def __disconnect(self):
+        proxy = self.__proxy
+        self.__proxy = None
+        self.__name = None
+        self.__ready = False
+        if proxy is not None:
+            proxy.close_client()
 
     def inject(self,msg):
-        print('LanguageModel: inject',msg)
-        self.lang.inject(msg)
+        if not self.__ready:
+            return False
+        self.__proxy.inject(msg)
+        return True
 
+    def get_lexicon(self):
+        return self.__proxy.get_lexicon() if self.__proxy else {}
+
+    def get_reverse_lexicon(self):
+        return self.__proxy.get_reverse_lexicon() if self.__proxy else {}
+
+    def get_english(self,music):
+        """ the English for some notes, which don't have a ! in front """
+        word = self.get_reverse_lexicon().get(music)
+        return word[0] if word else UNKNOWN
+
+    def get_music(self,english):
+        word = self.get_lexicon().get(english)
+        return '!'+word[0] if word else ''
+
+    # Called by LanguageProxy
+
+    def language_ready(self):
+        if self.__proxy is None:
+            return
+        self.__ready = True
+        self.__frontend.status_changed('Belcanto Interpreter connected',True)
+        self.connected()
+        self.__proxy.flush()
+
+    def language_gone(self):
+        self.__ready = False
+        self.__frontend.status_changed('Belcanto Interpreter disconnected',False)
+
+    def cmdline_changed(self):
+        if self.__proxy:
+            picross.display_active()
+            self.line_changed(self.__proxy.get_cmdline())
+
+    def history_changed(self,last):
+        if self.__proxy:
+            picross.display_active()
+            self.items_changed(last,self.__proxy.get_history)
+
+    # To be replaced
+
+    def connected(self):
+        pass
+
+    def lexicon_changed(self):
+        pass
+
+    def line_changed(self,cmdline):
+        pass
+
+    def items_changed(self,last,get_item):
+        pass
+
+    def context_changed(self,name,listeners,lurkers):
+        pass

@@ -20,34 +20,28 @@
 #ifndef __COMMANDER_STAVE__
 #define __COMMANDER_STAVE__
 
-#include <lib_juce/juce.h>
+#include <pigui/look.h>
 #include <vector>
 
 namespace commander
 {
+    using pigui::fromUtf8;
+    using pigui::plainFont;
+    using pigui::textWidth;
+
     namespace colours
     {
-        const Colour window(0,0,0);
-        const Colour windowText(255,255,255);
-        const Colour background(255,255,255);
-        const Colour panelEdge(219,219,219);
-        const Colour scrollBar(174,174,174);
-        const Colour divider(204,204,204);
-        const Colour text(0,0,0);
+        using namespace pigui::colours;
+
         const Colour letter(62,114,190);
-        const Colour selection(183,215,255);
         const Colour note(44,44,44);
         const Colour staveLine(60,60,60);
-        const Colour error(204,33,33);
         const Colour errorLine(204,60,60);
         const Colour message(56,117,215);
         const Colour messageLine(103,150,215);
     };
 
-    Font plainFont(float points);
     Font fixedFont(float points);
-    float textWidth(const Font &font, const String &text);
-    String fromUtf8(const std::string &text);
 
     struct Word
     {
