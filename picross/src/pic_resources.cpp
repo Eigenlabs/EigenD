@@ -130,9 +130,47 @@ namespace
         realpath(exeInfo.dli_fname,buffer);
     }
 
+    // In the EigenD.app which goes in the .dmg (see tools/make_dmg.py), the
+    // release is EigenD.app/Contents/Resources/release and the other apps are
+    // in EigenD.app/Contents/Helpers.  If this is that EigenD.app, puts its
+    // Contents directory in buffer
+    static bool get_bundle(char *buffer)
+    {
+        static const char suffix[] = ".app/Contents/Resources/release";
+        size_t suffix_len = sizeof(suffix)-1;
+
+        get_exe(buffer); // .../Contents/Resources/release/bin/xx.dylib
+        dirname(buffer); // .../Contents/Resources/release/bin
+        dirname(buffer); // .../Contents/Resources/release
+
+        size_t len = strlen(buffer);
+
+        if(len<suffix_len || strcmp(&buffer[len-suffix_len],suffix))
+        {
+            return false;
+        }
+
+        dirname(buffer); // .../Contents/Resources
+        dirname(buffer); // .../Contents
+        return true;
+    }
+
+    static bool get_helpers(char *buffer)
+    {
+        if(!get_bundle(buffer))
+        {
+            return false;
+        }
+
+        strcat(buffer,RES_SEPERATOR_STR);
+        strcat(buffer,"Helpers");
+        return true;
+    }
+
+    // the soundfonts, loops and contributed plugins are here, and not in the app
     static void get_prefix(char *buffer)
     {
-        if(is_debug())
+        if(is_debug() || get_bundle(buffer))
         {
             strcpy(buffer,"/usr/local/pi");
         }
@@ -154,6 +192,11 @@ namespace
 
     static void get_pubtool(char *buffer)
     {
+        if(get_helpers(buffer))
+        {
+            return;
+        }
+
         if(!is_debug())
         {
             strcpy(buffer,"/Applications/Eigenlabs/");
@@ -171,6 +214,11 @@ namespace
 
     static void get_pritool(char *buffer)
     {
+        if(get_helpers(buffer))
+        {
+            return;
+        }
+
         if(is_debug())
         {
             get_exe(buffer);
