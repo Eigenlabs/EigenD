@@ -35,3 +35,7 @@ void pic::to_front(void)
 void pic::disable_powersaving(void)
 {
 }
+
+void pic::on_reopen(void (*f)(void))
+{
+}

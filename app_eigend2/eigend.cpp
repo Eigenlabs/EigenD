@@ -331,6 +331,7 @@ class EigenD : public ejuce::Application, virtual public pic::tracked_t
         void log(const char *msg);
         void handleWinch(const std::string &msg);
         void systemRequestedQuit();
+        void show_main_window();
 
     private:
         EigenMainWindow * volatile main_window_;
@@ -1939,6 +1940,12 @@ EigenD::~EigenD()
 {
 }
 
+static void reopened__()
+{
+    EigenD *app = dynamic_cast<EigenD *>(JUCEApplication::getInstance());
+    if(app) app->show_main_window();
+}
+
 void EigenD::initialise (const String& commandLine)
 {
     pic_set_interrupt();
@@ -1995,6 +2002,7 @@ void EigenD::initialise (const String& commandLine)
             }
 
             main_window_ = new EigenMainWindow(manager,scaffold(),backend,primary_logger);
+            pic::on_reopen(reopened__);
         }
         else
         {
@@ -2006,6 +2014,18 @@ void EigenD::initialise (const String& commandLine)
         juce::AlertWindow::showMessageBox(juce::AlertWindow::WarningIcon, "An unexpected error occurred ...", python_backend_->last_error().c_str());
     }
 
+}
+
+// On a Mac, closing the main window only hides it
+void EigenD::show_main_window()
+{
+    if(main_window_ != 0)
+    {
+        main_window_->setVisible(true);
+        main_window_->setMinimised(false);
+        main_window_->toFront(true);
+        main_window_->menuItemsChanged();
+    }
 }
 
 void EigenD::systemRequestedQuit()
