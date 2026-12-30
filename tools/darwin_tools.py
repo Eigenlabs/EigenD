@@ -27,6 +27,8 @@ import os.path
 import sys
 import SCons.Environment
 import unix_tools
+import make_dmg
+import plistlib
 import shutil
 import glob
 from posix import uname
@@ -101,6 +103,10 @@ def mycopytree(src, dst, symlinks=False, ignore=None):
     if errors:
         raise shutil.Error(errors)
 
+# where the libraries are for the programs in the EigenD.app that make_dmg.py
+# makes, from EigenD itself and from the apps in Contents/Helpers
+dmg_rpaths = [ '-Wl,-rpath,@executable_path/%s/Resources/release/%s' % (up,lib) for up in ('..','../../../..') for lib in ('bin','python/lib') ]
+
 class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
 
     def __init__(self,platform,arch):
@@ -127,6 +133,8 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
         self.Replace(APPSTAGEDIR_PRIV=join('$RELEASESTAGEDIR','Applications'))
         self.Replace(APPINSTALLDIR_PRIV=join('/','$INSTALLDIR','Applications'))
 
+        self.shared.dmg_apps = {}
+
         self.Alias('target-default','#tmp/app')
 
     def without_python(self,uses_python=False):
@@ -149,6 +157,8 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
 
         for c in self.shared.collections:
             mpkg = self.make_mpkg(c,pkgs)
+
+        self.make_dmg('eigend')
 
     def GetLockMarker(self,tag,locked=False):
         if not locked:
@@ -184,6 +194,7 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
         if package:
             env.set_package(package)
             progname = join(env.subst('$BININSTALLDIR'),name)
+            env.shared.dmg_apps[bigname] = (name,env.app_plist(bigname,di=di,bg=bg))
 
             if not private:
                 instapp = env.make_app_bundle4(env.subst('$APPSTAGEDIR'),bigname,progname,di=di,bg=bg)
@@ -191,6 +202,11 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
                 instapp = env.make_app_bundle4(env.subst('$APPSTAGEDIR_PRIV'),bigname,progname,di=di,bg=bg)
 
         return runapp
+
+    def PiProgram(self,name,sources,**kwds):
+        env = self.Clone()
+        env.Append(LINKFLAGS=dmg_rpaths)
+        return unix_tools.PiUnixEnvironment.PiProgram(env,name,sources,**kwds)
 
     def PiGuiProgram(self,target,sources,bg=False,di=False,package=None,appname=None,private=False,libraries=[],hidden=True):
         return self.PiCocoaProgram(target,sources,bg=bg,di=di,package=package,appname=appname,private=private,libraries=libraries)
@@ -204,6 +220,7 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
         if package:
             env.set_package(package)
             progname = join(env.subst('$BININSTALLDIR'),target)
+            env.shared.dmg_apps[bigname] = (target,env.app_plist(bigname,di=di,bg=bg))
 
             if not private:
                 instapp = env.make_app_bundle4(env.subst('$APPSTAGEDIR'),bigname,progname,di=di,bg=bg,resources=resources)
@@ -226,6 +243,28 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
         return env.addlibname(run_library1[0],target)
 
 
+    def app_plist(self,name,di=False,bg=False):
+        plist = {
+            'CFBundleDevelopmentRegion': 'English',
+            'CFBundleExecutable': name,
+            'CFBundleIconFile': name+'.icns',
+            'CFBundleIdentifier': name+'.app',
+            'CFBundleName': name,
+            'CFBundlePackageType': 'APPL',
+            'CFBundleSignature': '????',
+            'CFBundleInfoDictionaryVersion': '6.0',
+            'CFBundleVersion': self.subst('$PI_RELEASE'),
+            # without this macOS ends, or gives silence to, a program which opens an audio input
+            'NSMicrophoneUsageDescription': 'EigenD uses your audio inputs in setups which play live sound.',
+            'LSBackgroundOnly': bg,
+            'LSUIElement': di,
+        }
+
+        if self.subst('$PI_HIRES'):
+            plist['NSHighResolutionCapable'] = True
+
+        return plist
+
     def make_app_bundle4(self,dir,name,program,di=False,bg=False,resources=()):
         app=name+'.app'
         me=self.Dir('.').srcnode().abspath
@@ -246,38 +285,8 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
             except: pass
             os.symlink(program,pname)
             
-            bgs = "<false/>"
-            di_active = "<false/>"
-            
-            if di:
-                di_active = "<true/>"
-           
-            if bg:
-                bgs = "<true/>"
-
-            f=open(join(d,'Contents','Info.plist'),'w')
-            f.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-            f.write("<!DOCTYPE plist PUBLIC \"-//Apple Computer//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n")
-            f.write("<plist version=\"1.0\">\n")
-            f.write("<dict>\n")
-            f.write("    <key>CFBundleDevelopmentRegion</key><string>English</string>\n")
-            f.write("    <key>CFBundleExecutable</key><string>%s</string>\n" % name)
-            f.write("    <key>CFBundleIconFile</key><string>%s.icns</string>\n" % name)
-            f.write("    <key>CFBundleIdentifier</key><string>%s</string>\n" % app)
-            f.write("    <key>CFBundleName</key><string>%s</string>\n" % name)
-            f.write("    <key>CFBundlePackageType</key><string>APPL</string>\n")
-            f.write("    <key>CFBundleSignature</key><string>????</string>\n")
-            f.write("    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n")
-            f.write("    <key>CFBundleVersion</key><string>%s</string>\n" % env.subst('$PI_RELEASE') )
-            # without this macOS ends, or gives silence to, a program which opens an audio input
-            f.write("    <key>NSMicrophoneUsageDescription</key><string>EigenD uses your audio inputs in setups which play live sound.</string>\n")
-            f.write("    <key>LSBackgroundOnly</key>%s\n" % bgs)
-            f.write("    <key>LSUIElement</key>%s\n" % di_active )
-            if env.subst('$PI_HIRES'):
-                f.write("    <key>NSHighResolutionCapable</key><true/>\n")
-            f.write("</dict>\n")
-            f.write("</plist>\n")
-            f.close()
+            with open(join(d,'Contents','Info.plist'),'wb') as f:
+                plistlib.dump(env.app_plist(name,di=di,bg=bg),f,sort_keys=False)
 
             ico = self.subst('$PI_ICNLOGO')
             if ico:
@@ -471,6 +480,55 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
         mpkgnode = self.Command(self.File(mpkgname,self.subst('$PKGDIR')),infonode+list(included_pkgnodes.values()),pkg_file)
         self.Alias('target-mpkg',mpkgnode)
         return mpkgnode
+
+    # one .dmg with everything in one app: see make_dmg.py
+    def make_dmg(self,package):
+        env = self.Clone()
+        env.Replace(PI_PACKAGENAME=package)
+
+        release = env.subst('$PI_RELEASE')
+        version = release.split('-')[0]
+        apps = {}
+
+        for (name,(program,plist)) in env.shared.dmg_apps.items():
+            # PostInstall is only for the installer
+            if name == 'PostInstall':
+                continue
+            apps[name] = (program,dict(plist,
+                CFBundleIdentifier='com.eigenlabs.'+name.lower(),
+                CFBundleVersion=version,
+                CFBundleShortVersionString=version,
+                LSMinimumSystemVersion=env.subst('$PI_MACOSX_MIN')))
+
+        documents = {
+            'Alpha Quick Reference Guide.pdf': 'sys_init/alpha-setup.pdf',
+            'Tau Quick Reference Guide.pdf': 'sys_init/tau-setup.pdf',
+            'Licence.txt': 'COPYING',
+        }
+
+        def action(target,source,env):
+            if not env['PI_BUNDLEPYTHON']:
+                print('a .dmg needs its own copy of Python: run python3 tools/get_python.py and build again')
+                return 1
+            try:
+                make_dmg.make_dmg(target[0].abspath,
+                    release=env.Dir('$RELEASESTAGEDIR').abspath,
+                    apps=apps,
+                    icon=env.subst('$PI_ICNLOGO'),
+                    documents=dict([ (n,env.File('#'+f).abspath) for (n,f) in documents.items() ]),
+                    volume='EigenD '+release,
+                    work=env.Dir('#tmp/dmg/work').abspath,
+                    identity=os.environ.get('PI_SIGN_IDENTITY'),
+                    profile=os.environ.get('PI_NOTARY_PROFILE'))
+            except make_dmg.DmgError as e:
+                print('no .dmg was made:',e)
+                return 1
+
+        # not in $PKGDIR, which every build empties
+        dmg = env.Command(env.File('#tmp/dmg/EigenD-%s-%s.dmg' % (release,env.subst('$PI_ARCH'))),[],action)
+        env.Depends(dmg,env.Alias('target-stage'))
+        env.AlwaysBuild(dmg)
+        env.Alias('target-dmg',dmg)
 
     def PiExternalRelease(self,version,compatible,organisation):
         if not self.PiRelease('contrib',compatible,compatible,organisation):

@@ -1,4 +1,4 @@
-.PHONY: all native etc html clean tags save load stage pkg test
+.PHONY: all native etc html clean tags save load stage pkg dmg test
 
 TOOLS ?= tools
 SCONS ?= $(TOOLS)/scons.py
@@ -34,3 +34,6 @@ mpkg:
 
 pkg:
 	@$(SCONS) -f $(TOOLS)/SConstruct target-pkg
+
+dmg:
+	@$(SCONS) -f $(TOOLS)/SConstruct target-dmg

@@ -32,7 +32,9 @@ Building EigenD
 MAC OSX:
 to build application and eigend (tmp/app/EigenD.app)
 make 
-to build full package (including stage/workbench and installer)
+to build a .dmg to give to other people (see 'Making a .dmg' below)
+make dmg
+to build the old kind of installer
 make mpkg
 
 Windows:
@@ -51,6 +53,42 @@ to run EigenD without its window, audio and MIDI, with a setup if you give one
 tmp/bin/eigend_headless "tmp/resources/state/blank"
 to test the python binding generator
 python3 tools/pip_cmd/pip_test.py
+
+
+Making a .dmg (Mac)
+===================
+
+    python3 tools/get_python.py      (once, and then remove tmp)
+    make dmg
+
+This makes tmp/dmg/EigenD-<release>-<arm64 or x86_64>.dmg.  To install EigenD,
+open it and drag EigenD to Applications.  It is for the kind of Mac that built
+it.  Everything is in EigenD.app: Workbench, Stage, EigenCommander and
+EigenBrowser are opened from EigenD's menus, and the command line programs are in
+EigenD.app/Contents/Resources/release/bin.  Soundfonts and loops are not in it:
+EigenD looks for them in /usr/local/pi and in the user's Library/Eigenlabs.
+
+Without a certificate the .dmg is for testing on the Mac that built it.  macOS
+refuses to open it on a Mac which downloaded it, unless its user allows it in
+System Settings.  To make one for other people:
+
+    - Join the Apple Developer Program, and create a 'Developer ID Application'
+      certificate, in Xcode's settings under Accounts.  The build uses it as soon
+      as it is in the keychain.  If there is more than one, set PI_SIGN_IDENTITY to
+      the one to use.
+    - Make an app-specific password at account.apple.com, and save it in the
+      keychain with
+
+          xcrun notarytool store-credentials eigend
+
+      which asks for it, the Apple ID and the team ID.
+    - PI_NOTARY_PROFILE=eigend make dmg
+
+      signs the .dmg, sends it to Apple to be notarised, which can take some
+      minutes, and attaches the result.
+
+Don't put a certificate or a password in this directory.  tools/make_dmg.py does
+all of this, and has the list of what EigenD is allowed to do (its entitlements).
 
 
 Python 3 port
