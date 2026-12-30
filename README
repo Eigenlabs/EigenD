@@ -57,9 +57,8 @@ Python 3 port
 =============
 
 This branch is being moved to Python 3 and to 64 bit Macs, and is not finished.
-Everything has been moved to Python 3, but the browser, which uses wx, has only
-had its syntax converted.  JUCE is version 9: see lib_juce/README.  The
-applications have been run with it on Linux only.
+Everything has been moved to Python 3, and nothing uses wx any more.  JUCE is
+version 9: see lib_juce/README.  The browser has been run on Linux only.
 
 The Python in the applications:
 

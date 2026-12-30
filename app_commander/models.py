@@ -18,120 +18,27 @@
 # along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 #
 """
-What the window shows: the state of the connection to EigenD's Belcanto
-interpreter, the line being played, the dictionary and the history.
+What the window shows: the line being played, the dictionary and the history.
 
 Each class sends what it has to the window through the frontend, a
 commander_native.p2c.
 """
 
-import piw
-import picross
+from pigui import language
 
-from pi import langproxy,utils
-
-UNKNOWN='***'
-
-class LanguageIndex(piw.index):
-    """ The Belcanto interpreters which are running. """
-
-    def __init__(self,callback):
-        piw.index.__init__(self)
-        self.__callback = callback
-
-    def index_opened(self):
-        self.__changed()
-
-    def index_changed(self):
-        self.__changed()
-
-    def __changed(self):
-        names = [self.member_name(i).as_string() for i in range(self.member_count())]
-        utils.safe(self.__callback,names)
-
-class Language:
-    """ The connection to a Belcanto interpreter, and the delegate of its LanguageProxy. """
-
+class Language(language.Language):
     def __init__(self,frontend):
-        self.__frontend = frontend
-        self.__proxy = None
-        self.__name = None
-        self.__ready = False
-        self.__index = LanguageIndex(self.__index_changed)
+        language.Language.__init__(self,frontend)
         self.line = Line(self,frontend)
         self.dictionary = Dictionary(self,frontend)
         self.history = History(self,frontend)
 
-    def open(self):
-        self.__frontend.status_changed('Connecting...',False)
-        piw.tsd_index('<language>',self.__index)
-
-    def close(self):
-        self.__index.close_index()
-        self.__disconnect()
-
-    def __index_changed(self,names):
-        if self.__name in names:
-            return
-
-        self.__disconnect()
-
-        if names:
-            print('connecting to',names[0])
-            self.__frontend.status_changed('Connecting...',False)
-            self.__name = names[0]
-            self.__proxy = langproxy.LanguageProxy(self.__name,delegate=self)
-        else:
-            self.__frontend.status_changed('No Belcanto Interpreter',False)
-
-    def __disconnect(self):
-        proxy = self.__proxy
-        self.__proxy = None
-        self.__name = None
-        self.__ready = False
-        if proxy is not None:
-            proxy.close_client()
-
-    def inject(self,msg):
-        if not self.__ready:
-            return False
-        self.__proxy.inject(msg)
-        return True
-
-    def get_lexicon(self):
-        return self.__proxy.get_lexicon() if self.__proxy else {}
-
-    def get_english(self,music):
-        """ the English for some notes, which don't have a ! in front """
-        if self.__proxy:
-            word = self.__proxy.get_reverse_lexicon().get(music)
-            if word:
-                return word[0]
-        return UNKNOWN
-
-    def get_music(self,english):
-        word = self.get_lexicon().get(english)
-        return '!'+word[0] if word else ''
-
     def can_start_word(self,notes):
-        if not self.__proxy:
-            return False
-        return any(m.startswith(notes) and m!=notes for m in self.__proxy.get_reverse_lexicon())
+        return any(m.startswith(notes) and m!=notes for m in self.get_reverse_lexicon())
 
-    # Called by LanguageProxy
-
-    def language_ready(self):
-        if self.__proxy is None:
-            return
-        self.__ready = True
-        self.__frontend.status_changed('Belcanto Interpreter connected',True)
+    def connected(self):
         self.dictionary.update()
         self.history.clear()
-        self.__proxy.flush()
-
-    def language_gone(self):
-        self.__ready = False
-        self.__frontend.status_changed('Belcanto Interpreter disconnected',False)
 
     def lexicon_changed(self):
         # The agents' own words are in the line and history as well
@@ -139,18 +46,11 @@ class Language:
         self.cmdline_changed()
         self.history.refresh()
 
-    def cmdline_changed(self):
-        if self.__proxy:
-            picross.display_active()
-            self.line.update(self.__proxy.get_cmdline())
+    def line_changed(self,cmdline):
+        self.line.update(cmdline)
 
-    def history_changed(self,last):
-        if self.__proxy:
-            picross.display_active()
-            self.history.update(last,self.__proxy.get_history)
-
-    def context_changed(self,name,listeners,lurkers):
-        pass
+    def items_changed(self,last,get_item):
+        self.history.update(last,get_item)
 
 class Line:
     """ The line being played. """

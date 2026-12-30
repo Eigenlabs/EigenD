@@ -457,8 +457,14 @@ class VirtualScale(atom.Atom):
         return logic.render_term(map)
 
     def rpc_fideal(self,a):
-        (path,o) = logic.parse_clause(a)
-        return self.__ideal(o)
+        # rpc_finfo identifies the scales by name, but the ideal has the intervals
+        (path,name) = logic.parse_clause(a)
+
+        for (n,s) in self.values:
+            if n==name:
+                return self.__ideal(s)
+
+        return defer.failure('no such scale')
 
     def __ideal(self,scale):
         return 'ideal([None,scale],%s)' % compat.text(scale)

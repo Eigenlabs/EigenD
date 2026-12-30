@@ -19,24 +19,9 @@
 
 #include "Stave.h"
 
-Font commander::plainFont(float points)
-{
-    return Font(FontOptions().withPointHeight(points));
-}
-
 Font commander::fixedFont(float points)
 {
     return Font(FontOptions(Font::getDefaultMonospacedFontName(),points,Font::plain).withPointHeight(points));
-}
-
-float commander::textWidth(const Font &font, const String &text)
-{
-    return GlyphArrangement::getStringWidth(font,text);
-}
-
-String commander::fromUtf8(const std::string &text)
-{
-    return String::fromUTF8(text.c_str());
 }
 
 commander::Word::Word(const std::string &m, const std::string &e): music(fromUtf8(m).removeCharacters("!")), english(fromUtf8(e)), known(e!="***")
