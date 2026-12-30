@@ -96,5 +96,8 @@ ejuce_env.PiSharedLibrary('ejuce',ejuce_files,libraries=ejuce_libraries,package=
 epython_env = env.Clone()
 epython_files = Split('epython.cpp')
 epython_libraries = Split('pia pie pic')
-# epython embeds Python and has not been moved to Python 3 yet, so target-native leaves it out
-epython_env.PiSharedLibrary('epython',epython_files,libraries=epython_libraries,package='eigend',native=False)
+epython_env.PiSharedLibrary('epython',epython_files,libraries=epython_libraries,package='eigend',public=True,python='embed')
+
+# used by the programs written in Python, including ones built outside EigenD
+epython_env.set_package('eigend')
+epython_env.Install('$HDRSTAGEDIR/lib_juce',epython_env.File('epython.h').srcnode())

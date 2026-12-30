@@ -39,6 +39,8 @@ widget_files = Split("""
 
 widget_libs = Split('pic pia piw pie ejuce epython pijuce')
 
+binding_libs = Split('pic pia piw pie')
+
 echo_files = Split('echo.cpp')
 echo_libs = Split('pic pia piw pie')
 
@@ -46,11 +48,12 @@ env.Append(CCFLAGS='-DPI_RELEASE=\\"$PI_RELEASE\\"')
 env.Append(CCFLAGS='-DPI_COLLECTION=\\"$PI_COLLECTION\\"')
 env.Append(PI_HIRES=True)
 
+env.PiProgram('eigend_headless','headless.cpp',libraries=Split('pic pia piw pie epython'))
 env.PiGuiProgram('eigend',widget_files,libraries=widget_libs,appname='EigenD',package='eigend')
 env.PiProgram('echod',echo_files,libraries=echo_libs,package='eigend',gui=True)
 #env.PiProgram('stlalloctest',Split('stlalloctest.cpp'),libraries=Split('pic pia piw pie ejuce pijuce'),package='eigend',gui=True)
 env.PiPythonwWrapper('eigenbugreporter','app_eigend2','bugs_cli','cli',appname='EigenBugReporter',usegil=True,private=True,di=False,package='eigend')
-env.PiPipBinding('eigend_native','eigend.pip',libraries=widget_libs,package='eigend')
+env.PiPipBinding('eigend_native','eigend.pip',libraries=binding_libs,package='eigend')
 env.PiPythonPackage(package='eigend')
 
 if env['IS_MACOSX']:

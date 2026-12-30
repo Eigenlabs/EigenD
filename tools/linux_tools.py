@@ -41,8 +41,8 @@ class PiLinuxEnvironment(unix_tools.PiUnixEnvironment):
         self.Append(LIBS=Split('dl m pthread rt'))
         self.Append(CCFLAGS=Split('-D_GNU_SOURCE -D_REENTRANT -g -O0 -Wall -Werror -Wno-unused-but-set-variable -Wno-unused-function -Wno-narrowing -Wno-deprecated-declarations -fmessage-length=0 -fno-strict-aliasing'))
         self.Append(CXXFLAGS=Split('-std=gnu++14'))
-        self.Append(LINKFLAGS=Split('-g -z origin -Wl,--rpath-link=tmp/bin -Wl,--rpath=\\$$ORIGIN/../bin'))
-        self.Append(SHLINKFLAGS=Split('-g -z origin -Wl,--rpath-link=tmp/bin -Wl,--rpath=\\$$ORIGIN/../bin -Wl,-soname=lib${SHLIBNAME}.so'))
+        self.Append(LINKFLAGS=Split('-g -z origin -Wl,--rpath-link=tmp/bin -Wl,--rpath=\\$$ORIGIN -Wl,--rpath=\\$$ORIGIN/../bin -Wl,--rpath=\\$$ORIGIN/../../../bin -Wl,--rpath=\\$$ORIGIN/../python/lib'))
+        self.Append(SHLINKFLAGS=Split('-g -z origin -Wl,--rpath-link=tmp/bin -Wl,--rpath=\\$$ORIGIN -Wl,--rpath=\\$$ORIGIN/../bin -Wl,--rpath=\\$$ORIGIN/../../../bin -Wl,--rpath=\\$$ORIGIN/../python/lib -Wl,-soname=lib${SHLIBNAME}.so'))
         self.Replace(PI_PLATFORMTYPE='linux')
         self.Replace(IS_LINUX=True)
 

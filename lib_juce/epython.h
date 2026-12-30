@@ -18,30 +18,59 @@
  along with EigenD.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#ifndef __EPYTHON__
+#define __EPYTHON__
+
 #include <string>
 
 #include "epython_exports.h"
 
 namespace epython
 {
+    // The Python interpreter.  There is one of these in a program.
     class EPYTHON_DECLSPEC_CLASS PythonInterface
     {
         public:
-            PythonInterface(): object_(0), thread_(0), last_error_() { }
+            PythonInterface(): thread_(0) {}
 
-            void py_startup();
+            // Start Python, and let any thread use it.  If this fails, last_error() says why
+            bool py_startup();
             void py_shutdown();
-            bool init_python(const char *module,const char *method);
-            void shutdown_python();
-            void *mediator();
 
-            std::string last_error();
+            std::string last_error() { return last_error_; }
 
         private:
-            void handle_error();
+            PythonInterface(const PythonInterface &);
+            PythonInterface &operator=(const PythonInterface &);
 
-            void *object_;
             void *thread_;
             std::string last_error_;
     };
+
+    // A Python object which implements the C++ interface that mediator() returns
+    class EPYTHON_DECLSPEC_CLASS PythonBackend
+    {
+        public:
+            PythonBackend(): object_(0) {}
+            ~PythonBackend();
+
+            // Create the object, by calling method in module
+            bool init_python(const char *module,const char *method);
+            void *mediator();
+
+            std::string last_error() { return last_error_; }
+
+        private:
+            PythonBackend(const PythonBackend &);
+            PythonBackend &operator=(const PythonBackend &);
+
+            void *object_;
+            std::string last_error_;
+    };
+
+    // The whole of a program written in Python: calls method in module, and
+    // returns the exit status
+    EPYTHON_DECLSPEC_FUNC(int) run(int argc, char **argv, const char *module, const char *method);
 };
+
+#endif

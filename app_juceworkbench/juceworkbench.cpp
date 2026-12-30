@@ -23,7 +23,7 @@
 #include "AboutComponent.h"
 
 #include "ejuce.h"
-#include "epython.h"
+#include <lib_juce/epython.h>
 
 #include "WorkspaceManager.h"
 #include "WorkbenchFrame.h"
@@ -169,9 +169,15 @@ void JuceWorkbenchApp::initialise (const String& commandLine)
     python_interp_ = new epython::PythonInterface();
     context_ = scaffold()->context("main",pic::status_t(),workbench_logger,"workbench");
     piw::tsd_setcontext(context_.entity());
-    python_interp_->py_startup();
 
-    python_backend0_ = new epython::PythonBackend(python_interp_);
+    if(!python_interp_->py_startup())
+    {
+        juce::AlertWindow::showMessageBox(juce::AlertWindow::WarningIcon, "An unexpected error occurred ...", python_interp_->last_error().c_str());
+        quit();
+        return;
+    }
+
+    python_backend0_ = new epython::PythonBackend();
 
     if(python_backend0_->init_python("app_juceworkbench.workbench","main0"))
     {
@@ -192,7 +198,7 @@ void JuceWorkbenchApp::initialise (const String& commandLine)
 
 epython::PythonBackend* JuceWorkbenchApp::getBackend()
 {
-    epython::PythonBackend *b0 = new epython::PythonBackend(python_interp_);
+    epython::PythonBackend *b0 = new epython::PythonBackend();
 
     if(b0->init_python("app_juceworkbench.workbench","main"))
     {

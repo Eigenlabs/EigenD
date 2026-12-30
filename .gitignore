@@ -18,3 +18,4 @@ contents.xcworkspacedata
 .settings
 lib_juce/EigenD/JuceLibraryCode
 lib_juce/EigenD/Builds
+python-runtime

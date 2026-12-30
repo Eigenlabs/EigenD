@@ -40,6 +40,7 @@ master_env.PiRelease('release',tag,compatible_tag)
 master_env.PiPackageDescription('eigend',desc='EigenD Application',groups=('app',))
 master_env.PiPackageDescription('eigend-build',desc='EigenD Build System',groups=('bld',))
 master_env.PiBuildSystem(package='eigend-build')
+master_env.PiBundlePython(package='eigend')
 
 if master_env['IS_WINDOWS']:
     prereq = [
@@ -47,8 +48,8 @@ if master_env['IS_WINDOWS']:
     ]
 
 if master_env['IS_MACOSX']:
+    # the package has its own copy of Python
     prereq = [
-        ('/usr/local/pi/Python.framework/Python',"Please install the EigenD Support package before installing EigenD.")
     ]
 
 if master_env['IS_LINUX']:

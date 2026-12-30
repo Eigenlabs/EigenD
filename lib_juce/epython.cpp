@@ -27,6 +27,7 @@
 #endif
 #endif
 
+#define PY_SSIZE_T_CLEAN
 #include <Python.h>
 
 #ifdef __REDEF_DEBUG__
@@ -40,55 +41,156 @@
 #include <picross/pic_thread.h>
 #include <iostream>
 
-void epython::PythonInterface::py_startup()
+namespace
 {
-    char *pyhome = strdup(pic::python_prefix_dir().c_str());
-    Py_SetPythonHome(pyhome);
-
-    pic_init_dll_path();
-
-    Py_Initialize();
-
+    // holds the interpreter lock, on any thread
+    struct lock_t
     {
-      std::string root = pic::release_root_dir();
-      char cmdbuffer[4096];
-      char escbuffer[4096];
+        lock_t(): state_(PyGILState_Ensure()) {}
+        ~lock_t() { PyGILState_Release(state_); }
+        PyGILState_STATE state_;
+    };
 
-      char *q = escbuffer;
-      const char *p = root.c_str();
+    // owns a reference
+    struct ref_t
+    {
+        ref_t(PyObject *o): object_(o) {}
+        ~ref_t() { Py_XDECREF(object_); }
+        operator PyObject *() const { return object_; }
+        PyObject *give() { PyObject *o = object_; object_ = 0; return o; }
 
-      while(*p)
-      {
-        if(*p=='\\')
+        private:
+            ref_t(const ref_t &);
+            ref_t &operator=(const ref_t &);
+            PyObject *object_;
+    };
+
+    // Clear the current exception, and return it with its traceback.  This is
+    // not PyErr_Print, which would exit the program for a SystemExit
+    std::string take_error()
+    {
+        ref_t exception(PyErr_GetRaisedException());
+
+        if(!exception)
         {
-            *q++ = '\\';
+            return "unknown Python error";
         }
 
-        *q++ = *p++;
-      }
+        ref_t module(PyImport_ImportModule("traceback"));
+        ref_t lines(module ? PyObject_CallMethod(module,"format_exception","O",(PyObject *)exception) : 0);
+        ref_t empty(lines ? PyUnicode_FromString("") : 0);
+        ref_t text(empty ? PyUnicode_Join(empty,lines) : 0);
+        ref_t bytes(text ? PyUnicode_AsEncodedString(text,"utf-8","backslashreplace") : 0);
+        std::string error = Py_TYPE((PyObject *)exception)->tp_name;
 
-      *q = 0;
+        if(bytes)
+        {
+            error = PyBytes_AsString(bytes);
+        }
 
-      sprintf(cmdbuffer,
-         "class StdoutCatcher:\n"
-         "\tdef __init__(self):\n"
-         "\t\tself.data = ''\n"
-         "\tdef write(self, stuff):\n"
-         "\t\tself.data = self.data + stuff\n"
-         "import sys,os\n"
-         "if '' in sys.path: sys.path.remove('')\n"
-         "if os.getcwd() in sys.path: sys.path.remove(os.getcwd())\n"
-         "sys.path.insert(0,os.path.join('%s','modules'))\n"
-         "sys.path.insert(0,os.path.join('%s','bin'))\n"
-         "sys.stdout = StdoutCatcher()\n"
-         "sys.stderr = sys.stdout\n"
-            ,escbuffer,escbuffer
-      );
+        PyErr_Clear();
+        return error;
+    }
 
-      PyRun_SimpleString(cmdbuffer);
+    bool add_path(const std::string &dir)
+    {
+        PyObject *path = PySys_GetObject("path"); // borrowed
+        ref_t entry(PyUnicode_DecodeFSDefault(dir.c_str()));
+        return path && entry && PyList_Insert(path,0,entry)==0;
+    }
+
+    PyStatus configure(PyConfig *config, int argc, char **argv)
+    {
+        PyStatus status;
+        std::string home = pic::python_prefix_dir();
+
+        // work out nothing from the user's environment: Python's library is in
+        // home, whatever other versions of Python there are
+        if(PyStatus_Exception(status = PyConfig_SetBytesString(config,&config->home,home.c_str()))) return status;
+        if(PyStatus_Exception(status = PyConfig_SetString(config,&config->executable,L""))) return status;
+
+        if(argc)
+        {
+            if(PyStatus_Exception(status = PyConfig_SetBytesArgv(config,argc,argv))) return status;
+        }
+
+        // as Py_Initialize does.  EigenD needs Python to ignore SIGPIPE
+        config->install_signal_handlers = 1;
+
+        // don't write in the application
+        config->write_bytecode = 0;
+
+        // the apps don't shut Python down, so nothing would write a buffer
+        // which isn't full.  The programs do, and may write a lot
+        config->configure_c_stdio = argc ? 1 : 0;
+        config->buffered_stdio = argc ? 1 : 0;
+
+        return Py_InitializeFromConfig(config);
+    }
+
+    // On success, this thread holds the interpreter lock
+    bool start(int argc, char **argv, std::string &error)
+    {
+        pic_init_dll_path();
+
+        // Use UTF-8 whatever the locale is.  There is no locale in the
+        // environment of an app which is started from the Finder
+        PyPreConfig preconfig;
+        PyPreConfig_InitIsolatedConfig(&preconfig);
+        preconfig.utf8_mode = 1;
+
+        PyStatus status = Py_PreInitialize(&preconfig);
+
+        if(!PyStatus_Exception(status))
+        {
+            PyConfig config;
+            PyConfig_InitIsolatedConfig(&config);
+            status = configure(&config,argc,argv);
+            PyConfig_Clear(&config);
+        }
+
+        if(PyStatus_Exception(status))
+        {
+            error = "Can't start Python " PY_VERSION " from ";
+            error += pic::python_prefix_dir();
+
+            if(status.err_msg)
+            {
+                error += ": ";
+                error += status.err_msg;
+            }
+
+            return false;
+        }
+
+        std::string root = pic::release_root_dir()+pic::platform_seperator();
+
+        if(!add_path(root+"modules") || !add_path(root+"bin"))
+        {
+            error = take_error();
+            return false;
+        }
+
+        return true;
+    }
+
+    PyObject *call(const char *module, const char *method)
+    {
+        ref_t m(PyImport_ImportModule(module));
+        return m ? PyObject_CallMethod(m,method,NULL) : 0;
+    }
+}
+
+bool epython::PythonInterface::py_startup()
+{
+    if(!start(0,0,last_error_))
+    {
+        std::cerr << last_error_ << std::endl;
+        return false;
     }
 
     thread_ = PyEval_SaveThread();
+    return true;
 }
 
 void epython::PythonInterface::py_shutdown()
@@ -97,104 +199,84 @@ void epython::PythonInterface::py_shutdown()
         return;
 
     PyEval_RestoreThread((PyThreadState *)thread_);
-    Py_Finalize();
+    thread_ = 0;
+    Py_FinalizeEx();
 }
 
-bool epython::PythonInterface::init_python(const char *module, const char *method)
+epython::PythonBackend::~PythonBackend()
 {
-    if(!thread_)
+    if(object_ && Py_IsInitialized())
+    {
+        lock_t lock;
+        Py_DECREF((PyObject *)object_);
+    }
+}
+
+bool epython::PythonBackend::init_python(const char *module, const char *method)
+{
+    if(!Py_IsInitialized())
         return false;
 
-    PyObject *o_module = 0, *o_func = 0, *o_args = 0;
-    PyObject *o_object;
+    lock_t lock;
+    ref_t object(call(module,method));
 
-    PyEval_RestoreThread((PyThreadState *)thread_);
-
-    bool error = true;
-
-    if(!(o_module = PyImport_ImportModule((char *)module))) goto err;
-    if(!(o_func = PyObject_GetAttrString(o_module,method)) || !PyCallable_Check(o_func)) goto err;
-    if(!(o_args = PyTuple_New(0))) goto err;
-    if(!(o_object = PyObject_CallObject(o_func,o_args))) goto err;
-
-    object_ = o_object;
-    error = false;
-err:
-
-    if(o_module) { Py_DECREF(o_module); }
-    if(o_func) { Py_DECREF(o_func); }
-    if(o_args) { Py_DECREF(o_args); }
-
-
-    if(error)
-        handle_error();
-
-    thread_ = PyEval_SaveThread();
-    return !error;
-}
-
-void epython::PythonInterface::handle_error()
-{
-    last_error_ = std::string();
-
-    PyErr_Print();
-
-    PyObject *o_main = 0, *o_main_dict = 0, *o_output = 0;
-
-    if(!(o_main = PyImport_AddModule("__main__"))) goto err2;
-    if(!(o_main_dict = PyModule_GetDict(o_main))) goto err2;
-    if(!(o_output = PyRun_String("sys.stdout.data", Py_eval_input, o_main_dict, o_main_dict))) goto err2;
-
-    if(o_output && PyString_Check(o_output))
+    if(!object)
     {
-        char* output_str = PyString_AsString(o_output);
-        std::cerr << output_str << std::endl;
-        last_error_ = std::string(output_str);
+        last_error_ = take_error();
+        std::cerr << last_error_ << std::endl;
+        return false;
     }
 
-err2:
-
-    if(o_output) { Py_DECREF(o_output); }
-    if(o_main_dict) { Py_DECREF(o_main_dict); }
-    if(o_main) { Py_DECREF(o_main); }
+    Py_XDECREF((PyObject *)object_);
+    object_ = object.give();
+    return true;
 }
 
-void epython::PythonInterface::shutdown_python()
+void *epython::PythonBackend::mediator()
 {
-}
-
-void *epython::PythonInterface::mediator()
-{
-    if(!thread_ || !object_)
+    if(!object_ || !Py_IsInitialized())
         return 0;
 
-    void *m = 0;
-    PyObject *o_func = 0, *o_args = 0, *o_object = 0;
-    bool error = true;
+    lock_t lock;
+    ref_t capsule(PyObject_CallMethod((PyObject *)object_,"mediator",NULL));
+    void *m = capsule ? PyCapsule_GetPointer(capsule,"mediator") : 0;
 
-    PyEval_RestoreThread((PyThreadState *)thread_);
+    if(!m)
+    {
+        last_error_ = take_error();
+        std::cerr << last_error_ << std::endl;
+    }
 
-    if(!(o_func = PyObject_GetAttrString((PyObject *)object_,"mediator")) || !PyCallable_Check(o_func)) goto err;
-    if(!(o_args = PyTuple_New(0))) goto err;
-    if(!(o_object = PyObject_CallObject(o_func,o_args))) goto err;
-
-    m = PyCObject_AsVoidPtr(o_object);
-    error = false;
-
-err:
-
-    if(error)
-        handle_error();
-
-    if(o_object) { Py_DECREF(o_object); }
-    if(o_func) { Py_DECREF(o_func); }
-    if(o_args) { Py_DECREF(o_args); }
-
-    thread_ = PyEval_SaveThread();
     return m;
 }
 
-std::string epython::PythonInterface::last_error()
+int epython::run(int argc, char **argv, const char *module, const char *method)
 {
-    return last_error_;
+    std::string error;
+
+    if(!start(argc,argv,error))
+    {
+        std::cerr << error << std::endl;
+        return 1;
+    }
+
+    int status = 0;
+
+    {
+        ref_t result(call(module,method));
+
+        if(!result)
+        {
+            // this exits, with the right status, if the program called sys.exit
+            PyErr_Print();
+            status = 1;
+        }
+    }
+
+    if(Py_FinalizeEx()<0 && !status)
+    {
+        status = 120; // as python does
+    }
+
+    return status;
 }

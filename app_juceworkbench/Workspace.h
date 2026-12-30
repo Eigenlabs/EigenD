@@ -25,7 +25,7 @@
 #include "sizes.h"
 #include "utils.h"
 #include "juce.h"
-#include "epython.h"
+#include <lib_juce/epython.h>
 #include <map>
 #include <vector>
 #include <set>

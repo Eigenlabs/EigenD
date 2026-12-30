@@ -180,7 +180,7 @@ class WorkbenchState(node.server):
     preset_chunk_size = 8000
 
     def chunker(self,s):
-        z = zlib.compress(s)
+        z = zlib.compress(s.encode('utf-8'))
         zl = len(z)
         chunk = 1
         index = 0
@@ -206,7 +206,7 @@ class WorkbenchState(node.server):
 
     def get_state(self):
         z = b''.join([ n.get_data().as_blob2() for n in self.values() ])
-        return zlib.decompress(z) if z else b''
+        return zlib.decompress(z).decode('utf-8') if z else ''
 
 class Index(piw.index):
     def __init__(self):

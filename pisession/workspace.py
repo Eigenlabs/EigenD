@@ -526,6 +526,7 @@ class Workspace(atom.Atom):
             else:
                 print('watchdog fired; load failed')
                 print(pending)
+                self.__load_errors.append('These did not finish loading: %s' % ', '.join(sorted(pending)))
                 r.failed(self.__load_errors)
 
             self.__load_errors = None
@@ -755,7 +756,12 @@ class Workspace(atom.Atom):
 
     def on_quit(self):
         # call on_quit for all plugins
-        self.__meta.visit(lambda v,s: s.on_quit())
+        # there is no plugin for an agent which didn't load
+        def visitor(v,s):
+            if s is not None:
+                s.on_quit()
+
+        self.__meta.visit(visitor)
 
     def find_cordinal(self,name,preferred_ordinal):
         ordinal = [0,False]

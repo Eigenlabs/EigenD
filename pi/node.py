@@ -305,7 +305,8 @@ class server(piw.server):
             yield k-1+ex
 
     def keys(self):
-        return list(self)
+        # list(self) would ask for the length, which comes from here
+        return [k for k in self]
 
     def values(self):
         return [v for (k,v) in self.items()]

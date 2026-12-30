@@ -109,8 +109,8 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
         self.Replace(PI_MACOSX_MIN='11.0')
         os_major=uname()[2].split('.')[0]
         self.Append(LIBS=Split('dl m pthread'))
-        self.Append(CCFLAGS=Split('-arch $PI_ARCH -DDEBUG_DATA_ATOMICITY_DISABLED -DPI_PREFIX=\\"$PI_PREFIX\\" -mmacosx-version-min=$PI_MACOSX_MIN'))
-        self.Append(LINKFLAGS=Split('-arch $PI_ARCH -framework Accelerate -Wl,-rpath,@executable_path/ -mmacosx-version-min=$PI_MACOSX_MIN'))
+        self.Append(CCFLAGS=Split('-arch $PI_ARCH -DDEBUG_DATA_ATOMICITY_DISABLED -mmacosx-version-min=$PI_MACOSX_MIN'))
+        self.Append(LINKFLAGS=Split('-arch $PI_ARCH -framework Accelerate -Wl,-rpath,@executable_path/ -Wl,-rpath,@loader_path/../python/lib -mmacosx-version-min=$PI_MACOSX_MIN'))
 
         self.Append(CCFLAGS=Split('-ggdb -Werror -Wall -Wno-empty-body -Wno-deprecated-declarations -Wno-format -Wno-unused-function -Wno-unused-private-field -Wno-mismatched-tags -Wno-deprecated-register -Wno-c++11-extensions -Os -fmessage-length=0'))
         self.Append(CXXFLAGS=Split('-std=gnu++14'))
@@ -128,6 +128,11 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
         self.Replace(APPINSTALLDIR_PRIV=join('/','$INSTALLDIR','Applications'))
 
         self.Alias('target-default','#tmp/app')
+
+    def without_python(self,uses_python=False):
+        unix_tools.PiUnixEnvironment.without_python(self,uses_python)
+        if uses_python:
+            self.Append(LINKFLAGS=['-undefined','dynamic_lookup'])
 
     def set_hidden(self,hidden):
         if hidden:
@@ -351,6 +356,9 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
         pkgfile = env.File(pkgname,env.Dir('pkg',env.Dir('$PKGDIR')))
 
         def make_pkg(target,source,env):
+            if not env['PI_BUNDLEPYTHON']:
+                print('a package needs its own copy of Python: run python3 tools/get_python.py and build again')
+                return 1
             cmd = 'pkgbuild --identifier com.eigenlabs.%s-%s --component-plist %s --scripts %s --version %s --root %s %s' % (name.capitalize(),v,infonode[0].abspath,scriptdir.abspath,v,source[0].abspath,target[0].abspath)
             print(cmd)
             os.system(cmd)

@@ -335,6 +335,7 @@ class EigenD : public ejuce::Application, virtual public pic::tracked_t
     private:
         EigenMainWindow * volatile main_window_;
         epython::PythonInterface *python_;
+        epython::PythonBackend *python_backend_;
         pia::context_t context_;
         FILE *logfile_;
         pic::lockfile_t lockfile_;
@@ -1931,7 +1932,7 @@ EigenDialog::~EigenDialog()
     main_->dialog_dead(this);
 }
 
-EigenD::EigenD(): main_window_ (0), python_(0), logfile_(0), lockfile_("EigenD")
+EigenD::EigenD(): main_window_ (0), python_(0), python_backend_(0), logfile_(0), lockfile_("EigenD")
 {
 }
 
@@ -1970,11 +1971,18 @@ void EigenD::initialise (const String& commandLine)
     context_ = scaffold()->context("main",pic::status_t(),eigend_logger,"eigend");
 
     piw::tsd_setcontext(context_.entity());
-    python_->py_startup();
 
-    if(python_->init_python("app_eigend2.backend","main"))
+    if(!python_->py_startup())
     {
-        eigend::c2p_t *backend = (eigend::c2p_t *)python_->mediator();
+        juce::AlertWindow::showMessageBox(juce::AlertWindow::WarningIcon, "An unexpected error occurred ...", python_->last_error().c_str());
+        return;
+    }
+
+    python_backend_ = new epython::PythonBackend();
+
+    if(python_backend_->init_python("app_eigend2.backend","main"))
+    {
+        eigend::c2p_t *backend = (eigend::c2p_t *)python_backend_->mediator();
         if(backend)
         {
             backend->set_args(commandLine.toUTF8());
@@ -1989,12 +1997,12 @@ void EigenD::initialise (const String& commandLine)
         }
         else
         {
-            juce::AlertWindow::showMessageBox(juce::AlertWindow::WarningIcon, "An unexpected error occurred ...", python_->last_error().c_str());
+            juce::AlertWindow::showMessageBox(juce::AlertWindow::WarningIcon, "An unexpected error occurred ...", python_backend_->last_error().c_str());
         }
     }
     else
     {
-        juce::AlertWindow::showMessageBox(juce::AlertWindow::WarningIcon, "An unexpected error occurred ...", python_->last_error().c_str());
+        juce::AlertWindow::showMessageBox(juce::AlertWindow::WarningIcon, "An unexpected error occurred ...", python_backend_->last_error().c_str());
     }
 
 }

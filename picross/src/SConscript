@@ -31,6 +31,11 @@ pic_env = env.Clone()
 pic_env.PiProgram('isotest','iso_out_test.cpp',libraries=Split('pic'))
 pic_env.Append(CCFLAGS='-DPI_RELEASE=\\"$PI_RELEASE\\"')
 pic_env.Append(CCFLAGS='-DPI_COMPATIBLE=\\"$PI_COMPATIBLE\\"')
+
+# where Python's library is, for a release which has no copy of its own
+python_home = '' if env['PI_BUNDLEPYTHON'] else env['PI_PREFIX'].replace('\\','/')
+pic_env.Append(CCFLAGS=['-DPI_PREFIX=\\"%s\\"' % python_home])
+
 pic_env.Append(CCFLAGS='-DPI_COLLECTION=\\"$PI_COLLECTION\\"')
 
 if env['IS_MACOSX']:

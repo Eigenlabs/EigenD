@@ -102,15 +102,6 @@ namespace
         pic::mkdir(buffer);
     }
 
-    static void get_pyprefix(char *buffer)
-    {
-        get_prefix(buffer);
-        strcat(buffer,RES_SEPERATOR_STR);
-        strcat(buffer,"runtime-1.0.0");
-        strcat(buffer,RES_SEPERATOR_STR);
-        strcat(buffer,"Python26");
-    }
-
     static void get_pubtool(char *buffer)
     {
         get_exe(buffer);
@@ -159,11 +150,6 @@ namespace
         strcpy(buffer,getenv("HOME"));
         strcat(buffer,"/Library/Eigenlabs");
         pic::mkdir(buffer);
-    }
-
-    static void get_pyprefix(char *buffer)
-    {
-        strcpy(buffer,PI_PREFIX);
     }
 
     static void get_pubtool(char *buffer)
@@ -242,11 +228,6 @@ namespace
         }
     }
 
-    static void get_pyprefix(char *buffer)
-    {
-        strcpy(buffer,"/usr");
-    }
-
     static void get_pubtool(char *buffer)
     {
         get_exe(buffer);
@@ -266,6 +247,35 @@ namespace
     }
 
 #endif
+    static bool is_dir(const char *path)
+    {
+#ifdef PI_WINDOWS
+        WCHAR wpath [RES_PATH_MAX+1];
+        MultiByteToWideChar(CP_UTF8,0,path,-1,wpath,RES_PATH_MAX+1);
+        DWORD attributes = GetFileAttributes(wpath);
+        return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+#else
+        struct stat st;
+        return !stat(path,&st) && S_ISDIR(st.st_mode);
+#endif
+    }
+
+    // Python's library: the copy which is part of the release, or the Python
+    // that EigenD was built with if there isn't one
+    static void get_pyprefix(char *buffer)
+    {
+        get_exe(buffer); // .../release-1.0/bin/xx.exe
+        dirname(buffer); // .../release-1.0/bin
+        dirname(buffer); // .../release-1.0
+        strcat(buffer,RES_SEPERATOR_STR);
+        strcat(buffer,"python");
+
+        if(!is_dir(buffer) && PI_PREFIX[0])
+        {
+            strcpy(buffer,PI_PREFIX);
+        }
+    }
+
     static int __is_debug = 0;
 
     bool is_debug()
