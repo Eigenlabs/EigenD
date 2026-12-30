@@ -51,3 +51,21 @@ void pic::disable_powersaving(void)
       [[NSProcessInfo processInfo] beginActivityWithOptions: options reason:@"Avoiding hiccups and reduce latency"];
   }
 }
+
+static void (*reopen__)(void) = 0;
+
+static OSErr reopen_handler__(const AppleEvent *, AppleEvent *, SRefCon)
+{
+    if(reopen__) reopen__();
+    return noErr;
+}
+
+void pic::on_reopen(void (*f)(void))
+{
+    if(!reopen__)
+    {
+        AEInstallEventHandler(kCoreEventClass,kAEReopenApplication,NewAEEventHandlerUPP(reopen_handler__),0,false);
+    }
+
+    reopen__ = f;
+}

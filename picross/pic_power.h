@@ -29,6 +29,10 @@ namespace pic
     PIC_DECLSPEC_FUNC(void) disk_active(void);
     PIC_DECLSPEC_FUNC(void) to_front(void);
     PIC_DECLSPEC_FUNC(void) disable_powersaving(void);
+
+    // Calls f when somebody opens this program while it is already running: the
+    // Mac then only brings it to the front. Elsewhere a new one starts instead.
+    PIC_DECLSPEC_FUNC(void) on_reopen(void (*f)(void));
 };
 
 #endif
