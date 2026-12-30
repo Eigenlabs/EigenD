@@ -2046,6 +2046,8 @@ void EigenD::systemRequestedQuit()
 
     juce::MessageManager::getInstance()->runDispatchLoopUntil(500);
     cleanup();
+    // cleanup lets go of the last plugins, which close on this thread
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(200);
     ejuce::Application::quit();
 }
 
