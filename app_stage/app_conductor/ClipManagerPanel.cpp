@@ -47,7 +47,7 @@
 //==============================================================================
 ClipManagerPanel::ClipManagerPanel (ClipManagerBackend* backend)
 {
-    addAndMakeVisible (fileBrowser = new FileBrowserComponent (13,File::nonexistent,0,0));
+    addAndMakeVisible (fileBrowser = new FileBrowserComponent (13,File(),0,0));
     fileBrowser->setName ("fileBrowser");
 
     addAndMakeVisible (clipSelectorPanel = new ClipLibraryTable (backend));
@@ -199,7 +199,7 @@ BEGIN_JUCER_METADATA
   </BACKGROUND>
   <GENERICCOMPONENT name="fileBrowser" id="219610a7ba3acf00" memberName="fileBrowser"
                     virtualName="" explicitFocusOrder="0" pos="16 12 58.186% 34M"
-                    class="FileBrowserComponent" params="13,File::nonexistent,0,0"/>
+                    class="FileBrowserComponent" params="13,File(),0,0"/>
   <GENERICCOMPONENT name="clipSelectorPanel" id="f131eda074349971" memberName="clipSelectorPanel"
                     virtualName="ClipLibraryTable" explicitFocusOrder="0" pos="16 12 58.186% 33M"
                     class="Component" params="backend"/>

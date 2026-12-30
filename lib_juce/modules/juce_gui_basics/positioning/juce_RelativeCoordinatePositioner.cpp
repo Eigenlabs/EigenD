@@ -1,44 +1,54 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-class MarkerListScope  : public Expression::Scope
+namespace juce
 {
-public:
+
+struct MarkerListScope final : public Expression::Scope
+{
     MarkerListScope (Component& comp) : component (comp) {}
 
     Expression getSymbolValue (const String& symbol) const override
     {
-        switch (RelativeCoordinate::StandardStrings::getTypeOf (symbol))
-        {
-            case RelativeCoordinate::StandardStrings::width:  return Expression ((double) component.getWidth());
-            case RelativeCoordinate::StandardStrings::height: return Expression ((double) component.getHeight());
-            default: break;
-        }
+        auto type = RelativeCoordinate::StandardStrings::getTypeOf (symbol);
+
+        if (type == RelativeCoordinate::StandardStrings::width)   return Expression ((double) component.getWidth());
+        if (type == RelativeCoordinate::StandardStrings::height)  return Expression ((double) component.getHeight());
 
         MarkerList* list;
 
-        if (const MarkerList::Marker* const marker = findMarker (component, symbol, list))
+        if (auto* marker = findMarker (component, symbol, list))
             return Expression (marker->position.getExpression().evaluate (*this));
 
         return Expression::Scope::getSymbolValue (symbol);
@@ -48,7 +58,7 @@ public:
     {
         if (scopeName == RelativeCoordinate::Strings::parent)
         {
-            if (Component* const parent = component.getParentComponent())
+            if (auto* parent = component.getParentComponent())
             {
                 visitor.visit (MarkerListScope (*parent));
                 return;
@@ -66,26 +76,32 @@ public:
     static const MarkerList::Marker* findMarker (Component& component, const String& name, MarkerList*& list)
     {
         const MarkerList::Marker* marker = nullptr;
-        list = component.getMarkers (true);
 
-        if (list != nullptr)
-            marker = list->getMarker (name);
+        auto* mlh = dynamic_cast<MarkerList::MarkerListHolder*> (&component);
 
-        if (marker == nullptr)
+        if (mlh != nullptr)
         {
-            list = component.getMarkers (false);
+            list = mlh->getMarkers (true);
 
             if (list != nullptr)
                 marker = list->getMarker (name);
         }
 
+        if (marker == nullptr)
+        {
+            if (mlh != nullptr)
+            {
+                list = mlh->getMarkers (false);
+
+                if (list != nullptr)
+                    marker = list->getMarker (name);
+            }
+        }
+
         return marker;
     }
 
-private:
     Component& component;
-
-    JUCE_DECLARE_NON_COPYABLE (MarkerListScope)
 };
 
 //==============================================================================
@@ -106,6 +122,8 @@ Expression RelativeCoordinatePositionerBase::ComponentScope::getSymbolValue (con
         case RelativeCoordinate::StandardStrings::height: return Expression ((double) component.getHeight());
         case RelativeCoordinate::StandardStrings::right:  return Expression ((double) component.getRight());
         case RelativeCoordinate::StandardStrings::bottom: return Expression ((double) component.getBottom());
+        case RelativeCoordinate::StandardStrings::parent:
+        case RelativeCoordinate::StandardStrings::unknown:
         default: break;
     }
 
@@ -113,7 +131,7 @@ Expression RelativeCoordinatePositionerBase::ComponentScope::getSymbolValue (con
     {
         MarkerList* list;
 
-        if (const MarkerList::Marker* const marker = MarkerListScope::findMarker (*parent, symbol, list))
+        if (auto* marker = MarkerListScope::findMarker (*parent, symbol, list))
         {
             MarkerListScope scope (*parent);
             return Expression (marker->position.getExpression().evaluate (scope));
@@ -125,9 +143,9 @@ Expression RelativeCoordinatePositionerBase::ComponentScope::getSymbolValue (con
 
 void RelativeCoordinatePositionerBase::ComponentScope::visitRelativeScope (const String& scopeName, Visitor& visitor) const
 {
-    if (Component* const targetComp = (scopeName == RelativeCoordinate::Strings::parent)
-                                           ? component.getParentComponent()
-                                           : findSiblingComponent (scopeName))
+    if (auto* targetComp = (scopeName == RelativeCoordinate::Strings::parent)
+                               ? component.getParentComponent()
+                               : findSiblingComponent (scopeName))
         visitor.visit (ComponentScope (*targetComp));
     else
         Expression::Scope::visitRelativeScope (scopeName, visitor);
@@ -147,7 +165,7 @@ Component* RelativeCoordinatePositionerBase::ComponentScope::findSiblingComponen
 }
 
 //==============================================================================
-class RelativeCoordinatePositionerBase::DependencyFinderScope  : public ComponentScope
+class RelativeCoordinatePositionerBase::DependencyFinderScope final : public ComponentScope
 {
 public:
     DependencyFinderScope (Component& comp, RelativeCoordinatePositionerBase& p, bool& result)
@@ -170,8 +188,10 @@ public:
                 positioner.registerComponentListener (component);
                 break;
 
+            case RelativeCoordinate::StandardStrings::parent:
+            case RelativeCoordinate::StandardStrings::unknown:
             default:
-                if (Component* const parent = component.getParentComponent())
+                if (auto* parent = component.getParentComponent())
                 {
                     MarkerList* list;
 
@@ -181,9 +201,13 @@ public:
                     }
                     else
                     {
-                        // The marker we want doesn't exist, so watch all lists in case they change and the marker appears later..
-                        positioner.registerMarkerListListener (parent->getMarkers (true));
-                        positioner.registerMarkerListListener (parent->getMarkers (false));
+                        // The marker we want doesn't exist, so watch all lists in case they change and the marker appears later.
+                        if (auto* mlh = dynamic_cast<MarkerList::MarkerListHolder*> (parent))
+                        {
+                            positioner.registerMarkerListListener (mlh->getMarkers (true));
+                            positioner.registerMarkerListListener (mlh->getMarkers (false));
+                        }
+
                         ok = false;
                     }
                 }
@@ -203,7 +227,7 @@ public:
         }
         else
         {
-            // The named component doesn't exist, so we'll watch the parent for changes in case it appears later..
+            // The named component doesn't exist, so we'll watch the parent for changes in case it appears later.
             if (Component* const parent = component.getParentComponent())
                 positioner.registerComponentListener (*parent);
 
@@ -215,8 +239,6 @@ public:
 private:
     RelativeCoordinatePositionerBase& positioner;
     bool& ok;
-
-    JUCE_DECLARE_NON_COPYABLE (DependencyFinderScope)
 };
 
 //==============================================================================
@@ -310,11 +332,13 @@ void RelativeCoordinatePositionerBase::registerMarkerListListener (MarkerList* c
 void RelativeCoordinatePositionerBase::unregisterListeners()
 {
     for (int i = sourceComponents.size(); --i >= 0;)
-        sourceComponents.getUnchecked(i)->removeComponentListener (this);
+        sourceComponents.getUnchecked (i)->removeComponentListener (this);
 
     for (int i = sourceMarkerLists.size(); --i >= 0;)
-        sourceMarkerLists.getUnchecked(i)->removeListener (this);
+        sourceMarkerLists.getUnchecked (i)->removeListener (this);
 
     sourceComponents.clear();
     sourceMarkerLists.clear();
 }
+
+} // namespace juce

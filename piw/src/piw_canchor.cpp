@@ -56,7 +56,21 @@ piw::canchor_t::impl_t::impl_t(): piw::client_t(PLG_CLIENT_SYNC)
 
 piw::canchor_t::impl_t::~impl_t()
 {
-    if(client_.isvalid() && client_->open()) client_->close_client();
+    if(client_.isvalid() && client_->open())
+    {
+        // When Python's garbage collector deletes the anchor, it may already have
+        // cleared a client written in Python, whose close_client then fails.  An
+        // exception which leaves a destructor ends the program.
+        try
+        {
+            client_->close_client();
+        }
+        catch(...)
+        {
+            client_->piw::client_t::close_client();
+        }
+    }
+
     close_client();
     tracked_invalidate();
 }

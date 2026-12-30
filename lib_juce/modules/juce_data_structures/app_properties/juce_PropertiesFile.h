@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_PROPERTIESFILE_H_INCLUDED
-#define JUCE_PROPERTIESFILE_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /** Wrapper on a file that stores a list of key/value data pairs.
@@ -39,6 +48,8 @@
     with it, and these will be signalled when a value changes.
 
     @see PropertySet
+
+    @tags{DataStructures}
 */
 class JUCE_API  PropertiesFile  : public PropertySet,
                                   public ChangeBroadcaster,
@@ -54,6 +65,7 @@ public:
     };
 
     //==============================================================================
+    /** Structure describing properties file options */
     struct JUCE_API  Options
     {
         /** Creates an empty Options structure.
@@ -67,7 +79,11 @@ public:
 
         /** The suffix to use for your properties file.
             It doesn't really matter what this is - you may want to use ".settings" or
-            ".properties" or something.
+            ".properties" or something. If the suffix includes the prefixing dot (for example
+            ".settings") then the suffix of applicationName will be replaced with your suffix
+            ("MyApp.exe" -> "MyApp.settings"). If your filenameSuffix does NOT include the dot,
+            then the suffix will be appended to the applicationName ("MyApp.exe" ->
+            "MyApp.exe.settings").
         */
         String filenameSuffix;
 
@@ -90,7 +106,7 @@ public:
 
             If your app needs to load settings files that were created by older versions of juce and
             you want to maintain backwards-compatibility, then you can set this to "Preferences".
-            But.. for better Apple-compliance, the recommended approach would be to write some code that
+            But, for better Apple-compliance, the recommended approach would be to write some code that
             finds your old settings files in ~/Library/Preferences, moves them to ~/Library/Application Support,
             and then uses the new path.
         */
@@ -172,7 +188,7 @@ public:
     /** Destructor.
         When deleted, the file will first call saveIfNeeded() to flush any changes to disk.
     */
-    ~PropertiesFile();
+    ~PropertiesFile() override;
 
     //==============================================================================
     /** Returns true if this file was created from a valid (or non-existent) file.
@@ -229,9 +245,9 @@ private:
     //==============================================================================
     File file;
     Options options;
-    bool loadedOk, needsWriting;
+    bool loadedOk = false, needsWriting = false;
 
-    typedef const ScopedPointer<InterProcessLock::ScopedLockType> ProcessScopedLock;
+    using ProcessScopedLock = const std::unique_ptr<InterProcessLock::ScopedLockType>;
     InterProcessLock::ScopedLockType* createProcessLock() const;
 
     void timerCallback() override;
@@ -240,8 +256,9 @@ private:
     bool loadAsXml();
     bool loadAsBinary();
     bool loadAsBinary (InputStream&);
+    bool writeToStream (OutputStream&);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PropertiesFile)
 };
 
-#endif   // JUCE_PROPERTIESFILE_H_INCLUDED
+} // namespace juce

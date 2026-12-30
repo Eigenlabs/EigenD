@@ -1,40 +1,50 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_PLUGINLISTCOMPONENT_H_INCLUDED
-#define JUCE_PLUGINLISTCOMPONENT_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
     A component displaying a list of plugins, with options to scan for them,
     add, remove and sort them.
+
+    @tags{Audio}
 */
 class JUCE_API  PluginListComponent   : public Component,
                                         public FileDragAndDropTarget,
-                                        private ChangeListener,
-                                        private ButtonListener  // (can't use Button::Listener due to idiotic VC2005 bug)
+                                        private ChangeListener
 {
 public:
     //==============================================================================
@@ -47,20 +57,32 @@ public:
     PluginListComponent (AudioPluginFormatManager& formatManager,
                          KnownPluginList& listToRepresent,
                          const File& deadMansPedalFile,
-                         PropertiesFile* propertiesToUse);
+                         PropertiesFile* propertiesToUse,
+                         bool allowPluginsWhichRequireAsynchronousInstantiation = false);
 
     /** Destructor. */
-    ~PluginListComponent();
+    ~PluginListComponent() override;
 
     /** Changes the text in the panel's options button. */
     void setOptionsButtonText (const String& newText);
+
+    /** Returns a pop-up menu that contains all the options for scanning and updating the list. */
+    PopupMenu createOptionsMenu();
+
+    /** Returns a menu that can be shown if a row is right-clicked, containing actions
+        like "remove plugin" or "show folder" etc.
+    */
+    PopupMenu createMenuForRow (int rowNumber);
 
     /** Changes the text in the progress dialog box that is shown when scanning. */
     void setScanDialogText (const String& textForProgressWindowTitle,
                             const String& textForProgressWindowDescription);
 
     /** Sets how many threads to simultaneously scan for plugins.
-        If this is 0, then all scanning happens on the message thread (this is the default)
+        If this is 0, then all scanning happens on the message thread (this is the default when
+        allowPluginsWhichRequireAsynchronousInstantiation is false). If
+        allowPluginsWhichRequireAsynchronousInstantiation is true then numThreads must not
+        be zero (it is one by default).
     */
     void setNumberOfThreadsForScanning (int numThreads);
 
@@ -73,6 +95,11 @@ public:
     /** Triggers an asynchronous scan for the given format. */
     void scanFor (AudioPluginFormat&);
 
+    /** Triggers an asynchronous scan for the given format and scans only the given files or identifiers.
+        @see AudioPluginFormat::searchPathsForPlugins
+    */
+    void scanFor (AudioPluginFormat&, const StringArray& filesOrIdentifiersToScan);
+
     /** Returns true if there's currently a scan in progress. */
     bool isScanning() const noexcept;
 
@@ -82,10 +109,18 @@ public:
     /** Sets a custom table model to be used.
         This will take ownership of the model and delete it when no longer needed.
      */
-    void setTableModel (TableListBoxModel* model);
+    void setTableModel (TableListBoxModel*);
 
     /** Returns the table used to display the plugin list. */
     TableListBox& getTableListBox() noexcept            { return table; }
+
+    /** Returns the button used to display the options menu - you can make this invisible
+        if you want to hide it and use some other method for showing the menu.
+    */
+    TextButton& getOptionsButton()                      { return optionsButton; }
+
+    /** @internal */
+    void resized() override;
 
 private:
     //==============================================================================
@@ -96,33 +131,27 @@ private:
     TextButton optionsButton;
     PropertiesFile* propertiesToUse;
     String dialogTitle, dialogText;
+    bool allowAsync;
     int numThreads;
 
     class TableModel;
-    ScopedPointer<TableListBoxModel> tableModel;
+    std::unique_ptr<TableListBoxModel> tableModel;
 
     class Scanner;
-    friend class Scanner;
-    friend struct ContainerDeletePolicy<Scanner>;
-    ScopedPointer<Scanner> currentScanner;
+    std::shared_ptr<Scanner> currentScanner;
 
-    void scanFinished (const StringArray&);
-    static void optionsMenuStaticCallback (int, PluginListComponent*);
-    void optionsMenuCallback (int);
+    ScopedMessageBox messageBox;
+
+    void scanFinished (const StringArray&, const std::vector<String>&);
     void updateList();
-    void showSelectedFolder();
-    bool canShowSelectedFolder() const;
     void removeMissingPlugins();
     void removePluginItem (int index);
 
-    void resized() override;
     bool isInterestedInFileDrag (const StringArray&) override;
     void filesDropped (const StringArray&, int, int) override;
-    void buttonClicked (Button*) override;
     void changeListenerCallback (ChangeBroadcaster*) override;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginListComponent)
 };
 
-
-#endif   // JUCE_PLUGINLISTCOMPONENT_H_INCLUDED
+} // namespace juce

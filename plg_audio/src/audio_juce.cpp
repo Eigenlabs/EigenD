@@ -35,6 +35,8 @@
 #include "AudioDialogComponent.h"
 
 #define MAX_CHANNEL 64
+#define MAX_STALLED 50 // fast timer ticks, 10 ms each
+#define MAX_REOPEN 4
 
 namespace
 {
@@ -142,9 +144,9 @@ namespace pi_audio
         impl_t(const piw::cookie_t &o, piw::clockdomain_ctl_t *d, const std::string &dn, pi_audio::audioctl_t *del);
         ~impl_t();
 
-        void audioDeviceIOCallback (const float** inputChannelData, int numInputChannels, float** outputChannelData, int numOutputChannels, int numSamples);
-        void audioDeviceAboutToStart (juce::AudioIODevice* device) {}
-        void audioDeviceStopped() {}
+        void audioDeviceIOCallbackWithContext (const float *const *inputChannelData, int numInputChannels, float *const *outputChannelData, int numOutputChannels, int numSamples, const juce::AudioIODeviceCallbackContext &context) override;
+        void audioDeviceAboutToStart (juce::AudioIODevice* device) override;
+        void audioDeviceStopped() override {}
         void enumerate();
         void enable_callbacks(bool e);
         unsigned numdevices();
@@ -155,21 +157,23 @@ namespace pi_audio
         void refresh_gui();
         void refresh_host();
 
-        void set_clock(bct_clocksink_t *);
-        void set_latency(unsigned l) {}
-        void wire_closed();
+        void set_clock(bct_clocksink_t *) override;
+        void set_latency(unsigned l) override {}
+        void wire_closed() override;
         void wire_latency() {}
-        piw::wire_t *wire_create(const piw::event_data_source_t &es);
-        void event_start(unsigned seq,const piw::data_nb_t &id, const piw::xevent_data_buffer_t &ei);
-        bool event_end(unsigned long long t);
-        void event_buffer_reset(unsigned sig,unsigned long long t,const piw::dataqueue_t &o,const piw::dataqueue_t &n);
+        piw::wire_t *wire_create(const piw::event_data_source_t &es) override;
+        void event_start(unsigned seq,const piw::data_nb_t &id, const piw::xevent_data_buffer_t &ei) override;
+        bool event_end(unsigned long long t) override;
+        void event_buffer_reset(unsigned sig,unsigned long long t,const piw::dataqueue_t &o,const piw::dataqueue_t &n) override;
 
         void notify(bool hcb, bool wcb, const juce::String &uid, unsigned long sr, unsigned bs);
         bool open_device(const juce::String &uid,unsigned long sr, unsigned bs);
+        juce::String try_device(juce::AudioIODeviceType *t, const juce::String &uid, const juce::String &odn, const juce::String &idn, unsigned long sr, unsigned bs);
+        unsigned long choose_sample_rate(unsigned long requested);
         void close_device();
-        void thing_dequeue_fast(const piw::data_nb_t &);
-        void thing_trigger_slow();
-        void thing_timer_fast();
+        void thing_dequeue_fast(const piw::data_nb_t &) override;
+        void thing_trigger_slow() override;
+        void thing_timer_fast() override;
 
         juce::String find_name(juce::AudioIODevice *t);
         juce::AudioIODeviceType *find_type(const juce::String &t);
@@ -202,9 +206,13 @@ namespace pi_audio
         std::vector<juce::String> devices_;
         std::map<juce::String,juce::AudioIODeviceType *> types_;
         juce::AudioIODevice *device_;
+        juce::String open_error_;
+        unsigned device_bs_;
+        unsigned long device_sr_;
+        unsigned stalled_;
         piw::window_t settings_window_;
         SettingsDialog *settings_;
-        std::auto_ptr<audio_output_t> audio_output_;
+        std::unique_ptr<audio_output_t> audio_output_;
         pic::lckmap_t<unsigned,bool>::nbtype audio_outputs_state_;
         bool runaway_;
     };
@@ -362,7 +370,7 @@ void AudioDialogComponent::raw_refresh_types()
     juce::AudioIODevice *device = root->device_;
     int j;
 
-    getTypeChooser()->clear(true);
+    getTypeChooser()->clear(dontSendNotification);
 
     for(ti=root->types_.begin(),j=1; ti!=root->types_.end(); ti++,j++)
     {
@@ -370,7 +378,7 @@ void AudioDialogComponent::raw_refresh_types()
 
         if(device && device->getTypeName()==ti->second->getTypeName())
         {
-            getTypeChooser()->setSelectedId(j,true);
+            getTypeChooser()->setSelectedId(j,dontSendNotification);
         }
     }
 }
@@ -380,9 +388,9 @@ void AudioDialogComponent::raw_refresh_devices()
     pi_audio::audioctl_t::impl_t *root = settings_->root_;
     juce::AudioIODevice *device = root->device_;
 
-    getDeviceChooser()->clear(true);
+    getDeviceChooser()->clear(dontSendNotification);
     getDeviceChooser()->addItem("None",1);
-    getDeviceChooser()->setSelectedId(1,true);
+    getDeviceChooser()->setSelectedId(1,dontSendNotification);
 
     int dti = getTypeChooser()->getSelectedItemIndex();
 
@@ -411,7 +419,7 @@ void AudioDialogComponent::raw_refresh_devices()
 
         if(device && device->getTypeName()==dt->getTypeName() && device->getName()==dn)
         {
-            getDeviceChooser()->setSelectedId(j+2,true);
+            getDeviceChooser()->setSelectedId(j+2,dontSendNotification);
         }
     }
 
@@ -422,7 +430,7 @@ void AudioDialogComponent::raw_refresh_rates()
     pi_audio::audioctl_t::impl_t *root = settings_->root_;
     juce::AudioIODevice *device = root->device_;
 
-    getRateChooser()->clear(true);
+    getRateChooser()->clear(dontSendNotification);
 
     if(!device)
     {
@@ -430,6 +438,7 @@ void AudioDialogComponent::raw_refresh_rates()
     }
 
     int cr = device->getCurrentSampleRate();
+    bool cok = false;
 
     Array<double> asr = device->getAvailableSampleRates();
     for(int j=0;j<asr.size();j++)
@@ -442,9 +451,16 @@ void AudioDialogComponent::raw_refresh_rates()
 
             if(r==cr)
             {
-                getRateChooser()->setSelectedId(r,true);
+                getRateChooser()->setSelectedId(r,dontSendNotification);
+                cok = true;
             }
         }
+    }
+
+    if(!cok && cr>0)
+    {
+        getRateChooser()->addItem(juce::String(cr),cr);
+        getRateChooser()->setSelectedId(cr,dontSendNotification);
     }
 }
 
@@ -453,13 +469,14 @@ void AudioDialogComponent::raw_refresh_sizes()
     pi_audio::audioctl_t::impl_t *root = settings_->root_;
     juce::AudioIODevice *device = root->device_;
 
-    getBufferChooser()->clear(true);
+    getBufferChooser()->clear(dontSendNotification);
 
     if(!device)
     {
         return;
     }
 
+    // the size EigenD is really running at, even if it isn't one we'd offer
     int cs = device->getCurrentBufferSizeSamples();
     pic::logmsg() << "current size is " << cs;
     bool cok = false;
@@ -483,16 +500,16 @@ void AudioDialogComponent::raw_refresh_sizes()
 
             if(b==cs)
             {
-                getBufferChooser()->setSelectedId(b,true);
+                getBufferChooser()->setSelectedId(b,dontSendNotification);
                 cok = true;
             }
         }
     }
 
-    if(!cok)
+    if(!cok && cs>0)
     {
         getBufferChooser()->addItem(juce::String(cs),cs);
-        getBufferChooser()->setSelectedId(cs,true);
+        getBufferChooser()->setSelectedId(cs,dontSendNotification);
     }
 }
 
@@ -513,10 +530,27 @@ void AudioDialogComponent::raw_refresh_control()
 
 void AudioDialogComponent::raw_open_device(const juce::String &uid,unsigned long sr, unsigned bs)
 {
-    if(settings_ && settings_->root_)
+    pi_audio::audioctl_t::impl_t *root = settings_->root_;
+    juce::AudioIODevice *device = root->device_;
+
+    juce::String old_uid = root->get_uid();
+    unsigned long old_sr = device ? device->getCurrentSampleRate() : 0;
+    unsigned old_bs = device ? device->getCurrentBufferSizeSamples() : 0;
+
+    if(!root->open_device(uid, sr, bs))
     {
-        settings_->root_->open_device(uid, sr, bs);
+        juce::String error = root->open_error_;
+
+        // carry on with the device that was working
+        if(device)
+        {
+            root->open_device(old_uid, old_sr, old_bs);
+        }
+
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Audio Settings","EigenD could not use "+uid.fromFirstOccurrenceOf("/",false,false)+".\n\n"+error,"Ok",this);
     }
+
+    raw_refresh();
 }
 
 void AudioDialogComponent::buttonClicked(Button* buttonThatWasClicked)
@@ -545,6 +579,13 @@ void AudioDialogComponent::buttonClicked(Button* buttonThatWasClicked)
         if(dti>=0 && dni>0)
         {
             juce::String uid = getTypeChooser()->getItemText(dti)+"/"+getDeviceChooser()->getItemText(dni);
+
+            // only the usual rates can be saved, others are chosen on opening
+            if(!filter_sample_rate(sr))
+            {
+                sr = 0;
+            }
+
             root->delegate_->device_changed(uid.toUTF8(),sr,bs);
         }
 
@@ -574,10 +615,11 @@ void AudioDialogComponent::comboBoxChanged(ComboBox* comboBoxThatHasChanged)
             juce::String uid = getTypeChooser()->getItemText(dti)+"/"+getDeviceChooser()->getItemText(dni);
             open_device(uid,0,0);
         }
+        else
+        {
+            refresh();
+        }
 
-        refresh_rates();
-        refresh_sizes();
-        refresh_control();
         return;
     }
 
@@ -588,7 +630,6 @@ void AudioDialogComponent::comboBoxChanged(ComboBox* comboBoxThatHasChanged)
             unsigned long sr = getRateChooser()->getSelectedId();
             unsigned bs = getBufferChooser()->getSelectedId();
             open_device(root->get_uid(),sr,bs);
-            refresh_sizes();
         }
         
         return;
@@ -705,6 +746,9 @@ pi_audio::audioctl_t::impl_t::impl_t(const piw::cookie_t &o, piw::clockdomain_ct
     resetdropout_(0),
     enabled_(0),
     device_(0),
+    device_bs_(0),
+    device_sr_(0),
+    stalled_(0),
     settings_(0),
     audio_output_(new audio_output_t(this, o))
 {
@@ -714,7 +758,7 @@ pi_audio::audioctl_t::impl_t::impl_t(const piw::cookie_t &o, piw::clockdomain_ct
     add_type("Core Audio",juce::AudioIODeviceType::createAudioIODeviceType_CoreAudio());
     add_type("ALSA",juce::AudioIODeviceType::createAudioIODeviceType_ALSA());
     add_type("Jack",juce::AudioIODeviceType::createAudioIODeviceType_JACK());
-    add_type("DirectX 10",juce::AudioIODeviceType::createAudioIODeviceType_WASAPI(false));
+    add_type("DirectX 10",juce::AudioIODeviceType::createAudioIODeviceType_WASAPI(juce::WASAPIDeviceMode::shared));
     add_type("ASIO",juce::AudioIODeviceType::createAudioIODeviceType_ASIO());
     //add_type("DirectX 9",juce::AudioIODeviceType::createAudioIODeviceType_DirectSound());
 
@@ -844,8 +888,20 @@ void pi_audio::audioctl_t::impl_t::thing_timer_fast()
 {
     if(device_ && running_ && !changing_)
     {
-        if(!device_->isOpen() || !device_->isPlaying() || runaway_)
+        // JUCE stops and starts the device itself when its settings change, so
+        // only step in when it stays stopped
+        if(device_->isOpen() && device_->isPlaying())
         {
+            stalled_ = 0;
+        }
+        else
+        {
+            stalled_++;
+        }
+
+        if(stalled_ > MAX_STALLED || runaway_)
+        {
+            stalled_ = 0;
             pic::logmsg() << "output device stalled";
             running_ = false;
             trigger_slow();
@@ -876,7 +932,7 @@ bool pi_audio::audioctl_t::impl_t::open_device(const juce::String &requested_uid
         uid = default_uid();
     }
 
-    juce::String dt,odn,idn,e;
+    juce::String dt,odn,idn;
     unsigned bs = requested_bs;
     unsigned long sr = requested_sr;
     int i;
@@ -900,13 +956,14 @@ bool pi_audio::audioctl_t::impl_t::open_device(const juce::String &requested_uid
         pic::logmsg() << "invalid device type: " << dt << " using default";
 
         dt = default_uid();
-        odn = juce::String::empty;
+        odn = juce::String();
 
         t = find_type(dt);
 
         if(!t)
         {
             pic::logmsg() << "invalid device type: " << dt;
+            open_error_ = "There is no audio system of this type.";
             return false;
         }
     }
@@ -917,6 +974,7 @@ bool pi_audio::audioctl_t::impl_t::open_device(const juce::String &requested_uid
     if(d.size()==0)
     {
         pic::logmsg() << "no devices of type: " << dt;
+        open_error_ = "There are no output devices.";
         return false;
     }
 
@@ -931,6 +989,77 @@ bool pi_audio::audioctl_t::impl_t::open_device(const juce::String &requested_uid
 
     uid = dt+"/"+odn;
 
+    open_error_ = try_device(t,uid,odn,idn,sr,bs);
+
+    if(!open_error_.isEmpty() && t->getDeviceNames(true).contains(idn))
+    {
+        // the inputs can limit the sample rates, or fail to open. Sound matters more.
+        pic::logmsg() << "can't open " << uid << " with its inputs: " << open_error_ << ", trying without";
+        close_device();
+        open_error_ = try_device(t,uid,odn,juce::String(),sr,bs);
+    }
+
+    if(!open_error_.isEmpty())
+    {
+        close_device();
+        pic::logmsg() << "warning: cannot open output device " << uid << ": " << open_error_;
+        return false;
+    }
+
+    return true;
+}
+
+unsigned long pi_audio::audioctl_t::impl_t::choose_sample_rate(unsigned long requested)
+{
+    Array<double> asr = device_->getAvailableSampleRates();
+    unsigned long current = device_->getCurrentSampleRate();
+    unsigned long first = 0;
+    bool current_ok = false;
+
+    for(int i=0;i<asr.size();i++)
+    {
+        unsigned long r = asr[i];
+
+        if(filter_sample_rate(r))
+        {
+            if(r==requested)
+            {
+                return r;
+            }
+
+            if(r==current)
+            {
+                current_ok = true;
+            }
+
+            if(!first)
+            {
+                first = r;
+            }
+        }
+    }
+
+    if(requested)
+    {
+        pic::logmsg() << "sample rate " << requested << " is not available";
+    }
+
+    if(current_ok)
+    {
+        return current;
+    }
+
+    if(first)
+    {
+        return first;
+    }
+
+    // none of the usual rates. Better to run at an odd one than not at all
+    return asr.size() ? (unsigned long)asr[0] : 0;
+}
+
+juce::String pi_audio::audioctl_t::impl_t::try_device(juce::AudioIODeviceType *t, const juce::String &uid, const juce::String &odn, const juce::String &idn, unsigned long requested_sr, unsigned requested_bs)
+{
     if(!device_ || current_uid_ != uid)
     {
         close_device();
@@ -938,42 +1067,22 @@ bool pi_audio::audioctl_t::impl_t::open_device(const juce::String &requested_uid
 
         if(!device_)
         {
-            pic::logmsg() << "Can't create device";
-            return false;
+            return "The device could not be found.";
         }
 
         current_uid_ = uid;
     }
 
-    bool sok=false;
+    changing_ = true;
 
-    Array<double> asr = device_->getAvailableSampleRates();
-    for(i=0;i<asr.size();i++)
+    unsigned long sr = choose_sample_rate(requested_sr);
+
+    if(!sr)
     {
-        if(filter_sample_rate(asr[i]))
-        {
-            unsigned long dsr = asr[i];
-
-            if(!sr)
-            {
-                sr=dsr;
-            }
-
-            if(dsr==sr)
-            {
-                sok=true;
-                break;
-            }
-        }
+        return "It has no usable sample rate.";
     }
 
-    if(!sok)
-    {
-        close_device();
-        pic::logmsg() << "No Supported Sample rates";
-        return false;
-    }
-
+    juce::String e;
     juce::BigInteger oc;
     juce::BigInteger ic;
     juce::StringArray ocn = device_->getOutputChannelNames();
@@ -981,30 +1090,22 @@ bool pi_audio::audioctl_t::impl_t::open_device(const juce::String &requested_uid
     oc.setRange(0,ocn.size(),true);
     ic.setRange(0,icn.size(),true);
 
-    delegate_->available_channels_changed(ocn.size(),icn.size());
-
     if(sr != device_->getCurrentSampleRate())
     {
+        // the default buffer size can depend on the sample rate
         e = device_->open(ic,oc,sr,0);
 
         if(!e.isEmpty())
         {
-            close_device();
-            pic::logmsg() << "warning: cannot open output device " << uid << " sr=" << sr << " bs=" << 0 << ": "<< e;
-            return false;
+            return e;
         }
     }
 
-
-    if(!bs)
-    {
-        bs = device_->getDefaultBufferSize();
-    }
-
-    float req_sr = sr;
+    unsigned bs = requested_bs ? requested_bs : device_->getDefaultBufferSize();
+    unsigned long req_sr = sr;
     unsigned req_bs = bs;
 
-    while(true)
+    for(unsigned i=0; i<MAX_REOPEN; ++i)
     {
         device_->close();
 
@@ -1012,13 +1113,10 @@ bool pi_audio::audioctl_t::impl_t::open_device(const juce::String &requested_uid
 
         if(!e.isEmpty())
         {
-            close_device();
-            pic::logmsg() << "warning: cannot open output device " << uid << " sr=" << sr << " bs=" << bs << ": "<< e;
-            return false;
+            return e;
         }
 
-
-        float new_sr = device_->getCurrentSampleRate();
+        unsigned long new_sr = device_->getCurrentSampleRate();
         unsigned new_bs = device_->getCurrentBufferSizeSamples();
 
         if(new_sr == sr && new_bs == bs)
@@ -1030,15 +1128,50 @@ bool pi_audio::audioctl_t::impl_t::open_device(const juce::String &requested_uid
         sr = new_sr;
     }
 
-    set_details(bs,sr);
+    if(!bs || !sr)
+    {
+        return "It did not report a buffer size.";
+    }
+
+    delegate_->available_channels_changed(ocn.size(),icn.size());
+
     runaway_ = false;
-    device_->start(this);
+    stalled_ = 0;
+    device_->start(this); // sets the clock details, in audioDeviceAboutToStart
     changing_ = false;
     running_ = true;
 
-    pic::logmsg() << "opened " << std::string(current_uid_.getCharPointer()) << " sr=" << sr << ':' << req_sr << " bs=" << bs << ':' << req_bs << " out channels=" << ocn.size() << " in channels=" << icn.size();
+    pic::logmsg() << "opened " << std::string(current_uid_.getCharPointer()) << " sr=" << device_sr_ << ':' << req_sr << " bs=" << device_bs_ << ':' << req_bs << " out channels=" << ocn.size() << " in channels=" << icn.size();
 
-    return true;
+    return juce::String();
+}
+
+void pi_audio::audioctl_t::impl_t::audioDeviceAboutToStart(juce::AudioIODevice *device)
+{
+    // JUCE also calls this when it restarts the device by itself, because the
+    // device changed its buffer size or sample rate. Everything that makes sound
+    // has to follow, as blocks of the wrong size can't be played.
+    unsigned bs = device->getCurrentBufferSizeSamples();
+    unsigned long sr = device->getCurrentSampleRate();
+
+    if(bs == device_bs_ && sr == device_sr_)
+    {
+        return;
+    }
+
+    pic::logmsg() << "audio running at sr=" << sr << " bs=" << bs;
+
+    device_bs_ = bs;
+    device_sr_ = sr;
+
+    // plugins are reopened for the new details, which can take seconds
+    bool was_changing = changing_;
+    changing_ = true;
+    set_details(bs,sr);
+    stalled_ = 0;
+    changing_ = was_changing;
+
+    refresh_gui();
 }
 
 static int set_output_channels__(void *self_, void *channels_)
@@ -1070,7 +1203,7 @@ void pi_audio::audioctl_t::impl_t::enable_callbacks(bool e)
     }
 }
 
-void pi_audio::audioctl_t::impl_t::audioDeviceIOCallback(const float** inputChannelData, int numInputChannels, float** outputChannelData, int numOutputChannels, int numSamples)
+void pi_audio::audioctl_t::impl_t::audioDeviceIOCallbackWithContext(const float *const *inputChannelData, int numInputChannels, float *const *outputChannelData, int numOutputChannels, int numSamples, const juce::AudioIODeviceCallbackContext &)
 {
     int ii=0,ij=0;
     bool dropout=false;
@@ -1095,9 +1228,14 @@ void pi_audio::audioctl_t::impl_t::audioDeviceIOCallback(const float** inputChan
             {
                 memcpy(outputChannelData[ii],d.as_array(),numSamples*sizeof(float));
             }
-            else if(iterator_.isvalid())
+            else
             {
-                dropout=true;
+                memset(outputChannelData[ii],0,numSamples*sizeof(float));
+
+                if(iterator_.isvalid())
+                {
+                    dropout=true;
+                }
             }
         }
         else
@@ -1107,6 +1245,14 @@ void pi_audio::audioctl_t::impl_t::audioDeviceIOCallback(const float** inputChan
 
         ii++;
         ij++;
+    }
+
+    for(; ii<numOutputChannels; ++ii)
+    {
+        if(outputChannelData[ii])
+        {
+            memset(outputChannelData[ii],0,numSamples*sizeof(float));
+        }
     }
 
     int oi=0;
@@ -1130,10 +1276,10 @@ void pi_audio::audioctl_t::impl_t::audioDeviceIOCallback(const float** inputChan
         oi++;
     }
 
-    long *dp;
-    piw::data_nb_t d = ctx_.allocate_host(t,1,0,0,BCTVTYPE_INT,sizeof(long),(unsigned char **)&dp,0,0);
+    int32_t *dp;
+    piw::data_nb_t d = ctx_.allocate_host(t,1,0,0,BCTVTYPE_INT,sizeof(int32_t),(unsigned char **)&dp,0,0);
     long long us = pic_microtime();
-    *dp=(long)(us-last_time_);//(lok?0:2)|(rok?0:1);
+    *dp=(int32_t)(us-last_time_);//(lok?0:2)|(rok?0:1);
     last_time_ = us;
 
     /*
@@ -1198,6 +1344,8 @@ void pi_audio::audioctl_t::impl_t::close_device()
         delete device_;
         device_=0;
         current_uid_ = "";
+        changing_=false;
+        running_=false;
     }
 }
 

@@ -1,62 +1,86 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-static SpinLock deletedAtShutdownLock;
+namespace juce
+{
+
+static SpinLock deletedAtShutdownLock; // use a spin lock because it can be statically initialised
+
+static Array<DeletedAtShutdown*>& getDeletedAtShutdownObjects()
+{
+    static Array<DeletedAtShutdown*> objects;
+    return objects;
+}
 
 DeletedAtShutdown::DeletedAtShutdown()
 {
     const SpinLock::ScopedLockType sl (deletedAtShutdownLock);
-    getObjects().add (this);
+    getDeletedAtShutdownObjects().add (this);
 }
 
 DeletedAtShutdown::~DeletedAtShutdown()
 {
     const SpinLock::ScopedLockType sl (deletedAtShutdownLock);
-    getObjects().removeFirstMatchingValue (this);
+    getDeletedAtShutdownObjects().removeFirstMatchingValue (this);
 }
+
+// Disable unreachable code warning, in case the compiler manages to figure out that
+// you have no classes of DeletedAtShutdown that could throw an exception in their destructor.
+JUCE_BEGIN_IGNORE_WARNINGS_MSVC (4702)
 
 void DeletedAtShutdown::deleteAll()
 {
     // make a local copy of the array, so it can't get into a loop if something
     // creates another DeletedAtShutdown object during its destructor.
-    Array <DeletedAtShutdown*> localCopy;
+    Array<DeletedAtShutdown*> localCopy;
 
     {
         const SpinLock::ScopedLockType sl (deletedAtShutdownLock);
-        localCopy = getObjects();
+        localCopy = getDeletedAtShutdownObjects();
     }
 
     for (int i = localCopy.size(); --i >= 0;)
     {
         JUCE_TRY
         {
-            DeletedAtShutdown* deletee = localCopy.getUnchecked(i);
+            auto* deletee = localCopy.getUnchecked (i);
 
-            // double-check that it's not already been deleted during another object's destructor.
+            // double-check that it's not already been deleted during another object's destructor
             {
                 const SpinLock::ScopedLockType sl (deletedAtShutdownLock);
-                if (! getObjects().contains (deletee))
+
+                if (! getDeletedAtShutdownObjects().contains (deletee))
                     deletee = nullptr;
             }
 
@@ -65,15 +89,13 @@ void DeletedAtShutdown::deleteAll()
         JUCE_CATCH_EXCEPTION
     }
 
-    // if no objects got re-created during shutdown, this should have been emptied by their
-    // destructors
-    jassert (getObjects().size() == 0);
+    // if this fails, then it's likely that some new DeletedAtShutdown objects were
+    // created while executing the destructors of the other ones.
+    jassert (getDeletedAtShutdownObjects().isEmpty());
 
-    getObjects().clear(); // just to make sure the array doesn't have any memory still allocated
+    getDeletedAtShutdownObjects().clear(); // just to make sure the array doesn't have any memory still allocated
 }
 
-Array <DeletedAtShutdown*>& DeletedAtShutdown::getObjects()
-{
-    static Array <DeletedAtShutdown*> objects;
-    return objects;
-}
+JUCE_END_IGNORE_WARNINGS_MSVC
+
+} // namespace juce

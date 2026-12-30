@@ -1,41 +1,46 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
+namespace juce
+{
+
 class GZIPCompressorOutputStream::GZIPCompressorHelper
 {
 public:
-    GZIPCompressorHelper (const int compressionLevel, const int windowBits)
-        : compLevel ((compressionLevel < 0 || compressionLevel > 9) ? -1 : compressionLevel),
-          isFirstDeflate (true),
-          streamIsValid (false),
-          finished (false)
+    GZIPCompressorHelper (int compressionLevel, int windowBits)
+        : compLevel ((compressionLevel < 0 || compressionLevel > 9) ? -1 : compressionLevel)
     {
-        using namespace zlibNamespace;
         zerostruct (stream);
 
         streamIsValid = (deflateInit2 (&stream, compLevel, Z_DEFLATED,
@@ -46,7 +51,7 @@ public:
     ~GZIPCompressorHelper()
     {
         if (streamIsValid)
-            zlibNamespace::deflateEnd (&stream);
+            deflateEnd (&stream);
     }
 
     bool write (const uint8* data, size_t dataSize, OutputStream& out)
@@ -74,36 +79,34 @@ public:
 private:
     enum { strategy = 0 };
 
-    zlibNamespace::z_stream stream;
+    z_stream stream;
     const int compLevel;
-    bool isFirstDeflate, streamIsValid, finished;
-    zlibNamespace::Bytef buffer[32768];
+    bool isFirstDeflate = true, streamIsValid = false, finished = false;
+    Bytef buffer[32768];
 
     bool doNextBlock (const uint8*& data, size_t& dataSize, OutputStream& out, const int flushMode)
     {
-        using namespace zlibNamespace;
-
         if (streamIsValid)
         {
             stream.next_in   = const_cast<uint8*> (data);
             stream.next_out  = buffer;
-            stream.avail_in  = (z_uInt) dataSize;
-            stream.avail_out = (z_uInt) sizeof (buffer);
+            stream.avail_in  = (decltype (stream.avail_in)) dataSize;
+            stream.avail_out = (decltype (stream.avail_out)) sizeof (buffer);
 
-            const int result = isFirstDeflate ? deflateParams (&stream, compLevel, strategy)
-                                              : deflate (&stream, flushMode);
+            auto result = isFirstDeflate ? deflateParams (&stream, compLevel, strategy)
+                                         : deflate (&stream, flushMode);
             isFirstDeflate = false;
 
             switch (result)
             {
                 case Z_STREAM_END:
                     finished = true;
-                    // Deliberate fall-through..
+                    JUCE_FALLTHROUGH
                 case Z_OK:
                 {
                     data += dataSize - stream.avail_in;
                     dataSize = stream.avail_in;
-                    const ssize_t bytesDone = (ssize_t) sizeof (buffer) - (ssize_t) stream.avail_out;
+                    auto bytesDone = (ssize_t) sizeof (buffer) - (ssize_t) stream.avail_out;
                     return bytesDone <= 0 || out.write (buffer, (size_t) bytesDone);
                 }
 
@@ -119,12 +122,14 @@ private:
 };
 
 //==============================================================================
-GZIPCompressorOutputStream::GZIPCompressorOutputStream (OutputStream* const out,
-                                                        const int compressionLevel,
-                                                        const bool deleteDestStream,
-                                                        const int windowBits)
-    : destStream (out, deleteDestStream),
-      helper (new GZIPCompressorHelper (compressionLevel, windowBits))
+GZIPCompressorOutputStream::GZIPCompressorOutputStream (OutputStream& s, int compressionLevel, int windowBits)
+   : GZIPCompressorOutputStream (&s, compressionLevel, false, windowBits)
+{
+}
+
+GZIPCompressorOutputStream::GZIPCompressorOutputStream (OutputStream* out, int compressionLevel, bool deleteDestStream, int windowBits)
+   : destStream (out, deleteDestStream),
+     helper (new GZIPCompressorHelper (compressionLevel, windowBits))
 {
     jassert (out != nullptr);
 }
@@ -158,13 +163,16 @@ bool GZIPCompressorOutputStream::setPosition (int64 /*newPosition*/)
     return false;
 }
 
+
+//==============================================================================
 //==============================================================================
 #if JUCE_UNIT_TESTS
 
-class GZIPTests  : public UnitTest
+struct GZIPTests final : public UnitTest
 {
-public:
-    GZIPTests()   : UnitTest ("GZIP") {}
+    GZIPTests()
+        : UnitTest ("GZIP", UnitTestCategories::compression)
+    {}
 
     void runTest() override
     {
@@ -176,7 +184,7 @@ public:
             MemoryOutputStream original, compressed, uncompressed;
 
             {
-                GZIPCompressorOutputStream zipper (&compressed, rng.nextInt (10), false);
+                GZIPCompressorOutputStream zipper (compressed, rng.nextInt (10));
 
                 for (int j = rng.nextInt (100); --j >= 0;)
                 {
@@ -211,3 +219,5 @@ public:
 static GZIPTests gzipTests;
 
 #endif
+
+} // namespace juce

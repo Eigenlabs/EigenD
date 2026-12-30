@@ -39,25 +39,25 @@ LoadDialogComponent::LoadDialogComponent ()
       default_toggle (0),
       save_button (0),
       saveas_button (0),
-      cachedImage_eigenD_png (0),
-      cachedImage_backgroundBoxInner_png (0),
-      cachedImage_backgroundBoxT_png (0),
-      cachedImage_backgroundBoxB_png (0),
-      cachedImage_backgroundBoxL_png (0),
-      cachedImage_backgroundBoxR_png (0),
-      cachedImage_backgroundBoxBl_png (0),
-      cachedImage_backgroundBoxBr_png (0),
-      cachedImage_backgroundBoxTr_png (0),
-      cachedImage_backgroundBoxTl_png (0),
-      cachedImage_innerBoxTl_png (0),
-      cachedImage_innerBoxTr_png (0),
-      cachedImage_innerBoxBl_png (0),
-      cachedImage_innerBoxBr_png (0),
-      cachedImage_innerBoxT_png (0),
-      cachedImage_innerBoxB_png (0),
-      cachedImage_innerBoxL_png (0),
-      cachedImage_innerBoxR_png (0),
-      cachedImage_innerBoxInner_png (0)
+      cachedImage_eigenD_png (),
+      cachedImage_backgroundBoxInner_png (),
+      cachedImage_backgroundBoxT_png (),
+      cachedImage_backgroundBoxB_png (),
+      cachedImage_backgroundBoxL_png (),
+      cachedImage_backgroundBoxR_png (),
+      cachedImage_backgroundBoxBl_png (),
+      cachedImage_backgroundBoxBr_png (),
+      cachedImage_backgroundBoxTr_png (),
+      cachedImage_backgroundBoxTl_png (),
+      cachedImage_innerBoxTl_png (),
+      cachedImage_innerBoxTr_png (),
+      cachedImage_innerBoxBl_png (),
+      cachedImage_innerBoxBr_png (),
+      cachedImage_innerBoxT_png (),
+      cachedImage_innerBoxB_png (),
+      cachedImage_innerBoxL_png (),
+      cachedImage_innerBoxR_png (),
+      cachedImage_innerBoxInner_png ()
 {
     addAndMakeVisible (tree = new TreeView ("new treeview"));
     tree->setRootItemVisible (false);
@@ -77,7 +77,7 @@ LoadDialogComponent::LoadDialogComponent ()
     description->setPopupMenuEnabled (false);
     description->setColour (TextEditor::backgroundColourId, Colour (0xffffff));
     description->setColour (TextEditor::shadowColourId, Colour (0x0));
-    description->setText (String::empty);
+    description->setText (String());
 
     addAndMakeVisible (setup_label = new Label ("new label",
                                                 "label text"));

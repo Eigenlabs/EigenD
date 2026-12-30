@@ -58,9 +58,8 @@ Python 3 port
 
 This branch is being moved to Python 3 and to 64 bit Macs, and is not finished.
 Everything has been moved to Python 3, but the wx tools (the browser and
-commander) have only had their syntax converted.  JUCE is still 4.1, which
-doesn't build for Apple silicon, so on a Mac only 'make native' is expected to
-work.
+commander) have only had their syntax converted.  JUCE is version 9: see
+lib_juce/README.  The applications have been run with it on Linux only.
 
 The Python in the applications:
 
@@ -106,9 +105,27 @@ Runtime Files
 You will need to have the stock EigenD installed to get the
 Windows device drivers.
 
-Steinberg SDK
--------------
-obtains from : http://www.steinberg.net/en/company/developers.html
+Compiler
+--------
+
+A C++17 compiler: Xcode 12.4 or later, gcc 9 or later, or Visual Studio 2019 or
+later.
+
+On Linux, JUCE needs the headers for ALSA, freetype, fontconfig and X11.  On
+Debian and Ubuntu:
+
+    apt install libasound2-dev libfreetype-dev libfontconfig-dev libx11-dev \
+        libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev \
+        libxcomposite-dev libxrender-dev
+
+Steinberg SDK (only for VST 2 plugins)
+--------------------------------------
+VST 3 and, on a Mac, Audio Unit plugins need nothing more: JUCE includes what it
+needs for them.  Without this SDK EigenD builds, but can't load VST 2 plugins.
+Steinberg no longer gives out the VST 2 headers, so you need an old copy of the
+SDK.
+
+obtained from : http://www.steinberg.net/en/company/developers.html
 you will need to register a developer account buts its free
 
 You will need to obtain the VST headers from the Steinberg site.  
@@ -125,7 +142,7 @@ Then, place these in a sub directory under the EigenD directory called 'steinber
 
 Windows
 -------
-Visual Studio 2012, including Express - (http://www.microsoft.com/en-us/download/details.aspx?id=34673)
+Visual Studio 2019 or later
 NSIS v2.94 - (http://sourceforge.net/projects/nsis)
 WiX 3.9- (wixtoolset.org)
 Direct X SDK (June 2010) - (https://www.microsoft.com/en-us/download/details.aspx?id=6812)

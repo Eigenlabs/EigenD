@@ -13,7 +13,7 @@
 <svg version="1.1" id="Layer_1" xmlns:x="&ns_extend;" xmlns:i="&ns_ai;" xmlns:graph="&ns_graphs;"
 	 xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" width="11.162px"
 	 height="11.73px" viewBox="0 0 11.162 11.73" enable-background="new 0 0 11.162 11.73" xml:space="preserve">
-<switch>
+<g     >
 	<g i:extraneous="self">
 		<g>
 			<polygon fill-rule="evenodd" clip-rule="evenodd" fill="#999999" points="5.546,11.73 4.649,9.831 0.676,1.428 0.001,0 1.579,0 
@@ -22,5 +22,5 @@
 				l1.815-3.792l4.021-8.402L12.749-1L12.749-1z"/>
 		</g>
 	</g>
-</switch>
+</g     >
 </svg>

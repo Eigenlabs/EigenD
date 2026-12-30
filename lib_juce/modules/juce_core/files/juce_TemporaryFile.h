@@ -1,34 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_TEMPORARYFILE_H_INCLUDED
-#define JUCE_TEMPORARYFILE_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -48,25 +53,25 @@
         TemporaryFile temp (myTargetFile);
 
         // create a stream to the temporary file, and write some data to it...
-        ScopedPointer<FileOutputStream> out (temp.getFile().createOutputStream());
-
-        if (out != nullptr)
+        if (auto out = std::unique_ptr<FileOutputStream> (temp.getFile().createOutputStream()))
         {
             out->write ( ...etc )
-            out = nullptr; // (deletes the stream)
+            out.reset(); // (deletes the stream)
 
-            // ..now we've finished writing, this will rename the temp file to
-            // make it replace the target file we specified above.
+            // ...now we've finished writing, this will rename the temp file to
+            // make it replace the target file we specified above
             bool succeeded = temp.overwriteTargetFileWithTemporary();
         }
 
-        // ..and even if something went wrong and our overwrite failed,
+        // ...and even if something went wrong and our overwrite failed,
         // as the TemporaryFile object goes out of scope here, it'll make sure
         // that the temp file gets deleted.
     }
     @endcode
 
     @see File, FileOutputStream
+
+    @tags{Core}
 */
 class JUCE_API  TemporaryFile
 {
@@ -83,14 +88,40 @@ public:
 
     //==============================================================================
     /** Creates a randomly-named temporary file in the default temp directory.
+    */
+    TemporaryFile();
+
+    /** Creates a randomly-named temporary file in the default temp directory.
+
+        @param suffix       a file suffix to use for the file
+    */
+    explicit TemporaryFile (const String& suffix);
+
+    /** Creates a randomly-named temporary file in the default temp directory.
 
         @param suffix       a file suffix to use for the file
         @param optionFlags  a combination of the values listed in the OptionFlags enum
         The file will not be created until you write to it. And remember that when
         this object is deleted, the file will also be deleted!
     */
-    TemporaryFile (const String& suffix = String(),
-                   int optionFlags = 0);
+    TemporaryFile (const String& suffix,
+                   int optionFlags);
+
+    /** Creates a temporary file in the same directory as a specified file.
+
+        This is useful if you have a file that you want to overwrite, but don't
+        want to harm the original file if the write operation fails. You can
+        use this to create a temporary file next to the target file, then
+        write to the temporary file, and finally use overwriteTargetFileWithTemporary()
+        to replace the target file with the one you've just written.
+
+        This class won't create any files until you actually write to them. And remember
+        that when this object is deleted, the temporary file will also be deleted!
+
+        @param targetFile   the file that you intend to overwrite - the temporary
+                            file will be created in the same directory as this
+    */
+    explicit TemporaryFile (const File& targetFile);
 
     /** Creates a temporary file in the same directory as a specified file.
 
@@ -108,7 +139,7 @@ public:
         @param optionFlags  a combination of the values listed in the OptionFlags enum
     */
     TemporaryFile (const File& targetFile,
-                   int optionFlags = 0);
+                   int optionFlags);
 
     /** Creates a temporary file using an explicit filename.
         The other constructors are a better choice than this one, unless for some reason
@@ -147,7 +178,7 @@ public:
         - and that you don't have any streams open to the target file, which would
           prevent it being overwritten
 
-        If the file move succeeds, this returns false, and the temporary file will
+        If the file move succeeds, this returns true, and the temporary file will
         have disappeared. If it fails, the temporary file will probably still exist,
         but will be deleted when this object is destroyed.
     */
@@ -166,4 +197,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TemporaryFile)
 };
 
-#endif   // JUCE_TEMPORARYFILE_H_INCLUDED
+} // namespace juce

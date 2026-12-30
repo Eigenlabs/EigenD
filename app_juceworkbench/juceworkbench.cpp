@@ -87,6 +87,13 @@ private:
     FILE *logfile_;
 };
 
+// JUCE's default look when the Workbench was written, and its text sizes
+class WorkbenchLookAndFeel: public LookAndFeel_V3
+{
+public:
+    TypefaceMetricsKind getDefaultMetricsKind() const override { return TypefaceMetricsKind::legacy; }
+};
+
 MainWindow::MainWindow( JuceWorkbenchApp* app, const pic::f_string_t &log) : DocumentWindow ("Workbench", Colours::lightgrey, DocumentWindow::allButtons, true), logger_(log), app_(app)
 
 {
@@ -162,6 +169,8 @@ JuceWorkbenchApp::~JuceWorkbenchApp()
 
 void JuceWorkbenchApp::initialise (const String& commandLine)
 {
+    LookAndFeel::setDefaultLookAndFeel(new WorkbenchLookAndFeel);
+
     pic::f_string_t primary_logger = pic::f_string_t::method(this,&JuceWorkbenchApp::log);
     pic::f_string_t workbench_logger = EigenLogger::create("workbench",primary_logger);
 

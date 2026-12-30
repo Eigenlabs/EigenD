@@ -631,7 +631,7 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
             
         return generic_tools.PiGenericEnvironment.PiPipBinding(env,module,spec,**kwds)
 
-    def PiSharedLibrary(self,target,sources,libraries=[],package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False,python=None):
+    def PiSharedLibrary(self,target,sources,libraries=[],package=None,hidden=True,deffile=None,per_agent=None,public=False,locked=False,python=None,depends=[]):
         env = self.Clone()
 
         env.Append(PILIBS=libraries)
@@ -645,6 +645,7 @@ class PiWindowsEnvironment(generic_tools.PiGenericEnvironment):
         env.set_agent_group(per_agent)
 
         objects = env.SharedObject(sources)
+        env.Depends(objects,depends)
 
         self.Depends(objects,self.PiExports(target,package,public))
 

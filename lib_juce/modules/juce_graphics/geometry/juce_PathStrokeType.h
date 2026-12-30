@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_PATHSTROKETYPE_H_INCLUDED
-#define JUCE_PATHSTROKETYPE_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -35,6 +44,8 @@
     stroke to draw.
 
     @see Path, Graphics::strokePath
+
+    @tags{Graphics}
 */
 class JUCE_API  PathStrokeType
 {
@@ -76,15 +87,6 @@ public:
                     JointStyle jointStyle,
                     EndCapStyle endStyle = butt) noexcept;
 
-    /** Creates a copy of another stroke type. */
-    PathStrokeType (const PathStrokeType&) noexcept;
-
-    /** Copies another stroke onto this one. */
-    PathStrokeType& operator= (const PathStrokeType&) noexcept;
-
-    /** Destructor. */
-    ~PathStrokeType() noexcept;
-
     //==============================================================================
     /** Applies this stroke type to a path and returns the resultant stroke as another Path.
 
@@ -104,7 +106,7 @@ public:
     */
     void createStrokedPath (Path& destPath,
                             const Path& sourcePath,
-                            const AffineTransform& transform = AffineTransform::identity,
+                            const AffineTransform& transform = AffineTransform(),
                             float extraAccuracy = 1.0f) const;
 
 
@@ -113,6 +115,10 @@ public:
 
         This is similar to createStrokedPath, but uses the array passed in to
         break the stroke up into a series of dashes.
+
+        If none of the dash lengths is greater than zero, the path is stroked with a solid
+        line instead. The same happens if the dashes are so much shorter than the path that
+        it would take around a million of them to cover it.
 
         @param destPath         the resultant stroked outline shape will be copied into this path.
                                 Note that it's ok for the source and destination Paths to be
@@ -131,13 +137,18 @@ public:
                                 a higher resolution, which improves the quality if you'll later want
                                 to enlarge the stroked path. So for example, if you're planning on drawing
                                 the stroke at 3x the size that you're creating it, you should set this to 3.
+        @param dashOffset       An absolute offset into the dash pattern at which to start the stroke.
+                                A positive offset perceptually shifts the pattern to the left. E.g. with
+                                a pattern of "20 10" and a dashOffset of "20", the first dash is skipped and
+                                the stroke starts with a gap of 10.
     */
     void createDashedStroke (Path& destPath,
                              const Path& sourcePath,
                              const float* dashLengths,
                              int numDashLengths,
-                             const AffineTransform& transform = AffineTransform::identity,
-                             float extraAccuracy = 1.0f) const;
+                             const AffineTransform& transform = AffineTransform(),
+                             float extraAccuracy = 1.0f,
+                             float dashOffset = 0.0f) const;
 
     //==============================================================================
     /** Applies this stroke type to a path and returns the resultant stroke as another Path.
@@ -163,7 +174,7 @@ public:
                                      const Path& sourcePath,
                                      float arrowheadStartWidth, float arrowheadStartLength,
                                      float arrowheadEndWidth, float arrowheadEndLength,
-                                     const AffineTransform& transform = AffineTransform::identity,
+                                     const AffineTransform& transform = AffineTransform(),
                                      float extraAccuracy = 1.0f) const;
 
     //==============================================================================
@@ -185,6 +196,12 @@ public:
     /** Sets the end-cap style. */
     void setEndStyle (EndCapStyle newStyle) noexcept            { endStyle = newStyle; }
 
+    /** Sets the miter limit for mitered joints. */
+    void setMiterLimit (float newMiterLimit) noexcept           { miterLimit = newMiterLimit; }
+
+    /** Returns the miter limit for mitered joints. */
+    float getMiterLimit() const noexcept                        { return miterLimit; }
+
     //==============================================================================
     /** Compares the stroke thickness, joint and end styles of two stroke types. */
     bool operator== (const PathStrokeType&) const noexcept;
@@ -197,8 +214,9 @@ private:
     float thickness;
     JointStyle jointStyle;
     EndCapStyle endStyle;
+    float miterLimit = 4.0f;
 
     JUCE_LEAK_DETECTOR (PathStrokeType)
 };
 
-#endif   // JUCE_PATHSTROKETYPE_H_INCLUDED
+} // namespace juce

@@ -50,7 +50,7 @@
 MainComponent::MainComponent ()
     : helloWorldLabel (0)
 {
-    addAndMakeVisible (helloWorldLabel = new Label (String::empty,
+    addAndMakeVisible (helloWorldLabel = new Label (String(),
                                                     "Hello World!"));
     helloWorldLabel->setFont (Font (40.0000f, Font::bold));
     helloWorldLabel->setJustificationType (Justification::centred);

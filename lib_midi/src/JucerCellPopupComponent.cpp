@@ -346,7 +346,7 @@ CellPopupComponent::CellPopupComponent ()
     addAndMakeVisible (secondary_cc = new ComboBox ("secondary cc combo box"));
     secondary_cc->setEditableText (false);
     secondary_cc->setJustificationType (Justification::centredLeft);
-    secondary_cc->setTextWhenNothingSelected (String::empty);
+    secondary_cc->setTextWhenNothingSelected (String());
     secondary_cc->setTextWhenNoChoicesAvailable (TRANS("(no choices)"));
     secondary_cc->addListener (this);
 
@@ -462,7 +462,7 @@ CellPopupComponent::CellPopupComponent ()
     addAndMakeVisible (control_scope_channel_number = new ComboBox ("fixed channel combo box"));
     control_scope_channel_number->setEditableText (false);
     control_scope_channel_number->setJustificationType (Justification::centredRight);
-    control_scope_channel_number->setTextWhenNothingSelected (String::empty);
+    control_scope_channel_number->setTextWhenNothingSelected (String());
     control_scope_channel_number->setTextWhenNoChoicesAvailable (TRANS("(no choices)"));
     control_scope_channel_number->addItem (TRANS("1"), 1);
     control_scope_channel_number->addItem (TRANS("2"), 2);
@@ -495,7 +495,7 @@ CellPopupComponent::CellPopupComponent ()
     addAndMakeVisible (curve = new ComboBox ("curve combo box"));
     curve->setEditableText (false);
     curve->setJustificationType (Justification::centredLeft);
-    curve->setTextWhenNothingSelected (String::empty);
+    curve->setTextWhenNothingSelected (String());
     curve->setTextWhenNoChoicesAvailable (TRANS("(no choices)"));
     curve->addItem (TRANS("linear"), 1);
     curve->addItem (TRANS("cubic"), 2);

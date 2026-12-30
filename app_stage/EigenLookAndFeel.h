@@ -29,18 +29,21 @@ class EigenLookAndFeel : public LookAndFeel_V2
 public:
     EigenLookAndFeel();
     ~EigenLookAndFeel();
+
+    // the text sizes of JUCE 4, which the windows were laid out for
+    TypefaceMetricsKind getDefaultMetricsKind() const override { return TypefaceMetricsKind::legacy; }
     
     void setHasRedHatching(bool hasRedHatching);
     
-    virtual void drawRotarySlider(Graphics &g, int x, int y, int width, int height, float sliderPos, const float rotaryStartAngle, const float rotaryEndAngle, Slider &slider);
-    virtual void drawHorizontalSliderBar (Graphics &g, AffineTransform& barTransform, float graphicsScale, int height, float sx, float swidth, float lx, float lwidth);
-    virtual void drawVerticalSliderBar (Graphics &g, AffineTransform& barTransform, float graphicsScale, int width, float sy, float sh, float ly, float lh);
-    virtual void drawLinearSliderBackground(Graphics &g, int x, int y, int width, int height, float sliderPos, float minSliderPos, float maxSliderPos, const Slider::SliderStyle style, Slider &slider);
-    virtual void drawLinearSliderThumb(Graphics &g, int x, int y, int width, int height, float sliderPos, float minSliderPos, float maxSliderPos, const Slider::SliderStyle style, Slider &slider);
-    virtual int  getSliderThumbRadius(Slider &slider);
-    virtual Button* createSliderButton(Slider &slider, const bool isIncrement);
-    virtual void drawToggleButton (Graphics& g, ToggleButton& button, bool isMouseOverButton, bool isButtonDown);
-    virtual void drawTickBox (Graphics& g, Component& component, float x, float y, float w, float h, const bool ticked, const bool isEnabled, const bool isMouseOverButton, const bool isButtonDown);
+    void drawRotarySlider(Graphics &g, int x, int y, int width, int height, float sliderPos, const float rotaryStartAngle, const float rotaryEndAngle, Slider &slider) override;
+    void drawHorizontalSliderBar (Graphics &g, AffineTransform& barTransform, float graphicsScale, int height, float sx, float swidth, float lx, float lwidth);
+    void drawVerticalSliderBar (Graphics &g, AffineTransform& barTransform, float graphicsScale, int width, float sy, float sh, float ly, float lh);
+    void drawLinearSliderBackground(Graphics &g, int x, int y, int width, int height, float sliderPos, float minSliderPos, float maxSliderPos, const Slider::SliderStyle style, Slider &slider) override;
+    void drawLinearSliderThumb(Graphics &g, int x, int y, int width, int height, float sliderPos, float minSliderPos, float maxSliderPos, const Slider::SliderStyle style, Slider &slider) override;
+    int  getSliderThumbRadius(Slider &slider) override;
+    Button* createSliderButton(Slider &slider, const bool isIncrement) override;
+    void drawToggleButton (Graphics& g, ToggleButton& button, bool isMouseOverButton, bool isButtonDown) override;
+    void drawTickBox (Graphics& g, Component& component, float x, float y, float w, float h, const bool ticked, const bool isEnabled, const bool isMouseOverButton, const bool isButtonDown) override;
     
     bool hasBoundsChanged(Slider* slider);
 

@@ -13,7 +13,7 @@
 <svg version="1.1" id="Layer_1" xmlns:x="&ns_extend;" xmlns:i="&ns_ai;" xmlns:graph="&ns_graphs;"
 	 xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" width="92.244px"
 	 height="54.993px" viewBox="0 0 92.244 54.993" enable-background="new 0 0 92.244 54.993" xml:space="preserve">
-<switch>
+<g     >
 	<g i:extraneous="self">
 		<g id="frame_copy_9">
 			<g>
@@ -104,5 +104,5 @@
 				C62.068,18.865,56.654,16.998,48.458,16.998L48.458,16.998z"/>
 		</g>
 	</g>
-</switch>
+</g     >
 </svg>

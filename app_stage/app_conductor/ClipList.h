@@ -35,7 +35,7 @@ public:
     virtual int getNumRows();
     virtual void paintListBoxItem(int rowNumber, Graphics& g, int width, int height, bool rowIsSelected);
     virtual void selectedRowsChanged(int lastRowSelected);
-//    virtual String getTooltipForRow(int row){return String::empty};
+//    virtual String getTooltipForRow(int row){return String()};
     virtual void listBoxItemDoubleClicked(int row, const MouseEvent& e){};
     virtual void backgroundClicked(const MouseEvent& e);
     virtual void listBoxItemClicked(int row,const MouseEvent& e);

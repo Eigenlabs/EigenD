@@ -1,39 +1,55 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
+
+namespace juce
+{
 
 BubbleComponent::BubbleComponent()
   : allowablePlacements (above | below | left | right)
 {
     setInterceptsMouseClicks (false, false);
-
-    shadow.setShadowProperties (DropShadow (Colours::black.withAlpha (0.35f), 5, Point<int>()));
-    setComponentEffect (&shadow);
+    lookAndFeelChanged();
 }
 
 BubbleComponent::~BubbleComponent() {}
 
 //==============================================================================
+void BubbleComponent::lookAndFeelChanged()
+{
+    getLookAndFeel().setComponentEffectForBubbleComponent (*this);
+}
+
 void BubbleComponent::paint (Graphics& g)
 {
     getLookAndFeel().drawBubble (g, *this, arrowTip.toFloat(), content.toFloat());
@@ -49,45 +65,47 @@ void BubbleComponent::setAllowedPlacement (const int newPlacement)
     allowablePlacements = newPlacement;
 }
 
-void BubbleComponent::setPosition (Component* componentToPointTo)
+//==============================================================================
+void BubbleComponent::setPosition (Component* componentToPointTo, int distanceFromTarget, int arrowLength)
 {
     jassert (componentToPointTo != nullptr);
 
+    Rectangle<int> target;
+
     if (Component* p = getParentComponent())
-        setPosition (p->getLocalArea (componentToPointTo, componentToPointTo->getLocalBounds()));
+        target = p->getLocalArea (componentToPointTo, componentToPointTo->getLocalBounds());
     else
-        setPosition (componentToPointTo->getScreenBounds());
+        target = componentToPointTo->getScreenBounds().transformedBy (getTransform().inverted());
+
+    setPosition (target, distanceFromTarget, arrowLength);
 }
 
-void BubbleComponent::setPosition (Point<int> pos)
+void BubbleComponent::setPosition (Point<int> arrowTipPos, int arrowLength)
 {
-    setPosition (Rectangle<int> (pos.x, pos.y, 1, 1));
+    setPosition (Rectangle<int> (arrowTipPos.x, arrowTipPos.y, 1, 1), arrowLength, arrowLength);
 }
 
-//==============================================================================
-void BubbleComponent::setPosition (const Rectangle<int>& rectangleToPointTo)
+void BubbleComponent::setPosition (Rectangle<int> rectangleToPointTo,
+                                   int distanceFromTarget, int arrowLength)
 {
-    const int edgeSpace = 15;
-    const int arrowLength = 10;
-
     {
         int contentW = 150, contentH = 30;
         getContentSize (contentW, contentH);
-        content.setBounds (edgeSpace, edgeSpace, contentW, contentH);
+        content.setBounds (distanceFromTarget, distanceFromTarget, contentW, contentH);
     }
 
-    const int totalW = content.getWidth()  + edgeSpace * 2;
-    const int totalH = content.getHeight() + edgeSpace * 2;
+    const int totalW = content.getWidth()  + distanceFromTarget * 2;
+    const int totalH = content.getHeight() + distanceFromTarget * 2;
 
-    const Rectangle<int> availableSpace (getParentComponent() != nullptr ? getParentComponent()->getLocalBounds()
-                                                                         : getParentMonitorArea());
+    auto availableSpace = (getParentComponent() != nullptr ? getParentComponent()->getLocalBounds()
+                                                           : getParentMonitorArea().transformedBy (getTransform().inverted()));
 
     int spaceAbove = ((allowablePlacements & above) != 0) ? jmax (0, rectangleToPointTo.getY()  - availableSpace.getY()) : -1;
     int spaceBelow = ((allowablePlacements & below) != 0) ? jmax (0, availableSpace.getBottom() - rectangleToPointTo.getBottom()) : -1;
     int spaceLeft  = ((allowablePlacements & left)  != 0) ? jmax (0, rectangleToPointTo.getX()  - availableSpace.getX()) : -1;
     int spaceRight = ((allowablePlacements & right) != 0) ? jmax (0, availableSpace.getRight()  - rectangleToPointTo.getRight()) : -1;
 
-    // look at whether the component is elongated, and if so, try to position next to its longer dimension.
+    // look at whether the component is elongated, and if so, try to position next to its longer dimension
     if (rectangleToPointTo.getWidth() > rectangleToPointTo.getHeight() * 2
          && (spaceAbove > totalH + 20 || spaceBelow > totalH + 20))
     {
@@ -140,3 +158,5 @@ void BubbleComponent::setPosition (const Rectangle<int>& rectangleToPointTo)
 
     setBounds (targetX - arrowTip.x, targetY - arrowTip.y, totalW, totalH);
 }
+
+} // namespace juce

@@ -1,49 +1,73 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_AUDIOIODEVICE_H_INCLUDED
-#define JUCE_AUDIOIODEVICE_H_INCLUDED
+namespace juce
+{
 
 class AudioIODevice;
 
+/**
+    Additional information that may be passed to the AudioIODeviceCallback.
+
+    @tags{Audio}
+*/
+struct AudioIODeviceCallbackContext
+{
+    /** If the host provides this information, this field will be set to point to
+        an integer holding the current value; otherwise, this will be nullptr.
+    */
+    const uint64_t* hostTimeNs = nullptr;
+};
 
 //==============================================================================
 /**
     One of these is passed to an AudioIODevice object to stream the audio data
     in and out.
 
-    The AudioIODevice will repeatedly call this class's audioDeviceIOCallback()
+    The AudioIODevice will repeatedly call this class's audioDeviceIOCallbackWithContext()
     method on its own high-priority audio thread, when it needs to send or receive
     the next block of data.
 
     @see AudioIODevice, AudioDeviceManager
+
+    @tags{Audio}
 */
 class JUCE_API  AudioIODeviceCallback
 {
 public:
     /** Destructor. */
-    virtual ~AudioIODeviceCallback()  {}
+    virtual ~AudioIODeviceCallback()  = default;
 
     /** Processes a block of incoming and outgoing audio data.
 
@@ -77,15 +101,20 @@ public:
         @param numSamples           the number of samples in each channel of the input and
                                     output arrays. The number of samples will depend on the
                                     audio device's buffer size and will usually remain constant,
-                                    although this isn't guaranteed, so make sure your code can
-                                    cope with reasonable changes in the buffer size from one
-                                    callback to the next.
+                                    although this isn't guaranteed. For example, on Android,
+                                    on devices which support it, Android will chop up your audio
+                                    processing into several smaller callbacks to ensure higher audio
+                                    performance. So make sure your code can cope with reasonable
+                                    changes in the buffer size from one callback to the next.
+        @param context              Additional information that may be passed to the
+                                    AudioIODeviceCallback.
     */
-    virtual void audioDeviceIOCallback (const float** inputChannelData,
-                                        int numInputChannels,
-                                        float** outputChannelData,
-                                        int numOutputChannels,
-                                        int numSamples) = 0;
+    virtual void audioDeviceIOCallbackWithContext (const float* const* inputChannelData,
+                                                   int numInputChannels,
+                                                   float* const* outputChannelData,
+                                                   int numOutputChannels,
+                                                   int numSamples,
+                                                   const AudioIODeviceCallbackContext& context);
 
     /** Called to indicate that the device is about to start calling back.
 
@@ -98,8 +127,8 @@ public:
         and AudioIODevice::getCurrentBufferSizeSamples() on the supplied pointer.
 
         @param device       the audio IO device that will be used to drive the callback.
-                            Note that if you're going to store this this pointer, it is
-                            only valid until the next time that audioDeviceStopped is called.
+                            Note that if you're going to store this pointer, it is only
+                            valid until the next time that audioDeviceStopped is called.
     */
     virtual void audioDeviceAboutToStart (AudioIODevice* device) = 0;
 
@@ -112,7 +141,6 @@ public:
     */
     virtual void audioDeviceError (const String& errorMessage);
 };
-
 
 //==============================================================================
 /**
@@ -128,6 +156,8 @@ public:
     AudioDeviceManager class.
 
     @see AudioIODeviceType, AudioDeviceManager
+
+    @tags{Audio}
 */
 class JUCE_API  AudioIODevice
 {
@@ -155,6 +185,21 @@ public:
         To find out which of these are currently in use, call getActiveInputChannels().
     */
     virtual StringArray getInputChannelNames() = 0;
+
+    //==============================================================================
+    /** For devices that support a default layout, returns the channels that are enabled in the
+        default layout.
+
+        Returns nullopt if the device doesn't supply a default layout.
+    */
+    virtual std::optional<BigInteger> getDefaultOutputChannels() const { return {}; }
+
+    /** For devices that support a default layout, returns the channels that are enabled in the
+        default layout.
+
+        Returns nullopt if the device doesn't supply a default layout.
+    */
+    virtual std::optional<BigInteger> getDefaultInputChannels()  const { return {}; }
 
     //==============================================================================
     /** Returns the set of sample-rates this device supports.
@@ -274,6 +319,8 @@ public:
     */
     virtual int getInputLatencyInSamples() = 0;
 
+    /** Returns the workgroup for this device. */
+    virtual AudioWorkgroup getWorkgroup() const { return {}; }
 
     //==============================================================================
     /** True if this device can show a pop-up control panel for editing its settings.
@@ -296,6 +343,19 @@ public:
     virtual bool setAudioPreprocessingEnabled (bool shouldBeEnabled);
 
     //==============================================================================
+    /** Returns the number of under- or over runs reported by the OS since
+        playback/recording has started.
+
+        This number may be different than determining the Xrun count manually (by
+        measuring the time spent in the audio callback) as the OS may be doing
+        some buffering internally - especially on mobile devices.
+
+        Returns -1 if playback/recording has not started yet or if getting the underrun
+        count is not supported for this device (Android SDK 23 and lower).
+    */
+    virtual int getXRunCount() const noexcept;
+
+    //==============================================================================
 protected:
     /** Creates a device, setting its name and type member variables. */
     AudioIODevice (const String& deviceName,
@@ -305,5 +365,4 @@ protected:
     String name, typeName;
 };
 
-
-#endif   // JUCE_AUDIOIODEVICE_H_INCLUDED
+} // namespace juce

@@ -1,86 +1,121 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-class Timer::TimerThread  : private Thread,
-                            private DeletedAtShutdown,
-                            private AsyncUpdater
+namespace juce
+{
+
+class Timer::TimerThread final : private Thread,
+                                 private Thread::Listener,
+                                 private MessageManager::LifetimeListener
 {
 public:
-    typedef CriticalSection LockType; // (mysteriously, using a SpinLock here causes problems on some XP machines..)
+    using LockType = CriticalSection;
 
     TimerThread()
-        : Thread ("Juce Timer"),
-          firstTimer (nullptr)
+        : Thread (SystemStats::getJUCEVersion() + ": Timer")
     {
-        triggerAsyncUpdate();
+        timers.reserve (32);
+        addListener (this);
+        MessageManager::addLifetimeListener (*this);
     }
 
-    ~TimerThread() noexcept
+    ~TimerThread() override
     {
-        signalThreadShouldExit();
-        callbackArrived.signal();
-        stopThread (4000);
-
-        jassert (instance == this || instance == nullptr);
-        if (instance == this)
-            instance = nullptr;
+        MessageManager::removeLifetimeListener (*this);
+        stopThread();
+        removeListener (this);
     }
 
+    void startTimer (Timer* t, int interval)
+    {
+        const LockType::ScopedLockType sl (lock);
+
+        if (t->timerPeriodMs.exchange (interval) > 0)
+            resetTimerCounter (t);
+        else
+            addTimer (t);
+    }
+
+    void stopTimer (Timer* t)
+    {
+        if (! t->isTimerRunning())
+            return;
+
+        const LockType::ScopedLockType sl (lock);
+
+        if (t->timerPeriodMs.exchange (0) > 0)
+            removeTimer (t);
+    }
+
+    void callTimersSynchronously()
+    {
+        callTimers();
+    }
+
+private:
     void run() override
     {
-        uint32 lastTime = Time::getMillisecondCounter();
-        MessageManager::MessageBase::Ptr messageToSend (new CallTimersMessage());
+        auto lastTime = Time::getMillisecondCounter();
+        ReferenceCountedObjectPtr<CallTimersMessage> messageToSend (new CallTimersMessage());
 
         while (! threadShouldExit())
         {
-            const uint32 now = Time::getMillisecondCounter();
-
-            const int elapsed = (int) (now >= lastTime ? (now - lastTime)
-                                                       : (std::numeric_limits<uint32>::max() - (lastTime - now)));
+            auto now = Time::getMillisecondCounter();
+            auto elapsed = (int) (now >= lastTime ? (now - lastTime)
+                                                  : (std::numeric_limits<uint32>::max() - (lastTime - now)));
             lastTime = now;
 
-            const int timeUntilFirstTimer = getTimeUntilFirstTimer (elapsed);
+            auto timeUntilFirstTimer = getTimeUntilFirstTimer (elapsed);
 
             if (timeUntilFirstTimer <= 0)
             {
                 if (callbackArrived.wait (0))
                 {
-                    // already a message in flight - do nothing..
+                    // already a message in flight - do nothing
                 }
                 else
                 {
                     messageToSend->post();
 
-                    if (! callbackArrived.wait (300))
-                    {
-                        // Sometimes our message can get discarded by the OS (e.g. when running as an RTAS
-                        // when the app has a modal loop), so this is how long to wait before assuming the
-                        // message has been lost and trying again.
-                        messageToSend->post();
-                    }
+                    // Sometimes our message can get discarded by the OS (e.g.
+                    // when running as an RTAS when the app has a modal loop),
+                    // so this is how long to wait before assuming the message
+                    // has been lost and trying again.
+                    if (callbackArrived.wait (300) || threadShouldExit())
+                        continue;
 
-                    continue;
+                    messageToSend->post();
                 }
             }
 
@@ -92,220 +127,240 @@ public:
 
     void callTimers()
     {
+        auto timeout = Time::getMillisecondCounter() + 100;
+
         const LockType::ScopedLockType sl (lock);
 
-        while (firstTimer != nullptr && firstTimer->timerCountdownMs <= 0)
+        while (! isShuttingDown && ! timers.empty())
         {
-            Timer* const t = firstTimer;
-            t->timerCountdownMs = t->timerPeriodMs;
+            auto& first = timers.front();
 
-            removeTimer (t);
-            addTimer (t);
+            if (first.countdownMs > 0)
+                break;
+
+            auto* timer = first.timer;
+            first.countdownMs = timer->getTimerInterval();
+            shuffleTimerBackInQueue (0);
 
             const LockType::ScopedUnlockType ul (lock);
 
             JUCE_TRY
             {
-                t->timerCallback();
+                timer->timerCallback();
             }
             JUCE_CATCH_EXCEPTION
+
+            // avoid getting stuck in a loop if a timer callback repeatedly takes too long
+            if (Time::getMillisecondCounter() > timeout)
+                break;
         }
 
         callbackArrived.signal();
+        notify();
     }
 
-    void callTimersSynchronously()
+    void addTimer (Timer* t)
     {
-        if (! isThreadRunning())
+        // Trying to add a timer that's already here - shouldn't get to this point,
+        // so if you get this assertion, let me know!
+        jassert (std::none_of (timers.begin(), timers.end(),
+                               [t] (TimerCountdown i) { return i.timer == t; }));
+
+        auto pos = timers.size();
+
+        timers.push_back ({ t, t->getTimerInterval() });
+        t->positionInQueue = pos;
+        shuffleTimerForwardInQueue (pos);
+
+        tryStartThread();
+        notify();
+    }
+
+    void removeTimer (Timer* t)
+    {
+        const auto pos = t->positionInQueue;
+        const auto lastIndex = timers.size() - 1;
+
+        jassert (pos <= lastIndex);
+        jassert (timers[pos].timer == t);
+
+        for (auto i = pos; i < lastIndex; ++i)
         {
-            // (This is relied on by some plugins in cases where the MM has
-            // had to restart and the async callback never started)
-            cancelPendingUpdate();
-            triggerAsyncUpdate();
+            timers[i] = timers[i + 1];
+            timers[i].timer->positionInQueue = i;
         }
 
-        callTimers();
+        timers.pop_back();
     }
 
-    static inline void add (Timer* const tim) noexcept
+    void resetTimerCounter (Timer* t) noexcept
     {
-        if (instance == nullptr)
-            instance = new TimerThread();
+        auto pos = t->positionInQueue;
 
-        instance->addTimer (tim);
-    }
+        jassert (pos < timers.size());
+        jassert (timers[pos].timer == t);
 
-    static inline void remove (Timer* const tim) noexcept
-    {
-        if (instance != nullptr)
-            instance->removeTimer (tim);
-    }
+        const auto lastCountdown = timers[pos].countdownMs;
+        const auto newCountdown = t->getTimerInterval();
 
-    static inline void resetCounter (Timer* const tim, const int newCounter) noexcept
-    {
-        if (instance != nullptr)
+        if (newCountdown != lastCountdown)
         {
-            tim->timerCountdownMs = newCounter;
-            tim->timerPeriodMs = newCounter;
+            timers[pos].countdownMs = newCountdown;
 
-            if ((tim->nextTimer != nullptr && tim->nextTimer->timerCountdownMs < tim->timerCountdownMs)
-                 || (tim->previousTimer != nullptr && tim->previousTimer->timerCountdownMs > tim->timerCountdownMs))
-            {
-                instance->removeTimer (tim);
-                instance->addTimer (tim);
-            }
+            if (newCountdown > lastCountdown)
+                shuffleTimerBackInQueue (pos);
+            else
+                shuffleTimerForwardInQueue (pos);
+
+            notify();
         }
     }
 
-    static TimerThread* instance;
-    static LockType lock;
+    LockType lock;
 
-private:
-    Timer* volatile firstTimer;
+    struct TimerCountdown
+    {
+        Timer* timer;
+        int countdownMs;
+    };
+
+    std::vector<TimerCountdown> timers;
+    bool isShuttingDown = false;
+
     WaitableEvent callbackArrived;
 
-    struct CallTimersMessage  : public MessageManager::MessageBase
+    struct CallTimersMessage final : public MessageManager::MessageBase
     {
-        CallTimersMessage() {}
+        CallTimersMessage() = default;
 
         void messageCallback() override
         {
-            if (instance != nullptr)
-                instance->callTimers();
+            Timer::callPendingTimersSynchronously();
         }
     };
 
     //==============================================================================
-    void addTimer (Timer* const t) noexcept
+    void shuffleTimerBackInQueue (size_t pos)
     {
-       #if JUCE_DEBUG
-        // trying to add a timer that's already here - shouldn't get to this point,
-        // so if you get this assertion, let me know!
-        jassert (! timerExists (t));
-       #endif
+        auto numTimers = timers.size();
 
-        Timer* i = firstTimer;
-
-        if (i == nullptr || i->timerCountdownMs > t->timerCountdownMs)
+        if (pos < numTimers - 1)
         {
-            t->nextTimer = firstTimer;
-            firstTimer = t;
+            auto t = timers[pos];
+
+            for (;;)
+            {
+                auto next = pos + 1;
+
+                if (next == numTimers || timers[next].countdownMs >= t.countdownMs)
+                    break;
+
+                timers[pos] = timers[next];
+                timers[pos].timer->positionInQueue = pos;
+
+                ++pos;
+            }
+
+            timers[pos] = t;
+            t.timer->positionInQueue = pos;
         }
-        else
-        {
-            while (i->nextTimer != nullptr && i->nextTimer->timerCountdownMs <= t->timerCountdownMs)
-                i = i->nextTimer;
-
-            jassert (i != nullptr);
-
-            t->nextTimer = i->nextTimer;
-            t->previousTimer = i;
-            i->nextTimer = t;
-        }
-
-        if (t->nextTimer != nullptr)
-            t->nextTimer->previousTimer = t;
-
-        jassert ((t->nextTimer == nullptr || t->nextTimer->timerCountdownMs >= t->timerCountdownMs)
-                  && (t->previousTimer == nullptr || t->previousTimer->timerCountdownMs <= t->timerCountdownMs));
-
-        notify();
     }
 
-    void removeTimer (Timer* const t) noexcept
+    void shuffleTimerForwardInQueue (size_t pos)
     {
-       #if JUCE_DEBUG
-        // trying to remove a timer that's not here - shouldn't get to this point,
-        // so if you get this assertion, let me know!
-        jassert (timerExists (t));
-       #endif
-
-        if (t->previousTimer != nullptr)
+        if (pos > 0)
         {
-            jassert (firstTimer != t);
-            t->previousTimer->nextTimer = t->nextTimer;
-        }
-        else
-        {
-            jassert (firstTimer == t);
-            firstTimer = t->nextTimer;
-        }
+            auto t = timers[pos];
 
-        if (t->nextTimer != nullptr)
-            t->nextTimer->previousTimer = t->previousTimer;
+            while (pos > 0)
+            {
+                auto& prev = timers[(size_t) pos - 1];
 
-        t->nextTimer = nullptr;
-        t->previousTimer = nullptr;
+                if (prev.countdownMs <= t.countdownMs)
+                    break;
+
+                timers[pos] = prev;
+                timers[pos].timer->positionInQueue = pos;
+
+                --pos;
+            }
+
+            timers[pos] = t;
+            t.timer->positionInQueue = pos;
+        }
     }
 
-    int getTimeUntilFirstTimer (const int numMillisecsElapsed) const
+    int getTimeUntilFirstTimer (int numMillisecsElapsed)
     {
         const LockType::ScopedLockType sl (lock);
 
-        for (Timer* t = firstTimer; t != nullptr; t = t->nextTimer)
-            t->timerCountdownMs -= numMillisecsElapsed;
+        if (timers.empty())
+            return 1000;
 
-        return firstTimer != nullptr ? firstTimer->timerCountdownMs : 1000;
+        for (auto& t : timers)
+            t.countdownMs -= numMillisecsElapsed;
+
+        return timers.front().countdownMs;
     }
 
-    void handleAsyncUpdate() override
+    //==============================================================================
+    void tryStartThread()
     {
-        startThread (7);
+        if (isThreadRunning()
+            || timers.empty()
+            || isShuttingDown
+            || MessageManager::getInstanceWithoutCreating() == nullptr)
+            return;
+
+        startThread (Priority::high);
     }
 
-   #if JUCE_DEBUG
-    bool timerExists (Timer* const t) const noexcept
+    void messageManagerStarting() final
     {
-        for (Timer* tt = firstTimer; tt != nullptr; tt = tt->nextTimer)
-            if (tt == t)
-                return true;
-
-        return false;
+        const LockType::ScopedLockType sl (lock);
+        isShuttingDown = false;
+        tryStartThread();
     }
-   #endif
 
+    void messageManagerStopping() final
+    {
+        {
+            const LockType::ScopedLockType sl (lock);
+            isShuttingDown = true;
+        }
+
+        stopThread();
+    }
+
+    void exitSignalSent() final
+    {
+        callbackArrived.signal();
+    }
+
+    //==============================================================================
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TimerThread)
 };
 
-Timer::TimerThread* Timer::TimerThread::instance = nullptr;
-Timer::TimerThread::LockType Timer::TimerThread::lock;
-
 //==============================================================================
-Timer::Timer() noexcept
-   : timerCountdownMs (0),
-     timerPeriodMs (0),
-     previousTimer (nullptr),
-     nextTimer (nullptr)
-{
-}
-
-Timer::Timer (const Timer&) noexcept
-   : timerCountdownMs (0),
-     timerPeriodMs (0),
-     previousTimer (nullptr),
-     nextTimer (nullptr)
-{
-}
+Timer::Timer() noexcept {}
+Timer::Timer (const Timer&) noexcept {}
 
 Timer::~Timer()
 {
+    // If you're destroying a timer on a background thread, make sure the timer has
+    // been stopped before execution reaches this point. A simple way to achieve this
+    // is to add a call to `stopTimer()` to the destructor of your class which inherits
+    // from Timer.
+    jassert (! isTimerRunning()
+             || MessageManager::getInstanceWithoutCreating() == nullptr
+             || MessageManager::getInstanceWithoutCreating()->currentThreadHasLockedMessageManager());
+
     stopTimer();
 }
 
-void Timer::startTimer (const int interval) noexcept
+void Timer::startTimer (int interval) noexcept
 {
-    const TimerThread::LockType::ScopedLockType sl (TimerThread::lock);
-
-    if (timerPeriodMs == 0)
-    {
-        timerCountdownMs = interval;
-        timerPeriodMs = jmax (1, interval);
-        TimerThread::add (this);
-    }
-    else
-    {
-        TimerThread::resetCounter (this, interval);
-    }
+    timerThread->startTimer (this, jmax (1, interval));
 }
 
 void Timer::startTimerHz (int timerFrequencyHz) noexcept
@@ -318,17 +373,150 @@ void Timer::startTimerHz (int timerFrequencyHz) noexcept
 
 void Timer::stopTimer() noexcept
 {
-    const TimerThread::LockType::ScopedLockType sl (TimerThread::lock);
-
-    if (timerPeriodMs > 0)
-    {
-        TimerThread::remove (this);
-        timerPeriodMs = 0;
-    }
+    timerThread->stopTimer (this);
 }
 
 void JUCE_CALLTYPE Timer::callPendingTimersSynchronously()
 {
-    if (TimerThread::instance != nullptr)
-        TimerThread::instance->callTimersSynchronously();
+    if (auto instance = SharedResourcePointer<TimerThread>::getSharedObjectWithoutCreating())
+        (*instance)->callTimersSynchronously();
 }
+
+struct LambdaInvoker final : private Timer,
+                             private DeletedAtShutdown
+{
+    LambdaInvoker (int milliseconds, std::function<void()> f)
+        : function (std::move (f))
+    {
+        startTimer (milliseconds);
+    }
+
+    ~LambdaInvoker() final
+    {
+        stopTimer();
+    }
+
+    void timerCallback() final
+    {
+        NullCheckedInvocation::invoke (function);
+        delete this;
+    }
+
+    std::function<void()> function;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LambdaInvoker)
+};
+
+void JUCE_CALLTYPE Timer::callAfterDelay (int milliseconds, std::function<void()> f)
+{
+    new LambdaInvoker (milliseconds, std::move (f));
+}
+
+//==============================================================================
+#if JUCE_UNIT_TESTS
+
+class TimerTests final : public UnitTest
+{
+public:
+    TimerTests()
+        : UnitTest ("Timer", UnitTestCategories::threads)
+    {}
+
+    void runTest() final
+    {
+        ScopedJuceInitialiser_GUI libraryInitialiser;
+
+        beginTest ("Start and stop a timer");
+        {
+            TestTimer timer;
+            expect (! timer.isTimerRunning());
+            expectEquals (timer.getTimerInterval(), 0);
+
+            timer.startTimer (1000);
+            expect (timer.isTimerRunning());
+            expectEquals (timer.getTimerInterval(), 1000);
+
+            timer.stopTimer();
+            expect (! timer.isTimerRunning());
+            expectEquals (timer.getTimerInterval(), 0);
+        }
+
+        beginTest ("Changing the interval of a running timer");
+        {
+            TestTimer timer;
+            timer.startTimer (1000);
+            expectEquals (timer.getTimerInterval(), 1000);
+
+            timer.startTimer (50);
+            expect (timer.isTimerRunning());
+            expectEquals (timer.getTimerInterval(), 50);
+
+            timer.stopTimer();
+        }
+
+        beginTest ("startTimerHz");
+        {
+            TestTimer timer;
+            timer.startTimerHz (10);
+            expect (timer.isTimerRunning());
+            expectEquals (timer.getTimerInterval(), 100);
+
+            timer.startTimerHz (0);
+            expect (! timer.isTimerRunning());
+        }
+
+        beginTest ("startTimer and stopTimer can be called from a background thread");
+        {
+            TestTimer timer;
+            std::atomic<bool> runningAfterStart { false };
+            std::atomic<bool> runningAfterStop { true };
+
+            WorkerThread worker {[&]
+            {
+                timer.startTimer (1000);
+                runningAfterStart = timer.isTimerRunning();
+                timer.stopTimer();
+                runningAfterStop = timer.isTimerRunning();
+            }};
+
+            expect (worker.waitForThreadToExit (maximumTimeout));
+            expect (runningAfterStart);
+            expect (! runningAfterStop);
+        }
+    }
+
+private:
+    static constexpr Seconds maximumTimeout { 30 };
+
+    class WorkerThread final : public Thread
+    {
+    public:
+        explicit WorkerThread (std::function<void()> fn)
+            : Thread ("TimerTests worker"), callback (std::move (fn))
+        {
+            startThread();
+        }
+
+        ~WorkerThread() final { stopThread(); }
+
+        void run() final { callback(); }
+
+    private:
+        std::function<void()> callback;
+    };
+
+    class TestTimer final : public Timer
+    {
+    public:
+        TestTimer() = default;
+        ~TestTimer() override { stopTimer(); }
+
+        void timerCallback() final {}
+    };
+};
+
+static TimerTests timerTests;
+
+#endif
+
+} // namespace juce

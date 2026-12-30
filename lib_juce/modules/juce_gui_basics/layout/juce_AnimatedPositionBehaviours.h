@@ -1,37 +1,44 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
-
-#ifndef JUCE_ANIMATEDPOSITIONBEHAVIOURS_H_INCLUDED
-#define JUCE_ANIMATEDPOSITIONBEHAVIOURS_H_INCLUDED
-
 
 //==============================================================================
 /** Contains classes for different types of physics behaviours - these classes
     are used as template parameters for the AnimatedPosition class.
 */
-namespace AnimatedPositionBehaviours
+namespace juce::AnimatedPositionBehaviours
 {
+
     /** A non-snapping behaviour that allows the content to be freely flicked in
         either direction, with momentum based on the velocity at which it was
         released, and variable friction to make it come to a halt.
@@ -40,13 +47,12 @@ namespace AnimatedPositionBehaviours
         AnimatedPosition class.
 
         @see AnimatedPosition
+
+        @tags{GUI}
     */
     struct ContinuousWithMomentum
     {
-        ContinuousWithMomentum() noexcept
-            : velocity (0), damping (0.92)
-        {
-        }
+        ContinuousWithMomentum() = default;
 
         /** Sets the friction that damps the movement of the value.
             A typical value is 0.08; higher values indicate more friction.
@@ -54,6 +60,13 @@ namespace AnimatedPositionBehaviours
         void setFriction (double newFriction) noexcept
         {
             damping = 1.0 - newFriction;
+        }
+
+        /** Sets the minimum velocity of the movement. Any velocity that's slower than
+            this will stop the animation. The default is 0.05. */
+        void setMinimumVelocity (double newMinimumVelocityToUse) noexcept
+        {
+            minimumVelocity = newMinimumVelocityToUse;
         }
 
         /** Called by the AnimatedPosition class. This tells us the position and
@@ -72,7 +85,7 @@ namespace AnimatedPositionBehaviours
         {
             velocity *= damping;
 
-            if (std::abs (velocity) < 0.05)
+            if (std::abs (velocity) < minimumVelocity)
                 velocity = 0;
 
             return oldPos + velocity * elapsedSeconds;
@@ -83,11 +96,11 @@ namespace AnimatedPositionBehaviours
         */
         bool isStopped (double /*position*/) const noexcept
         {
-            return velocity == 0;
+            return approximatelyEqual (velocity, 0.0);
         }
 
     private:
-        double velocity, damping;
+        double velocity = 0, damping = 0.92, minimumVelocity = 0.05;
     };
 
     //==============================================================================
@@ -100,12 +113,12 @@ namespace AnimatedPositionBehaviours
         released, snaps back to show a whole page.
 
         @see AnimatedPosition
+
+        @tags{GUI}
     */
     struct SnapToPageBoundaries
     {
-        SnapToPageBoundaries() noexcept   : targetSnapPosition()
-        {
-        }
+        SnapToPageBoundaries() = default;
 
         /** Called by the AnimatedPosition class. This tells us the position and
             velocity at which the user is about to release the object.
@@ -143,9 +156,7 @@ namespace AnimatedPositionBehaviours
         }
 
     private:
-        double targetSnapPosition;
+        double targetSnapPosition = 0.0;
     };
-};
 
-
-#endif   // JUCE_ANIMATEDPOSITIONBEHAVIOURS_H_INCLUDED
+} // namespace juce::AnimatedPositionBehaviours

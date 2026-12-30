@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_MOUSECURSOR_H_INCLUDED
-#define JUCE_MOUSECURSOR_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -32,8 +41,10 @@
 
     This object can either be used to represent one of the standard mouse
     cursor shapes, or a custom one generated from an image.
+
+    @tags{GUI}
 */
-class JUCE_API  MouseCursor
+class JUCE_API  MouseCursor  final
 {
 public:
     //==============================================================================
@@ -43,7 +54,7 @@ public:
         ParentCursor = 0,               /**< Indicates that the component's parent's cursor should be used. */
 
         NoCursor,                       /**< An invisible cursor. */
-        NormalCursor,                   /**< The stardard arrow cursor. */
+        NormalCursor,                   /**< The standard arrow cursor. */
 
         WaitCursor,                     /**< The normal hourglass or spinning-beachball 'busy' cursor. */
         IBeamCursor,                    /**< A vertical I-beam for positioning within text. */
@@ -101,6 +112,16 @@ public:
     */
     MouseCursor (const Image& image, int hotSpotX, int hotSpotY, float scaleFactor);
 
+    /** Creates a custom cursor from an image.
+
+        @param image    the image to use for the cursor - if this is bigger than the
+                        system can manage, it might get scaled down first, and might
+                        also have to be turned to black-and-white if it can't do colour
+                        cursors.
+        @param hotSpot the position of the cursor's hotspot within the image
+    */
+    MouseCursor (const ScaledImage& image, Point<int> hotSpot);
+
     //==============================================================================
     /** Creates a copy of another cursor object. */
     MouseCursor (const MouseCursor&);
@@ -111,10 +132,11 @@ public:
     /** Destructor. */
     ~MouseCursor();
 
-   #if JUCE_COMPILER_SUPPORTS_MOVE_SEMANTICS
+    /** Move constructor */
     MouseCursor (MouseCursor&&) noexcept;
+
+    /** Move assignment operator */
     MouseCursor& operator= (MouseCursor&&) noexcept;
-   #endif
 
     /** Checks whether two mouse cursors are the same.
 
@@ -146,8 +168,6 @@ public:
 
         This is handy if the message loop is about to block for a couple of
         seconds while busy and you want to give the user feedback about this.
-
-        @see MessageManager::setTimeBeforeShowingWaitCursor
     */
     static void showWaitCursor();
 
@@ -165,18 +185,15 @@ public:
 private:
     //==============================================================================
     class SharedCursorHandle;
-    friend class SharedCursorHandle;
-    SharedCursorHandle* cursorHandle;
+    std::shared_ptr<SharedCursorHandle> cursorHandle;
 
-    friend class MouseInputSourceInternal;
-    void showInWindow (ComponentPeer* window) const;
-    void showInAllWindows() const;
-    void* getHandle() const noexcept;
+    class PlatformSpecificHandle;
 
-    static void* createStandardMouseCursor (MouseCursor::StandardCursorType type);
-    static void deleteMouseCursor (void* cursorHandle, bool isStandard);
+    friend class detail::MouseInputSourceImpl;
+    void showInWindow (ComponentPeer*) const;
+    PlatformSpecificHandle* getHandle() const noexcept;
 
     JUCE_LEAK_DETECTOR (MouseCursor)
 };
 
-#endif   // JUCE_MOUSECURSOR_H_INCLUDED
+} // namespace juce

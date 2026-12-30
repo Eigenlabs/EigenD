@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_CHOICEPROPERTYCOMPONENT_H_INCLUDED
-#define JUCE_CHOICEPROPERTYCOMPONENT_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -44,10 +53,15 @@
     called to let your class process this.
 
     @see PropertyComponent, PropertyPanel
+
+    @tags{GUI}
 */
-class JUCE_API  ChoicePropertyComponent    : public PropertyComponent,
-                                             private ComboBoxListener  // (can't use ComboBox::Listener due to idiotic VC2005 bug)
+class JUCE_API  ChoicePropertyComponent    : public PropertyComponent
 {
+private:
+    /** Delegating constructor. */
+    ChoicePropertyComponent (const String&, const StringArray&, const Array<var>&);
+
 protected:
     /** Creates the component.
         Your subclass's constructor must add a list of options to the choices member variable.
@@ -74,8 +88,29 @@ public:
                              const StringArray& choices,
                              const Array<var>& correspondingValues);
 
-    /** Destructor. */
-    ~ChoicePropertyComponent();
+    /** Creates the component using a ValueTreePropertyWithDefault object. This will add an item to the ComboBox for the
+        default value with an ID of -1.
+
+        @param valueToControl       the ValueTreePropertyWithDefault object that contains the Value object that the combo box will read and control.
+        @param propertyName         the name of the property
+        @param choices              the list of possible values that the drop-down list will contain
+        @param correspondingValues  a list of values corresponding to each item in the 'choices' StringArray.
+                                    These are the values that will be read and written to the
+                                    valueToControl value. This array must contain the same number of items
+                                    as the choices array
+    */
+    ChoicePropertyComponent (const ValueTreePropertyWithDefault& valueToControl,
+                             const String& propertyName,
+                             const StringArray& choices,
+                             const Array<var>& correspondingValues);
+
+    /** Creates the component using a ValueTreePropertyWithDefault object, adding an item to the ComboBox for the
+        default value with an ID of -1 as well as adding separate "Enabled" and "Disabled" options.
+
+        This is useful for simple on/off choices that also need a default value.
+    */
+    ChoicePropertyComponent (const ValueTreePropertyWithDefault& valueToControl,
+                             const String& propertyName);
 
     //==============================================================================
     /** Called when the user selects an item from the combo box.
@@ -94,10 +129,9 @@ public:
     /** Returns the list of options. */
     const StringArray& getChoices() const;
 
-
     //==============================================================================
     /** @internal */
-    void refresh();
+    void refresh() override;
 
 protected:
     /** The list of options that will be shown in the combo box.
@@ -109,17 +143,20 @@ protected:
     StringArray choices;
 
 private:
+    //==============================================================================
+    void initialiseComboBox (const Value&);
+    void refreshChoices();
+    void refreshChoices (const String&);
+
+    void changeIndex();
+
+    //==============================================================================
+    ValueTreePropertyWithDefault value;
     ComboBox comboBox;
-    bool isCustomClass;
+    bool isCustomClass = false;
 
-    class RemapperValueSource;
-    void createComboBox();
-    void comboBoxChanged (ComboBox*);
-
+    //==============================================================================
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChoicePropertyComponent)
 };
 
-
-
-
-#endif   // JUCE_CHOICEPROPERTYCOMPONENT_H_INCLUDED
+} // namespace juce

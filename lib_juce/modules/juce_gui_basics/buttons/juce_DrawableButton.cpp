@@ -1,32 +1,50 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-DrawableButton::DrawableButton (const String& name, const DrawableButton::ButtonStyle buttonStyle)
-    : Button (name),
-      style (buttonStyle),
-      currentImage (nullptr),
-      edgeIndent (3)
+namespace juce
+{
+
+DrawableButton::DrawableButton (const String& name,
+                                const DrawableButton::ButtonStyle buttonStyle,
+                                BoundsToEnclose boundsToEncloseIn)
+    : Button (name), style (buttonStyle), boundsToEnclose (boundsToEncloseIn)
+{
+}
+
+DrawableButton::DrawableButton (const String& name,
+                                const DrawableButton::ButtonStyle buttonStyle)
+    : DrawableButton (name, buttonStyle, BoundsToEnclose::drawableBounds)
 {
 }
 
@@ -35,11 +53,6 @@ DrawableButton::~DrawableButton()
 }
 
 //==============================================================================
-static Drawable* copyDrawableIfNotNull (const Drawable* const d)
-{
-    return d != nullptr ? d->createCopy() : nullptr;
-}
-
 void DrawableButton::setImages (const Drawable* normal,
                                 const Drawable* over,
                                 const Drawable* down,
@@ -49,17 +62,18 @@ void DrawableButton::setImages (const Drawable* normal,
                                 const Drawable* downOn,
                                 const Drawable* disabledOn)
 {
-    jassert (normal != nullptr); // you really need to give it at least a normal image..
+    jassert (normal != nullptr); // you really need to give it at least a normal image
 
-    normalImage     = copyDrawableIfNotNull (normal);
-    overImage       = copyDrawableIfNotNull (over);
-    downImage       = copyDrawableIfNotNull (down);
-    disabledImage   = copyDrawableIfNotNull (disabled);
-    normalImageOn   = copyDrawableIfNotNull (normalOn);
-    overImageOn     = copyDrawableIfNotNull (overOn);
-    downImageOn     = copyDrawableIfNotNull (downOn);
-    disabledImageOn = copyDrawableIfNotNull (disabledOn);
-    currentImage    = nullptr;
+    normalImage     = OwningDrawableComponent::createFromCopy (normal, boundsToEnclose);
+    overImage       = OwningDrawableComponent::createFromCopy (over, boundsToEnclose);
+    downImage       = OwningDrawableComponent::createFromCopy (down, boundsToEnclose);
+    disabledImage   = OwningDrawableComponent::createFromCopy (disabled, boundsToEnclose);
+    normalImageOn   = OwningDrawableComponent::createFromCopy (normalOn, boundsToEnclose);
+    overImageOn     = OwningDrawableComponent::createFromCopy (overOn, boundsToEnclose);
+    downImageOn     = OwningDrawableComponent::createFromCopy (downOn, boundsToEnclose);
+    disabledImageOn = OwningDrawableComponent::createFromCopy (disabledOn, boundsToEnclose);
+
+    currentImage = nullptr;
 
     buttonStateChanged();
 }
@@ -83,14 +97,14 @@ void DrawableButton::setEdgeIndent (const int numPixelsIndent)
 
 Rectangle<float> DrawableButton::getImageBounds() const
 {
-    Rectangle<int> r (getLocalBounds());
+    auto r = getLocalBounds();
 
     if (style != ImageStretched)
     {
-        int indentX = jmin (edgeIndent, proportionOfWidth  (0.3f));
-        int indentY = jmin (edgeIndent, proportionOfHeight (0.3f));
+        auto indentX = jmin (edgeIndent, proportionOfWidth  (0.3f));
+        auto indentY = jmin (edgeIndent, proportionOfHeight (0.3f));
 
-        if (style == ImageOnButtonBackground)
+        if (shouldDrawButtonBackground())
         {
             indentX = jmax (getWidth()  / 4, indentX);
             indentY = jmax (getHeight() / 4, indentY);
@@ -112,12 +126,24 @@ void DrawableButton::resized()
 
     if (currentImage != nullptr)
     {
-        if (style == ImageRaw)
-            currentImage->setOriginWithOriginalSize (Point<float>());
-        else
-            currentImage->setTransformToFit (getImageBounds(),
-                                             style == ImageStretched ? RectanglePlacement::stretchToFit
-                                                                     : RectanglePlacement::centred);
+        if (style != ImageRaw)
+        {
+            int transformFlags = 0;
+
+            if (style == ImageStretched)
+            {
+                transformFlags |= RectanglePlacement::stretchToFit;
+            }
+            else
+            {
+                transformFlags |= RectanglePlacement::centred;
+
+                if (style == ImageOnButtonBackgroundOriginalSize)
+                    transformFlags |= RectanglePlacement::doNotResize;
+            }
+
+            currentImage->setTransformToFit (getImageBounds(), transformFlags);
+        }
     }
 }
 
@@ -125,7 +151,7 @@ void DrawableButton::buttonStateChanged()
 {
     repaint();
 
-    Drawable* imageToDraw = nullptr;
+    DrawableComponent* imageToDraw = nullptr;
     float opacity = 1.0f;
 
     if (isEnabled())
@@ -134,8 +160,8 @@ void DrawableButton::buttonStateChanged()
     }
     else
     {
-        imageToDraw = getToggleState() ? disabledImageOn
-                                       : disabledImage;
+        imageToDraw = getToggleState() ? disabledImageOn.get()
+                                       : disabledImage.get();
 
         if (imageToDraw == nullptr)
         {
@@ -173,22 +199,22 @@ void DrawableButton::colourChanged()
 }
 
 void DrawableButton::paintButton (Graphics& g,
-                                  const bool isMouseOverButton,
-                                  const bool isButtonDown)
+                                  const bool shouldDrawButtonAsHighlighted,
+                                  const bool shouldDrawButtonAsDown)
 {
-    LookAndFeel& lf = getLookAndFeel();
+    auto& lf = getLookAndFeel();
 
-    if (style == ImageOnButtonBackground)
+    if (shouldDrawButtonBackground())
         lf.drawButtonBackground (g, *this,
                                  findColour (getToggleState() ? TextButton::buttonOnColourId
                                                               : TextButton::buttonColourId),
-                                 isMouseOverButton, isButtonDown);
+                                 shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
     else
-        lf.drawDrawableButton (g, *this, isMouseOverButton, isButtonDown);
+        lf.drawDrawableButton (g, *this, shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
 }
 
 //==============================================================================
-Drawable* DrawableButton::getCurrentImage() const noexcept
+DrawableComponent* DrawableButton::getCurrentImage() const noexcept
 {
     if (isDown())  return getDownImage();
     if (isOver())  return getOverImage();
@@ -196,27 +222,29 @@ Drawable* DrawableButton::getCurrentImage() const noexcept
     return getNormalImage();
 }
 
-Drawable* DrawableButton::getNormalImage() const noexcept
+DrawableComponent* DrawableButton::getNormalImage() const noexcept
 {
-    return (getToggleState() && normalImageOn != nullptr) ? normalImageOn
-                                                          : normalImage;
+    return (getToggleState() && normalImageOn != nullptr) ? normalImageOn.get()
+                                                          : normalImage.get();
 }
 
-Drawable* DrawableButton::getOverImage() const noexcept
+DrawableComponent* DrawableButton::getOverImage() const noexcept
 {
     if (getToggleState())
     {
-        if (overImageOn   != nullptr)   return overImageOn;
-        if (normalImageOn != nullptr)   return normalImageOn;
+        if (overImageOn   != nullptr)   return overImageOn.get();
+        if (normalImageOn != nullptr)   return normalImageOn.get();
     }
 
-    return overImage != nullptr ? overImage : normalImage;
+    return overImage != nullptr ? overImage.get() : normalImage.get();
 }
 
-Drawable* DrawableButton::getDownImage() const noexcept
+DrawableComponent* DrawableButton::getDownImage() const noexcept
 {
-    if (Drawable* const d = getToggleState() ? downImageOn : downImage)
+    if (auto* d = getToggleState() ? downImageOn.get() : downImage.get())
         return d;
 
     return getOverImage();
 }
+
+} // namespace juce

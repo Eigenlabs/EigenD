@@ -1,39 +1,53 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-const int juce_edgeTableDefaultEdgesPerLine = 32;
+namespace juce
+{
 
-//==============================================================================
-EdgeTable::EdgeTable (const Rectangle<int>& area,
-                      const Path& path, const AffineTransform& transform)
+JUCE_BEGIN_IGNORE_WARNINGS_MSVC (6255 6263 6386)
+
+EdgeTable::EdgeTable (Rectangle<int> area, const Path& path, const AffineTransform& transform)
    : bounds (area),
-     maxEdgesPerLine (juce_edgeTableDefaultEdgesPerLine),
-     lineStrideElements (juce_edgeTableDefaultEdgesPerLine * 2 + 1),
-     needToCheckEmptiness (true)
+     // this is a very vague heuristic to make a rough guess at a good table size
+     // for a given path, such that it's big enough to mostly avoid remapping, but also
+     // not so big that it's wasteful for simple paths.
+     maxEdgesPerLine (jmax (defaultEdgesPerLine / 2,
+                            4 * (int) std::sqrt (path.data.size()))),
+     lineStrideElements (maxEdgesPerLine * 2 + 1)
 {
     allocate();
-    int* t = table;
+    int* t = table.data();
 
     for (int i = bounds.getHeight(); --i >= 0;)
     {
@@ -41,24 +55,29 @@ EdgeTable::EdgeTable (const Rectangle<int>& area,
         t += lineStrideElements;
     }
 
-    const int leftLimit   = bounds.getX() << 8;
-    const int topLimit    = bounds.getY() << 8;
-    const int rightLimit  = bounds.getRight() << 8;
-    const int heightLimit = bounds.getHeight() << 8;
+    auto leftLimit   = scale * static_cast<int64_t> (bounds.getX());
+    auto topLimit    = scale * static_cast<int64_t> (bounds.getY());
+    auto rightLimit  = scale * static_cast<int64_t> (bounds.getRight());
+    auto heightLimit = scale * static_cast<int64_t> (bounds.getHeight());
 
     PathFlatteningIterator iter (path, transform);
 
     while (iter.next())
     {
-        int y1 = roundToInt (iter.y1 * 256.0f);
-        int y2 = roundToInt (iter.y2 * 256.0f);
+        const auto scaleIterY = [] (auto y)
+        {
+            return static_cast<int64_t> (y * 256.0f + (y >= 0 ? 0.5f : -0.5f));
+        };
+
+        auto y1 = scaleIterY (iter.y1);
+        auto y2 = scaleIterY (iter.y2);
 
         if (y1 != y2)
         {
             y1 -= topLimit;
             y2 -= topLimit;
 
-            const int startY = y1;
+            auto startY = y1;
             int direction = -1;
 
             if (y1 > y2)
@@ -77,19 +96,15 @@ EdgeTable::EdgeTable (const Rectangle<int>& area,
             {
                 const double startX = 256.0f * iter.x1;
                 const double multiplier = (iter.x2 - iter.x1) / (iter.y2 - iter.y1);
-                const int stepSize = jlimit (1, 256, 256 / (1 + (int) std::abs (multiplier)));
+                auto stepSize = static_cast<int64_t> (jlimit (1, 256, 256 / (1 + (int) std::abs (multiplier))));
 
                 do
                 {
-                    const int step = jmin (stepSize, y2 - y1, 256 - (y1 & 255));
-                    int x = roundToInt (startX + multiplier * ((y1 + (step >> 1)) - startY));
+                    auto step = jmin (stepSize, y2 - y1, 256 - (y1 & 255));
+                    auto x = static_cast<int64_t> (startX + multiplier * static_cast<double> ((y1 + (step >> 1)) - startY));
+                    auto clampedX = static_cast<int> (jlimit (leftLimit, rightLimit, x));
 
-                    if (x < leftLimit)
-                        x = leftLimit;
-                    else if (x >= rightLimit)
-                        x = rightLimit - 1;
-
-                    addEdgePoint (x, y1 >> 8, direction * step);
+                    addEdgePoint (clampedX, static_cast<int> (y1 / scale), static_cast<int> (direction * step));
                     y1 += step;
                 }
                 while (y1 < y2);
@@ -100,19 +115,18 @@ EdgeTable::EdgeTable (const Rectangle<int>& area,
     sanitiseLevels (path.isUsingNonZeroWinding());
 }
 
-EdgeTable::EdgeTable (const Rectangle<int>& rectangleToAdd)
+EdgeTable::EdgeTable (Rectangle<int> rectangleToAdd)
    : bounds (rectangleToAdd),
-     maxEdgesPerLine (juce_edgeTableDefaultEdgesPerLine),
-     lineStrideElements (juce_edgeTableDefaultEdgesPerLine * 2 + 1),
-     needToCheckEmptiness (true)
+     maxEdgesPerLine (defaultEdgesPerLine),
+     lineStrideElements (defaultEdgesPerLine * 2 + 1)
 {
     allocate();
     table[0] = 0;
 
-    const int x1 = rectangleToAdd.getX() << 8;
-    const int x2 = rectangleToAdd.getRight() << 8;
+    auto x1 = scale * rectangleToAdd.getX();
+    auto x2 = scale * rectangleToAdd.getRight();
+    int* t = table.data();
 
-    int* t = table;
     for (int i = rectangleToAdd.getHeight(); --i >= 0;)
     {
         t[0] = 2;
@@ -126,20 +140,20 @@ EdgeTable::EdgeTable (const Rectangle<int>& rectangleToAdd)
 
 EdgeTable::EdgeTable (const RectangleList<int>& rectanglesToAdd)
    : bounds (rectanglesToAdd.getBounds()),
-     maxEdgesPerLine (juce_edgeTableDefaultEdgesPerLine),
-     lineStrideElements (juce_edgeTableDefaultEdgesPerLine * 2 + 1),
+     maxEdgesPerLine (defaultEdgesPerLine),
+     lineStrideElements (defaultEdgesPerLine * 2 + 1),
      needToCheckEmptiness (true)
 {
     allocate();
     clearLineSizes();
 
-    for (const Rectangle<int>* r = rectanglesToAdd.begin(), * const e = rectanglesToAdd.end(); r != e; ++r)
+    for (auto& r : rectanglesToAdd)
     {
-        const int x1 = r->getX() << 8;
-        const int x2 = r->getRight() << 8;
-        int y = r->getY() - bounds.getY();
+        auto x1 = scale * r.getX();
+        auto x2 = scale * r.getRight();
+        auto y = r.getY() - bounds.getY();
 
-        for (int j = r->getHeight(); --j >= 0;)
+        for (int j = r.getHeight(); --j >= 0;)
             addEdgePointPair (x1, x2, y++, 255);
     }
 
@@ -149,26 +163,25 @@ EdgeTable::EdgeTable (const RectangleList<int>& rectanglesToAdd)
 EdgeTable::EdgeTable (const RectangleList<float>& rectanglesToAdd)
    : bounds (rectanglesToAdd.getBounds().getSmallestIntegerContainer()),
      maxEdgesPerLine (rectanglesToAdd.getNumRectangles() * 2),
-     lineStrideElements (rectanglesToAdd.getNumRectangles() * 4 + 1),
-     needToCheckEmptiness (true)
+     lineStrideElements (rectanglesToAdd.getNumRectangles() * 4 + 1)
 {
     bounds.setHeight (bounds.getHeight() + 1);
     allocate();
     clearLineSizes();
 
-    for (const Rectangle<float>* r = rectanglesToAdd.begin(), * const e = rectanglesToAdd.end(); r != e; ++r)
+    for (auto& r : rectanglesToAdd)
     {
-        const int x1 = roundToInt (r->getX() * 256.0f);
-        const int x2 = roundToInt (r->getRight() * 256.0f);
+        auto x1 = roundToInt ((float) scale * r.getX());
+        auto x2 = roundToInt ((float) scale * r.getRight());
 
-        const int y1 = roundToInt (r->getY() * 256.0f) - (bounds.getY() << 8);
-        const int y2 = roundToInt (r->getBottom() * 256.0f) - (bounds.getY() << 8);
+        auto y1 = roundToInt ((float) scale * r.getY())      - (bounds.getY() * scale);
+        auto y2 = roundToInt ((float) scale * r.getBottom()) - (bounds.getY() * scale);
 
         if (x2 <= x1 || y2 <= y1)
             continue;
 
-        int y = y1 >> 8;
-        const int lastLine = y2 >> 8;
+        auto y        = y1 / scale;
+        auto lastLine = y2 / scale;
 
         if (y == lastLine)
         {
@@ -189,25 +202,23 @@ EdgeTable::EdgeTable (const RectangleList<float>& rectanglesToAdd)
     sanitiseLevels (true);
 }
 
-EdgeTable::EdgeTable (const Rectangle<float>& rectangleToAdd)
-   : bounds (Rectangle<int> ((int) std::floor (rectangleToAdd.getX()),
-                             roundToInt (rectangleToAdd.getY() * 256.0f) >> 8,
-                             2 + (int) rectangleToAdd.getWidth(),
-                             2 + (int) rectangleToAdd.getHeight())),
-     maxEdgesPerLine (juce_edgeTableDefaultEdgesPerLine),
-     lineStrideElements ((juce_edgeTableDefaultEdgesPerLine << 1) + 1),
-     needToCheckEmptiness (true)
+EdgeTable::EdgeTable (Rectangle<float> rectangleToAdd)
+   : bounds ((int) std::floor (rectangleToAdd.getX()),
+             roundToInt (rectangleToAdd.getY() * 256.0f) / scale,
+             2 + (int) rectangleToAdd.getWidth(),
+             2 + (int) rectangleToAdd.getHeight()),
+     maxEdgesPerLine (defaultEdgesPerLine),
+     lineStrideElements ((defaultEdgesPerLine * 2) + 1)
 {
     jassert (! rectangleToAdd.isEmpty());
     allocate();
     table[0] = 0;
 
-    const int x1 = roundToInt (rectangleToAdd.getX() * 256.0f);
-    const int x2 = roundToInt (rectangleToAdd.getRight() * 256.0f);
-
-    int y1 = roundToInt (rectangleToAdd.getY() * 256.0f) - (bounds.getY() << 8);
+    auto x1 = roundToInt ((float) scale * rectangleToAdd.getX());
+    auto x2 = roundToInt ((float) scale * rectangleToAdd.getRight());
+    auto y1 = roundToInt ((float) scale * rectangleToAdd.getY())      - (bounds.getY() * scale);
+    auto y2 = roundToInt ((float) scale * rectangleToAdd.getBottom()) - (bounds.getY() * scale);
     jassert (y1 < 256);
-    int y2 = roundToInt (rectangleToAdd.getBottom() * 256.0f) - (bounds.getY() << 8);
 
     if (x2 <= x1 || y2 <= y1)
     {
@@ -216,9 +227,9 @@ EdgeTable::EdgeTable (const Rectangle<float>& rectangleToAdd)
     }
 
     int lineY = 0;
-    int* t = table;
+    int* t = table.data();
 
-    if ((y1 >> 8) == (y2 >> 8))
+    if ((y1 / scale) == (y2 / scale))
     {
         t[0] = 2;
         t[1] = x1;
@@ -238,7 +249,7 @@ EdgeTable::EdgeTable (const Rectangle<float>& rectangleToAdd)
         ++lineY;
         t += lineStrideElements;
 
-        while (lineY < (y2 >> 8))
+        while (lineY < (y2 / scale))
         {
             t[0] = 2;
             t[1] = x1;
@@ -267,25 +278,17 @@ EdgeTable::EdgeTable (const Rectangle<float>& rectangleToAdd)
     }
 }
 
-EdgeTable::EdgeTable (const EdgeTable& other)
+static void copyEdgeTableData (int* dest,
+                               size_t destLineStride,
+                               const int* src,
+                               size_t srcLineStride,
+                               size_t numLines) noexcept
 {
-    operator= (other);
-}
-
-EdgeTable& EdgeTable::operator= (const EdgeTable& other)
-{
-    bounds = other.bounds;
-    maxEdgesPerLine = other.maxEdgesPerLine;
-    lineStrideElements = other.lineStrideElements;
-    needToCheckEmptiness = other.needToCheckEmptiness;
-
-    allocate();
-    copyEdgeTableData (table, lineStrideElements, other.table, lineStrideElements, bounds.getHeight());
-    return *this;
-}
-
-EdgeTable::~EdgeTable()
-{
+    for (size_t line = 0; line < numLines; ++line)
+    {
+        const auto* srcLine = src + line * srcLineStride;
+        std::copy (srcLine, srcLine + *srcLine * 2 + 1, dest + line * destLineStride);
+    }
 }
 
 //==============================================================================
@@ -297,12 +300,13 @@ static size_t getEdgeTableAllocationSize (int lineStride, int height) noexcept
 
 void EdgeTable::allocate()
 {
-    table.malloc (getEdgeTableAllocationSize (lineStrideElements, bounds.getHeight()));
+    table = CopyableHeapBlock<int> (getEdgeTableAllocationSize (lineStrideElements, bounds.getHeight()));
 }
 
 void EdgeTable::clearLineSizes() noexcept
 {
-    int* t = table;
+    int* t = table.data();
+
     for (int i = bounds.getHeight(); --i >= 0;)
     {
         *t = 0;
@@ -310,41 +314,31 @@ void EdgeTable::clearLineSizes() noexcept
     }
 }
 
-void EdgeTable::copyEdgeTableData (int* dest, const int destLineStride, const int* src, const int srcLineStride, int numLines) noexcept
-{
-    while (--numLines >= 0)
-    {
-        memcpy (dest, src, (size_t) (src[0] * 2 + 1) * sizeof (int));
-        src += srcLineStride;
-        dest += destLineStride;
-    }
-}
-
 void EdgeTable::sanitiseLevels (const bool useNonZeroWinding) noexcept
 {
-    // Convert the table from relative windings to absolute levels..
-    int* lineStart = table;
+    // convert the table from relative windings to absolute levels
+    int* lineStart = table.data();
 
     for (int y = bounds.getHeight(); --y >= 0;)
     {
-        int num = lineStart[0];
+        auto num = lineStart[0];
 
         if (num > 0)
         {
-            LineItem* items = reinterpret_cast<LineItem*> (lineStart + 1);
-            LineItem* const itemsEnd = items + num;
+            auto* items = reinterpret_cast<LineItem*> (lineStart + 1);
+            auto* itemsEnd = items + num;
 
             // sort the X coords
             std::sort (items, itemsEnd);
 
-            const LineItem* src = items;
-            int correctedNum = num;
+            auto* src = items;
+            auto correctedNum = num;
             int level = 0;
 
             while (src < itemsEnd)
             {
                 level += src->level;
-                const int x = src->x;
+                auto x = src->x;
                 ++src;
 
                 while (src < itemsEnd && src->x == x)
@@ -354,9 +348,9 @@ void EdgeTable::sanitiseLevels (const bool useNonZeroWinding) noexcept
                     --correctedNum;
                 }
 
-                int corrected = std::abs (level);
+                auto corrected = std::abs (level);
 
-                if (corrected >> 8)
+                if (corrected / scale)
                 {
                     if (useNonZeroWinding)
                     {
@@ -365,7 +359,8 @@ void EdgeTable::sanitiseLevels (const bool useNonZeroWinding) noexcept
                     else
                     {
                         corrected &= 511;
-                        if (corrected >> 8)
+
+                        if (corrected / scale)
                             corrected = 511 - corrected;
                     }
                 }
@@ -387,18 +382,28 @@ void EdgeTable::remapTableForNumEdges (const int newNumEdgesPerLine)
 {
     if (newNumEdgesPerLine != maxEdgesPerLine)
     {
+        jassert (newNumEdgesPerLine > maxEdgesPerLine);
         maxEdgesPerLine = newNumEdgesPerLine;
 
         jassert (bounds.getHeight() > 0);
-        const int newLineStrideElements = maxEdgesPerLine * 2 + 1;
+        auto newLineStrideElements = maxEdgesPerLine * 2 + 1;
 
-        HeapBlock<int> newTable (getEdgeTableAllocationSize (newLineStrideElements, bounds.getHeight()));
+        CopyableHeapBlock<int> newTable (getEdgeTableAllocationSize (newLineStrideElements, bounds.getHeight()));
+        copyEdgeTableData (newTable.data(),
+                           (size_t) newLineStrideElements,
+                           table.data(),
+                           (size_t) lineStrideElements,
+                           (size_t) bounds.getHeight());
 
-        copyEdgeTableData (newTable, newLineStrideElements, table, lineStrideElements, bounds.getHeight());
-
-        table.swapWith (newTable);
+        table = std::move (newTable);
         lineStrideElements = newLineStrideElements;
     }
+}
+
+inline void EdgeTable::remapWithExtraSpace (int numPoints)
+{
+    remapTableForNumEdges (numPoints * 2);
+    jassert (numPoints < maxEdgesPerLine);
 }
 
 void EdgeTable::optimiseTable()
@@ -406,7 +411,7 @@ void EdgeTable::optimiseTable()
     int maxLineElements = 0;
 
     for (int i = bounds.getHeight(); --i >= 0;)
-        maxLineElements = jmax (maxLineElements, table [i * lineStrideElements]);
+        maxLineElements = jmax (maxLineElements, table[(size_t) i * (size_t) lineStrideElements]);
 
     remapTableForNumEdges (maxLineElements);
 }
@@ -415,56 +420,54 @@ void EdgeTable::addEdgePoint (const int x, const int y, const int winding)
 {
     jassert (y >= 0 && y < bounds.getHeight());
 
-    int* line = table + lineStrideElements * y;
-    const int numPoints = line[0];
+    auto* line = table.data() + lineStrideElements * y;
+    auto numPoints = line[0];
 
     if (numPoints >= maxEdgesPerLine)
     {
-        remapTableForNumEdges (maxEdgesPerLine + juce_edgeTableDefaultEdgesPerLine);
-        jassert (numPoints < maxEdgesPerLine);
-        line = table + lineStrideElements * y;
+        remapWithExtraSpace (numPoints);
+        line = table.data() + lineStrideElements * y;
     }
 
-    line[0]++;
-    int n = numPoints << 1;
-    line [n + 1] = x;
-    line [n + 2] = winding;
+    line[0] = numPoints + 1;
+    line += numPoints * 2;
+    line[1] = x;
+    line[2] = winding;
 }
 
 void EdgeTable::addEdgePointPair (int x1, int x2, int y, int winding)
 {
     jassert (y >= 0 && y < bounds.getHeight());
 
-    int* line = table + lineStrideElements * y;
-    const int numPoints = line[0];
+    auto* line = table.data() + lineStrideElements * y;
+    auto numPoints = line[0];
 
     if (numPoints + 1 >= maxEdgesPerLine)
     {
-        remapTableForNumEdges (maxEdgesPerLine + juce_edgeTableDefaultEdgesPerLine);
-        jassert (numPoints < maxEdgesPerLine);
-        line = table + lineStrideElements * y;
+        remapWithExtraSpace (numPoints + 1);
+        line = table.data() + lineStrideElements * y;
     }
 
     line[0] = numPoints + 2;
-    line += numPoints << 1;
+    line += numPoints * 2;
     line[1] = x1;
     line[2] = winding;
     line[3] = x2;
     line[4] = -winding;
 }
 
-void EdgeTable::translate (float dx, const int dy) noexcept
+void EdgeTable::translate (float dx, int dy) noexcept
 {
     bounds.translate ((int) std::floor (dx), dy);
 
-    int* lineStart = table;
-    const int intDx = (int) (dx * 256.0f);
+    int* lineStart = table.data();
+    auto intDx = (int) (dx * 256.0f);
 
     for (int i = bounds.getHeight(); --i >= 0;)
     {
-        int* line = lineStart;
+        auto* line = lineStart;
         lineStart += lineStrideElements;
-        int num = *line++;
+        auto num = *line++;
 
         while (--num >= 0)
         {
@@ -476,19 +479,19 @@ void EdgeTable::translate (float dx, const int dy) noexcept
 
 void EdgeTable::multiplyLevels (float amount)
 {
-    int* lineStart = table;
-    const int multiplier = (int) (amount * 256.0f);
+    int* lineStart = table.data();
+    auto multiplier = (int) (amount * 256.0f);
 
     for (int y = 0; y < bounds.getHeight(); ++y)
     {
-        int numPoints = lineStart[0];
-        LineItem* item = reinterpret_cast<LineItem*> (lineStart + 1);
-        lineStart += lineStrideElements;
+        auto numPoints = lineStart[0];
 
-        while (--numPoints > 0)
+        for (auto i = 0; i < numPoints; ++i)
         {
-            item->level = jmin (255, (item->level * multiplier) >> 8);
-            ++item;
+            auto* ptr = lineStart + 1 + (2 * i);
+            auto item = readUnaligned<LineItem> (ptr);
+            item.level = jmin (255, (item.level * multiplier) / scale);
+            writeUnaligned (ptr, item);
         }
     }
 }
@@ -497,13 +500,13 @@ void EdgeTable::intersectWithEdgeTableLine (const int y, const int* const otherL
 {
     jassert (y >= 0 && y < bounds.getHeight());
 
-    int* srcLine = table + lineStrideElements * y;
-    int srcNum1 = *srcLine;
+    auto* srcLine = table.data() + lineStrideElements * y;
+    const auto srcNum1 = *srcLine;
 
     if (srcNum1 == 0)
         return;
 
-    int srcNum2 = *otherLine;
+    const auto srcNum2 = *otherLine;
 
     if (srcNum2 == 0)
     {
@@ -511,29 +514,44 @@ void EdgeTable::intersectWithEdgeTableLine (const int y, const int* const otherL
         return;
     }
 
-    const int right = bounds.getRight() << 8;
+    Span srcLine1 { srcLine   + 1, (size_t) srcNum1 * 2 };
+    Span srcLine2 { otherLine + 1, (size_t) srcNum2 * 2 };
+
+    const auto popHead = [] (auto& s)
+    {
+        if (s.empty())
+            return 0;
+
+        const auto result = s.front();
+        s = Span { s.data() + 1, s.size() - 1 };
+        return result;
+    };
+
+    const auto reseat = [] (auto& s, auto* ptr)
+    {
+        s = Span { ptr, s.size() };
+    };
+
+    const auto right = bounds.getRight() * scale;
 
     // optimise for the common case where our line lies entirely within a
     // single pair of points, as happens when clipping to a simple rect.
-    if (srcNum2 == 2 && otherLine[2] >= 255)
+    if (srcLine2.size() == 4 && srcLine2[1] >= 255)
     {
-        clipEdgeTableLineToRange (srcLine, otherLine[1], jmin (right, otherLine[3]));
+        clipEdgeTableLineToRange (srcLine, srcLine2[0], jmin (right, srcLine2[2]));
         return;
     }
 
     bool isUsingTempSpace = false;
 
-    const int* src1 = srcLine + 1;
-    int x1 = *src1++;
-
-    const int* src2 = otherLine + 1;
-    int x2 = *src2++;
+    auto x1 = popHead (srcLine1);
+    auto x2 = popHead (srcLine2);
 
     int destIndex = 0, destTotal = 0;
     int level1 = 0, level2 = 0;
-    int lastX = std::numeric_limits<int>::min(), lastLevel = 0;
+    int lastLevel = 0;
 
-    while (srcNum1 > 0 && srcNum2 > 0)
+    while (! srcLine1.empty() && ! srcLine2.empty())
     {
         int nextX;
 
@@ -541,74 +559,64 @@ void EdgeTable::intersectWithEdgeTableLine (const int y, const int* const otherL
         {
             if (x1 == x2)
             {
-                level2 = *src2++;
-                x2 = *src2++;
-                --srcNum2;
+                level2 = popHead (srcLine2);
+                x2 = popHead (srcLine2);
             }
 
             nextX = x1;
-            level1 = *src1++;
-            x1 = *src1++;
-            --srcNum1;
+            level1 = popHead (srcLine1);
+            x1 = popHead (srcLine1);
         }
         else
         {
             nextX = x2;
-            level2 = *src2++;
-            x2 = *src2++;
-            --srcNum2;
+            level2 = popHead (srcLine2);
+            x2 = popHead (srcLine2);
         }
 
-        if (nextX > lastX)
+        if (right <= nextX)
+            break;
+
+        const auto nextLevel = (level1 * (level2 + 1)) / scale;
+
+        if (std::exchange (lastLevel, nextLevel) != nextLevel)
         {
-            if (nextX >= right)
-                break;
+            jassert (isPositiveAndBelow (nextLevel, 256));
 
-            lastX = nextX;
-
-            const int nextLevel = (level1 * (level2 + 1)) >> 8;
-            jassert (isPositiveAndBelow (nextLevel, (int) 256));
-
-            if (nextLevel != lastLevel)
+            if (destTotal >= maxEdgesPerLine)
             {
-                if (destTotal >= maxEdgesPerLine)
+                srcLine[0] = destTotal;
+
+                if (isUsingTempSpace)
                 {
-                    srcLine[0] = destTotal;
+                    auto* stackBuffer = static_cast<int*> (alloca (sizeof (int) * srcLine1.size()));
+                    std::copy (srcLine1.begin(), srcLine1.end(), stackBuffer);
 
-                    if (isUsingTempSpace)
-                    {
-                        const size_t tempSize = (size_t) srcNum1 * 2 * sizeof (int);
-                        int* const oldTemp = static_cast<int*> (alloca (tempSize));
-                        memcpy (oldTemp, src1, tempSize);
+                    remapTableForNumEdges (jmax (256, destTotal * 2));
+                    srcLine = table.data() + lineStrideElements * y;
 
-                        remapTableForNumEdges (jmax (256, destTotal * 2));
-                        srcLine = table + lineStrideElements * y;
-
-                        int* const newTemp = table + lineStrideElements * bounds.getHeight();
-                        memcpy (newTemp, oldTemp, tempSize);
-                        src1 = newTemp;
-                    }
-                    else
-                    {
-                        remapTableForNumEdges (jmax (256, destTotal * 2));
-                        srcLine = table + lineStrideElements * y;
-                    }
+                    reseat (srcLine1, table.data() + lineStrideElements * bounds.getHeight());
+                    std::copy (stackBuffer, stackBuffer + srcLine1.size(), srcLine1.data());
                 }
-
-                ++destTotal;
-                lastLevel = nextLevel;
-
-                if (! isUsingTempSpace)
+                else
                 {
-                    isUsingTempSpace = true;
-                    int* const temp = table + lineStrideElements * bounds.getHeight();
-                    memcpy (temp, src1, (size_t) srcNum1 * 2 * sizeof (int));
-                    src1 = temp;
+                    remapTableForNumEdges (jmax (256, destTotal * 2));
+                    srcLine = table.data() + lineStrideElements * y;
                 }
-
-                srcLine[++destIndex] = nextX;
-                srcLine[++destIndex] = nextLevel;
             }
+
+            ++destTotal;
+
+            if (! isUsingTempSpace)
+            {
+                isUsingTempSpace = true;
+                auto* temp = table.data() + lineStrideElements * bounds.getHeight();
+                std::copy (srcLine1.begin(), srcLine1.end(), temp);
+                reseat (srcLine1, temp);
+            }
+
+            srcLine[++destIndex] = nextX;
+            srcLine[++destIndex] = nextLevel;
         }
     }
 
@@ -618,7 +626,7 @@ void EdgeTable::intersectWithEdgeTableLine (const int y, const int* const otherL
         {
             srcLine[0] = destTotal;
             remapTableForNumEdges (jmax (256, destTotal * 2));
-            srcLine = table + lineStrideElements * y;
+            srcLine = table.data() + lineStrideElements * y;
         }
 
         ++destTotal;
@@ -656,7 +664,7 @@ void EdgeTable::clipEdgeTableLineToRange (int* dest, const int x1, const int x2)
         while (lastItem[0] > x1)
             lastItem -= 2;
 
-        const int itemsRemoved = (int) (lastItem - (dest + 1)) / 2;
+        auto itemsRemoved = (int) (lastItem - (dest + 1)) / 2;
 
         if (itemsRemoved > 0)
         {
@@ -670,9 +678,9 @@ void EdgeTable::clipEdgeTableLineToRange (int* dest, const int x1, const int x2)
 
 
 //==============================================================================
-void EdgeTable::clipToRectangle (const Rectangle<int>& r)
+void EdgeTable::clipToRectangle (Rectangle<int> r)
 {
-    const Rectangle<int> clipped (r.getIntersection (bounds));
+    auto clipped = r.getIntersection (bounds);
 
     if (clipped.isEmpty())
     {
@@ -681,20 +689,20 @@ void EdgeTable::clipToRectangle (const Rectangle<int>& r)
     }
     else
     {
-        const int top = clipped.getY() - bounds.getY();
-        const int bottom = clipped.getBottom() - bounds.getY();
+        auto top = clipped.getY() - bounds.getY();
+        auto bottom = clipped.getBottom() - bounds.getY();
 
         if (bottom < bounds.getHeight())
             bounds.setHeight (bottom);
 
-        for (int i = top; --i >= 0;)
-            table [lineStrideElements * i] = 0;
+        for (int i = 0; i < top; ++i)
+            table[(size_t) lineStrideElements * (size_t) i] = 0;
 
         if (clipped.getX() > bounds.getX() || clipped.getRight() < bounds.getRight())
         {
-            const int x1 = clipped.getX() << 8;
-            const int x2 = jmin (bounds.getRight(), clipped.getRight()) << 8;
-            int* line = table + lineStrideElements * top;
+            auto x1 = scale * clipped.getX();
+            auto x2 = scale * jmin (bounds.getRight(), clipped.getRight());
+            int* line = table.data() + lineStrideElements * top;
 
             for (int i = bottom - top; --i >= 0;)
             {
@@ -709,18 +717,18 @@ void EdgeTable::clipToRectangle (const Rectangle<int>& r)
     }
 }
 
-void EdgeTable::excludeRectangle (const Rectangle<int>& r)
+void EdgeTable::excludeRectangle (Rectangle<int> r)
 {
-    const Rectangle<int> clipped (r.getIntersection (bounds));
+    auto clipped = r.getIntersection (bounds);
 
     if (! clipped.isEmpty())
     {
-        const int top = clipped.getY() - bounds.getY();
-        const int bottom = clipped.getBottom() - bounds.getY();
+        auto top = clipped.getY() - bounds.getY();
+        auto bottom = clipped.getBottom() - bounds.getY();
 
         const int rectLine[] = { 4, std::numeric_limits<int>::min(), 255,
-                                 clipped.getX() << 8, 0,
-                                 clipped.getRight() << 8, 255,
+                                 scale * clipped.getX(), 0,
+                                 scale * clipped.getRight(), 255,
                                  std::numeric_limits<int>::max(), 0 };
 
         for (int i = top; i < bottom; ++i)
@@ -732,7 +740,7 @@ void EdgeTable::excludeRectangle (const Rectangle<int>& r)
 
 void EdgeTable::clipToEdgeTable (const EdgeTable& other)
 {
-    const Rectangle<int> clipped (other.bounds.getIntersection (bounds));
+    auto clipped = other.bounds.getIntersection (bounds);
 
     if (clipped.isEmpty())
     {
@@ -741,8 +749,8 @@ void EdgeTable::clipToEdgeTable (const EdgeTable& other)
     }
     else
     {
-        const int top = clipped.getY() - bounds.getY();
-        const int bottom = clipped.getBottom() - bounds.getY();
+        auto top = clipped.getY() - bounds.getY();
+        auto bottom = clipped.getBottom() - bounds.getY();
 
         if (bottom < bounds.getHeight())
             bounds.setHeight (bottom);
@@ -751,9 +759,9 @@ void EdgeTable::clipToEdgeTable (const EdgeTable& other)
             bounds.setRight (clipped.getRight());
 
         for (int i = 0; i < top; ++i)
-            table [lineStrideElements * i] = 0;
+            table[(size_t) lineStrideElements * (size_t) i] = 0;
 
-        const int* otherLine = other.table + other.lineStrideElements * (clipped.getY() - other.bounds.getY());
+        auto* otherLine = other.table.data() + other.lineStrideElements * (clipped.getY() - other.bounds.getY());
 
         for (int i = top; i < bottom; ++i)
         {
@@ -776,21 +784,21 @@ void EdgeTable::clipLineToMask (int x, int y, const uint8* mask, int maskStride,
 
     if (numPixels <= 0)
     {
-        table [lineStrideElements * y] = 0;
+        table[(size_t) lineStrideElements * (size_t) y] = 0;
         return;
     }
 
-    int* tempLine = static_cast<int*> (alloca ((size_t) (numPixels * 2 + 4) * sizeof (int)));
+    auto* tempLine = static_cast<int*> (alloca ((size_t) (numPixels * 2 + 4) * sizeof (int)));
     int destIndex = 0, lastLevel = 0;
 
     while (--numPixels >= 0)
     {
-        const int alpha = *mask;
+        auto alpha = *mask;
         mask += maskStride;
 
         if (alpha != lastLevel)
         {
-            tempLine[++destIndex] = (x << 8);
+            tempLine[++destIndex] = (x * scale);
             tempLine[++destIndex] = alpha;
             lastLevel = alpha;
         }
@@ -800,7 +808,7 @@ void EdgeTable::clipLineToMask (int x, int y, const uint8* mask, int maskStride,
 
     if (lastLevel > 0)
     {
-        tempLine[++destIndex] = (x << 8);
+        tempLine[++destIndex] = (x * scale);
         tempLine[++destIndex] = 0;
     }
 
@@ -814,7 +822,7 @@ bool EdgeTable::isEmpty() noexcept
     if (needToCheckEmptiness)
     {
         needToCheckEmptiness = false;
-        int* t = table;
+        int* t = table.data();
 
         for (int i = bounds.getHeight(); --i >= 0;)
         {
@@ -829,3 +837,182 @@ bool EdgeTable::isEmpty() noexcept
 
     return bounds.getHeight() == 0;
 }
+
+JUCE_END_IGNORE_WARNINGS_MSVC
+
+//==============================================================================
+//==============================================================================
+#if JUCE_UNIT_TESTS
+
+class EdgeTableTests : public UnitTest
+{
+public:
+    EdgeTableTests() : UnitTest ("EdgeTable", UnitTestCategories::graphics) {}
+
+    void runTest() override
+    {
+        beginTest ("The result of clipToEdgeTable() shouldn't contain any point that's not present in both operands");
+        {
+            // The way this EdgeTable is constructed is significant in triggering a certain corner
+            // case.
+            const auto edgeTableContainingAPath = [&]
+            {
+                RectangleList<int> rl;
+                rl.add (Rectangle<int> (6, 1, 1, 4));
+                rl.add (Rectangle<int> (1, 1, 5, 5));
+                EdgeTable rectListEdgeTable { rl };
+
+                Path p;
+                p.startNewSubPath (2.0f, 6.0f);
+                p.lineTo (2.0f, 1.0f);
+                p.lineTo (6.0f, 1.0f);
+                p.lineTo (6.0f, 6.0f);
+                p.closeSubPath();
+
+                const EdgeTable pathEdgeTable { Rectangle<int> { 1, 1, 6, 5 }, p, {} };
+
+                rectListEdgeTable.clipToEdgeTable (pathEdgeTable);
+                return rectListEdgeTable;
+            }();
+
+            const EdgeTable edgeTableFromRectangle (Rectangle<float> (1.0f, 1.0f, 6.0f, 5.0f));
+
+            const auto intersection = [&]
+            {
+                auto result = edgeTableFromRectangle;
+                result.clipToEdgeTable (edgeTableContainingAPath);
+                return result;
+            }();
+
+            expect (! contains (edgeTableContainingAPath, { 6, 2 }),
+                    "The path doesn't enclose the point (6, 2) so its EdgeTable shouldn't contain it");
+
+            expect (contains (edgeTableFromRectangle, { 6, 2 }),
+                    "The Rectangle covers the point (6, 2) so its EdgeTable should contain it");
+
+            expect (! contains (intersection, { 6, 2 }),
+                    "The intersecting EdgeTable shouldn't contain (6, 2) because one of its constituents doesn't contain it either");
+        }
+
+        beginTest ("An EdgeTable constructed from a pixel-aligned Rectangle should not anti-alias");
+        {
+            Rectangle<int> area { 5, 5 };
+            Path p;
+            p.addRectangle (area.reduced (1));
+            EdgeTable bordered { area, p, {} };
+
+            // Pixels at edges should be clear
+            expect (getLevel (bordered, { 0, 0 }) == 0);
+            expect (getLevel (bordered, { 0, 4 }) == 0);
+            expect (getLevel (bordered, { 4, 0 }) == 0);
+            expect (getLevel (bordered, { 4, 4 }) == 0);
+
+            // Corners of filled area should have max level
+            expect (getLevel (bordered, { 1, 1 }) == 255);
+            expect (getLevel (bordered, { 1, 3 }) == 255);
+            expect (getLevel (bordered, { 3, 1 }) == 255);
+            expect (getLevel (bordered, { 3, 3 }) == 255);
+
+            Path q;
+            q.addRectangle (area);
+            EdgeTable filled { area, q, {} };
+
+            // Pixels at edges should have max level
+            expect (getLevel (filled, { 0, 0 }) == 255);
+            expect (getLevel (filled, { 0, 4 }) == 255);
+            expect (getLevel (filled, { 4, 0 }) == 255);
+            expect (getLevel (filled, { 4, 4 }) == 255);
+        }
+    }
+
+private:
+    class EdgeTableFiller
+    {
+    public:
+        EdgeTableFiller (int w, int h)
+            : width (w), height (h), data ((size_t) (w * h))
+        {
+        }
+
+        void setEdgeTableYPos (int yIn)
+        {
+            y = yIn;
+        }
+
+        void handleEdgeTablePixelFull (int x)
+        {
+            handleEdgeTablePixel (x, 255);
+        }
+
+        void handleEdgeTablePixel (int x, uint8_t level)
+        {
+            if (! (y < height && x < width))
+                return;
+
+            auto* ptr = data.data() + width * y + x;
+            *ptr = level;
+        }
+
+        void handleEdgeTableLineFull (int x, int w)
+        {
+            handleEdgeTableLine (x, w, 255);
+        }
+
+        void handleEdgeTableLine (int x, int w, uint8_t level)
+        {
+            if (! (y < height && x < width))
+                return;
+
+            auto* ptr = data.data() + width * y + x;
+            std::fill (ptr, ptr + std::min (w, width - x), level);
+        }
+
+        void handleEdgeTableRectangleFull (int x, int yIn, int w, int h) noexcept
+        {
+            handleEdgeTableRectangle (x, yIn, w, h, 255);
+        }
+
+        void handleEdgeTableRectangle (int x, int yIn, int w, int h, uint8_t level) noexcept
+        {
+            for (int j = yIn; j < std::min (yIn + h, height); ++j)
+            {
+                auto* ptr = data.data() + width * j + x;
+                std::fill (ptr, ptr + std::min (w, width - x), level);
+            }
+        }
+
+        uint8_t get (int x, int yIn) const
+        {
+            const auto index = (size_t) (width * yIn + x);
+
+            if (index >= data.size())
+                return 0;
+
+            return data[index];
+        }
+
+    private:
+        const int width, height = 0;
+        std::vector<uint8_t> data;
+        int y = 0;
+    };
+
+    static uint8_t getLevel (const EdgeTable& et, Point<int> p)
+    {
+        EdgeTableFiller filler { p.getX() + 2, p.getY() + 2 };
+        et.iterate (filler);
+        return filler.get (p.getX(), p.getY());
+    }
+
+    static bool contains (const EdgeTable& et, Point<int> p)
+    {
+        return getLevel (et, p) == 255;
+    }
+
+};
+
+static EdgeTableTests edgeTableTests;
+
+#endif
+
+} // namespace juce

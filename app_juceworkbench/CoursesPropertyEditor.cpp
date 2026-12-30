@@ -196,7 +196,7 @@ void CoursesPropertyEditor::refreshValue()
 BEGIN_JUCER_METADATA
 
 <JUCER_COMPONENT documentType="Component" className="CoursesPropertyEditor" componentName=""
-                 parentClasses="public Component, public TextEditorListener, public AtomEditor"
+                 parentClasses="public Component, public TextEditor::Listener, public AtomEditor"
                  constructorParams="Atom* atom, ToolManager* tm" variableInitialisers="atom_(atom), tm_(tm)"
                  snapPixels="8" snapActive="1" snapShown="1" overlayOpacity="0.330"
                  fixedSize="1" initialWidth="400" initialHeight="28">

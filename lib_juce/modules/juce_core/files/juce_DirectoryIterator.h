@@ -1,49 +1,69 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_DIRECTORYITERATOR_H_INCLUDED
-#define JUCE_DIRECTORYITERATOR_H_INCLUDED
+namespace juce
+{
 
-
+/** @cond */
 //==============================================================================
 /**
+    This class is now deprecated in favour of RangedDirectoryIterator.
+
     Searches through the files in a directory, returning each file that is found.
 
     A DirectoryIterator will search through a directory and its subdirectories using
     a wildcard filepattern match.
 
+    The iterator keeps track of directories that it has previously traversed, and will
+    skip any previously-seen directories in the case of cycles caused by symbolic links.
+    It is also possible to avoid following symbolic links altogether.
+
     If you may be scanning a large number of files, it's usually smarter to use this
     class than File::findChildFiles() because it allows you to stop at any time, rather
     than having to wait for the entire scan to finish before getting the results.
 
+    Please note that the order in which files are returned is completely undefined!
+    They'll arrive in whatever order the underlying OS calls provide them, which will
+    depend on the filesystem and other factors. If you need a sorted list, you'll need
+    to manually sort them using your preferred comparator after collecting the list.
+
     It also provides an estimate of its progress, using a (highly inaccurate!) algorithm.
+
+    @tags{Core}
+    @see RangedDirectoryIterator
 */
-class JUCE_API  DirectoryIterator
+class JUCE_API  DirectoryIterator  final
 {
 public:
     //==============================================================================
@@ -62,20 +82,17 @@ public:
         }
         @endcode
 
-        @param directory    the directory to search in
-        @param isRecursive  whether all the subdirectories should also be searched
-        @param wildCard     the file pattern to match. This may contain multiple patterns
-                            separated by a semi-colon or comma, e.g. "*.jpg;*.png"
-        @param whatToLookFor    a value from the File::TypesOfFileToFind enum, specifying
-                                whether to look for files, directories, or both.
+        @see RangedDirectoryIterator
     */
+    [[deprecated ("This class is now deprecated in favour of RangedDirectoryIterator.")]]
     DirectoryIterator (const File& directory,
-                       bool isRecursive,
-                       const String& wildCard = "*",
-                       int whatToLookFor = File::findFiles);
-
-    /** Destructor. */
-    ~DirectoryIterator();
+                       bool recursive,
+                       const String& pattern = "*",
+                       int type = File::findFiles,
+                       File::FollowSymlinks follow = File::FollowSymlinks::yes)
+        : DirectoryIterator (directory, recursive, pattern, type, follow, nullptr)
+    {
+    }
 
     /** Moves the iterator along to the next file.
 
@@ -117,10 +134,42 @@ public:
     float getEstimatedProgress() const;
 
 private:
-    //==============================================================================
-    class NativeIterator
+    using KnownPaths = std::set<File>;
+
+    DirectoryIterator (const File& directory,
+                       bool recursive,
+                       const String& pattern,
+                       int type,
+                       File::FollowSymlinks follow,
+                       KnownPaths* seenPaths)
+            : wildCards (parseWildcards (pattern)),
+              fileFinder (directory, (recursive || wildCards.size() > 1) ? "*" : pattern),
+              wildCard (pattern),
+              path (File::addTrailingSeparator (directory.getFullPathName())),
+              whatToLookFor (type),
+              isRecursive (recursive),
+              followSymlinks (follow),
+              knownPaths (seenPaths)
     {
-    public:
+        // you have to specify the type of files you're looking for!
+        jassert ((whatToLookFor & (File::findFiles | File::findDirectories)) != 0);
+        jassert (whatToLookFor > 0 && whatToLookFor <= 7);
+
+        if (followSymlinks == File::FollowSymlinks::noCycles)
+        {
+            if (knownPaths == nullptr)
+            {
+                heapKnownPaths = std::make_unique<KnownPaths>();
+                knownPaths = heapKnownPaths.get();
+            }
+
+            knownPaths->insert (directory);
+        }
+    }
+
+    //==============================================================================
+    struct NativeIterator
+    {
         NativeIterator (const File& directory, const String& wildCard);
         ~NativeIterator();
 
@@ -129,31 +178,30 @@ private:
                    Time* modTime, Time* creationTime, bool* isReadOnly);
 
         class Pimpl;
-
-    private:
-        friend class DirectoryIterator;
-        friend struct ContainerDeletePolicy<Pimpl>;
-        ScopedPointer<Pimpl> pimpl;
+        std::unique_ptr<Pimpl> pimpl;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NativeIterator)
     };
 
-    friend struct ContainerDeletePolicy<NativeIterator::Pimpl>;
     StringArray wildCards;
     NativeIterator fileFinder;
     String wildCard, path;
-    int index;
-    mutable int totalNumFiles;
+    int index = -1;
+    mutable int totalNumFiles = -1;
     const int whatToLookFor;
     const bool isRecursive;
-    bool hasBeenAdvanced;
-    ScopedPointer<DirectoryIterator> subIterator;
+    bool hasBeenAdvanced = false;
+    std::unique_ptr<DirectoryIterator> subIterator;
     File currentFile;
+    File::FollowSymlinks followSymlinks = File::FollowSymlinks::yes;
+    KnownPaths* knownPaths = nullptr;
+    std::unique_ptr<KnownPaths> heapKnownPaths;
 
     static StringArray parseWildcards (const String& pattern);
     static bool fileMatches (const StringArray& wildCards, const String& filename);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DirectoryIterator)
 };
+/** @endcond */
 
-#endif   // JUCE_DIRECTORYITERATOR_H_INCLUDED
+} // namespace juce

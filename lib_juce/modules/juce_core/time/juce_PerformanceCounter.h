@@ -1,34 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_PERFORMANCECOUNTER_H_INCLUDED
-#define JUCE_PERFORMANCECOUNTER_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /** A timer for measuring performance of code and dumping the results to a file.
@@ -50,6 +55,8 @@
     In this example, the time of each period between calling start/stop will be
     measured and averaged over 50 runs, and the results printed to a file
     every 50 times round the loop.
+
+    @tags{Core}
 */
 class JUCE_API  PerformanceCounter
 {
@@ -60,7 +67,7 @@ public:
         @param counterName      the name used when printing out the statistics
         @param runsPerPrintout  the number of start/stop iterations before calling
                                 printStatistics()
-        @param loggingFile      a file to dump the results to - if this is File::nonexistent,
+        @param loggingFile      a file to dump the results to - if this is File(),
                                 the results are just written to the debugger output
     */
     PerformanceCounter (const String& counterName,
@@ -124,4 +131,47 @@ private:
 };
 
 
-#endif   // JUCE_PERFORMANCECOUNTER_H_INCLUDED
+//==============================================================================
+/**
+    Simple RAII class for measuring the time spent in a scope.
+
+    Example:
+
+    {
+        double timeSec;
+
+        {
+            ScopedTimeMeasurement m (timeSec);
+            doSomething();
+        }
+
+        Logger::writeToLog ("doSomething() took " + String (timeSec) + "seconds");
+    }
+
+    @param resultInSeconds The result of the measurement will be stored in this variable.
+
+    @tags{Core}
+*/
+class JUCE_API [[nodiscard]] ScopedTimeMeasurement
+{
+public:
+    ScopedTimeMeasurement (double& resultInSeconds) noexcept
+        : result (resultInSeconds)
+    {
+        result = 0.0;
+    }
+
+    ~ScopedTimeMeasurement()
+    {
+        const auto now = Time::getHighResolutionTicks();
+        result = Time::highResolutionTicksToSeconds (now - startTimeTicks);
+    }
+
+private:
+    int64 startTimeTicks = Time::getHighResolutionTicks();
+    double& result;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopedTimeMeasurement)
+};
+
+} // namespace juce

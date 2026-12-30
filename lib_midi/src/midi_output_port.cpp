@@ -84,7 +84,13 @@ struct midi::midi_output_port_t::impl_t: piw::thing_t, pic::safe_worker_t
     void scan()
     {
         juce::StringArray old_devices(devices_);
-        juce::StringArray new_devices = juce::MidiOutput::getDevices();
+        juce::Array<juce::MidiDeviceInfo> available(juce::MidiOutput::getAvailableDevices());
+        juce::StringArray new_devices;
+
+        for(int i=0;i<available.size();i++)
+        {
+            new_devices.add(available[i].name);
+        }
 
         new_devices.insert(0,null_device_name_);
         devices_ = new_devices;
@@ -137,14 +143,14 @@ struct midi::midi_output_port_t::impl_t: piw::thing_t, pic::safe_worker_t
         {
             if(current_index>0)
             {
-                output_ = juce::MidiOutput::openDevice(current_index-1);
+                output_ = juce::MidiOutput::openDevice(available[current_index-1].identifier).release();
             }
         }
 
 #if JUCE_MAC || JUCE_LINUX
         if(!virtual_output_ && virtual_name_.length()>0)
         {
-            virtual_output_ = juce::MidiOutput::createNewDevice(virtual_name_);
+            virtual_output_ = juce::MidiOutput::createNewDevice(virtual_name_).release();
 
             if(!virtual_output_)
             {

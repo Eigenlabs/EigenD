@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_PREFERENCESPANEL_H_INCLUDED
-#define JUCE_PREFERENCESPANEL_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -42,9 +51,10 @@
     To use it, just add a set of named pages with the addSettingsPage() method,
     and implement the createComponentForPage() method to create suitable components
     for each of these pages.
+
+    @tags{GUI}
 */
-class JUCE_API  PreferencesPanel  : public Component,
-                                    private ButtonListener // (can't use Button::Listener due to idiotic VC2005 bug)
+class JUCE_API  PreferencesPanel  : public Component
 {
 public:
     //==============================================================================
@@ -55,13 +65,16 @@ public:
     PreferencesPanel();
 
     /** Destructor. */
-    ~PreferencesPanel();
+    ~PreferencesPanel() override;
 
     //==============================================================================
     /** Creates a page using a set of drawables to define the page's icon.
 
         Note that the other version of this method is much easier if you're using
         an image instead of a custom drawable.
+
+        The page's button will fit the bounds returned by Drawable::getDrawableBounds() into
+        its image area.
 
         @param pageTitle    the name of this preferences page - you'll need to
                             make sure your createComponentForPage() method creates
@@ -75,6 +88,25 @@ public:
                           const Drawable* normalIcon,
                           const Drawable* overIcon,
                           const Drawable* downIcon);
+
+    /** Creates a page using a set of drawables to define the page's icon.
+
+        @param pageTitle        the name of this preferences page - you'll need to
+                                make sure your createComponentForPage() method creates
+                                a suitable component when it is passed this name
+        @param normalIcon       the drawable to display in the page's button normally
+        @param overIcon         the drawable to display in the page's button when the mouse is over
+        @param downIcon         the drawable to display in the page's button when the button is down
+        @param boundsToEnclose  the part of the icon the page's button should enclose. Use
+                                BoundsToEnclose::contentBounds to fit the viewBox of icons that
+                                were parsed from an SVG.
+        @see DrawableButton, BoundsToEnclose
+    */
+    void addSettingsPage (const String& pageTitle,
+                          const Drawable* normalIcon,
+                          const Drawable* overIcon,
+                          const Drawable* downIcon,
+                          BoundsToEnclose boundsToEnclose);
 
     /** Creates a page using a set of drawables to define the page's icon.
 
@@ -130,19 +162,17 @@ public:
     void resized() override;
     /** @internal */
     void paint (Graphics&) override;
-    /** @internal */
-    void buttonClicked (Button*) override;
 
 private:
     //==============================================================================
     String currentPageName;
-    ScopedPointer<Component> currentPage;
+    std::unique_ptr<Component> currentPage;
     OwnedArray<DrawableButton> buttons;
     int buttonSize;
+
+    void clickedPage();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PreferencesPanel)
 };
 
-
-
-#endif   // JUCE_PREFERENCESPANEL_H_INCLUDED
+} // namespace juce

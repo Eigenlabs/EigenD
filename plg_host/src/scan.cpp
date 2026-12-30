@@ -32,7 +32,7 @@ namespace
         public:
             Scanner(): format_(0)
             {
-                manager_.addDefaultFormats();
+                juce::addDefaultFormatsToManager(manager_);
                 connectToPipe("EigenScanner", -1);
                 send("B");
             }
@@ -90,8 +90,8 @@ namespace
 
                         if(found.size()>0)
                         {
-                            std::auto_ptr<juce::XmlElement> el(found[0]->createXml());
-                            msg = "1"; msg+= el->createDocument(juce::String::empty); send(msg.toUTF8());
+                            std::unique_ptr<juce::XmlElement> el(found[0]->createXml());
+                            msg = "1"; msg+= el->createDocument(juce::String()); send(msg.toUTF8());
                             return;
                         }
                     }

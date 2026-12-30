@@ -1,57 +1,97 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
+namespace juce
+{
+
 namespace
 {
     const uint8 noLSBValueReceived = 0xff;
-    const Range<int> allChannels = Range<int> (1, 17);
+    const Range<int> allChannels { 1, 17 };
+
+    template <typename Range, typename Value>
+    void mpeInstrumentFill (Range& range, const Value& value)
+    {
+        std::fill (std::begin (range), std::end (range), value);
+    }
 }
 
 //==============================================================================
 MPEInstrument::MPEInstrument() noexcept
 {
-    std::fill_n (lastPressureLowerBitReceivedOnChannel, 16, noLSBValueReceived);
-    std::fill_n (lastTimbreLowerBitReceivedOnChannel, 16, noLSBValueReceived);
-    std::fill_n (isNoteChannelSustained, 16, false);
+    mpeInstrumentFill (lastPressureLowerBitReceivedOnChannel, noLSBValueReceived);
+    mpeInstrumentFill (lastTimbreLowerBitReceivedOnChannel, noLSBValueReceived);
+    mpeInstrumentFill (isMemberChannelSustained, false);
 
     pitchbendDimension.value = &MPENote::pitchbend;
-    pressureDimension.value = &MPENote::pressure;
-    timbreDimension.value = &MPENote::timbre;
+    pressureDimension.value  = &MPENote::pressure;
+    timbreDimension.value    = &MPENote::timbre;
 
-    legacyMode.isEnabled = false;
-    legacyMode.pitchbendRange = 2;
-    legacyMode.channelRange = Range<int> (1, 17);
+    resetLastReceivedValues();
+
+    legacyMode.channelRange = allChannels;
 }
 
-MPEInstrument::~MPEInstrument()
+MPEInstrument::MPEInstrument (MPEZoneLayout layout)
+    : MPEInstrument()
 {
+    setZoneLayout (layout);
 }
+
+MPEInstrument::~MPEInstrument() = default;
 
 //==============================================================================
 MPEZoneLayout MPEInstrument::getZoneLayout() const noexcept
 {
     return zoneLayout;
+}
+
+void MPEInstrument::resetLastReceivedValues()
+{
+    struct Defaults
+    {
+        MPEDimension& dimension;
+        MPEValue defaultValue;
+    };
+
+    // The default value for pressure is 0, for all other dimensions it is centre
+    for (const auto& pair : { Defaults { pressureDimension,  MPEValue::minValue() },
+                              Defaults { pitchbendDimension, MPEValue::centreValue() },
+                              Defaults { timbreDimension,    MPEValue::centreValue() } })
+    {
+        mpeInstrumentFill (pair.dimension.lastValueReceivedOnChannel, pair.defaultValue);
+    }
 }
 
 void MPEInstrument::setZoneLayout (MPEZoneLayout newLayout)
@@ -60,19 +100,30 @@ void MPEInstrument::setZoneLayout (MPEZoneLayout newLayout)
 
     const ScopedLock sl (lock);
     legacyMode.isEnabled = false;
-    zoneLayout = newLayout;
+
+    if (zoneLayout != newLayout)
+    {
+        zoneLayout = newLayout;
+        listeners.call ([=] (Listener& l) { l.zoneLayoutChanged(); });
+    }
 }
 
 //==============================================================================
 void MPEInstrument::enableLegacyMode (int pitchbendRange, Range<int> channelRange)
 {
+    if (legacyMode.isEnabled)
+        return;
+
     releaseAllNotes();
 
     const ScopedLock sl (lock);
+
     legacyMode.isEnabled = true;
     legacyMode.pitchbendRange = pitchbendRange;
     legacyMode.channelRange = channelRange;
+
     zoneLayout.clearAllZones();
+    listeners.call ([=] (Listener& l) { l.zoneLayoutChanged(); });
 }
 
 bool MPEInstrument::isLegacyModeEnabled() const noexcept
@@ -87,11 +138,16 @@ Range<int> MPEInstrument::getLegacyModeChannelRange() const noexcept
 
 void MPEInstrument::setLegacyModeChannelRange (Range<int> channelRange)
 {
-    jassert (Range<int>(1, 17).contains (channelRange));
+    jassert (allChannels.contains (channelRange));
 
     releaseAllNotes();
     const ScopedLock sl (lock);
-    legacyMode.channelRange = channelRange;
+
+    if (legacyMode.channelRange != channelRange)
+    {
+        legacyMode.channelRange = channelRange;
+        listeners.call ([=] (Listener& l) { l.zoneLayoutChanged(); });
+    }
 }
 
 int MPEInstrument::getLegacyModePitchbendRange() const noexcept
@@ -105,7 +161,12 @@ void MPEInstrument::setLegacyModePitchbendRange (int pitchbendRange)
 
     releaseAllNotes();
     const ScopedLock sl (lock);
-    legacyMode.pitchbendRange = pitchbendRange;
+
+    if (legacyMode.pitchbendRange != pitchbendRange)
+    {
+        legacyMode.pitchbendRange = pitchbendRange;
+        listeners.call ([=] (Listener& l) { l.zoneLayoutChanged(); });
+    }
 }
 
 //==============================================================================
@@ -125,22 +186,14 @@ void MPEInstrument::setTimbreTrackingMode (TrackingMode modeToUse)
 }
 
 //==============================================================================
-void MPEInstrument::addListener (Listener* const listenerToAdd) noexcept
+void MPEInstrument::addListener (Listener* listenerToAdd)
 {
     listeners.add (listenerToAdd);
 }
 
-void MPEInstrument::removeListener (Listener* const listenerToRemove) noexcept
+void MPEInstrument::removeListener (Listener* listenerToRemove)
 {
     listeners.remove (listenerToRemove);
-}
-
-MPEInstrument::Listener::Listener()
-{
-}
-
-MPEInstrument::Listener::~Listener()
-{
 }
 
 //==============================================================================
@@ -148,18 +201,20 @@ void MPEInstrument::processNextMidiEvent (const MidiMessage& message)
 {
     zoneLayout.processNextMidiEvent (message);
 
-    if (message.isNoteOn (true))           processMidiNoteOnMessage (message);
-    else if (message.isNoteOff (false))    processMidiNoteOffMessage (message);
-    else if (message.isAllNotesOff())      processMidiAllNotesOffMessage (message);
-    else if (message.isPitchWheel())       processMidiPitchWheelMessage (message);
-    else if (message.isChannelPressure())  processMidiChannelPressureMessage (message);
-    else if (message.isController())       processMidiControllerMessage (message);
+    if (message.isNoteOn (true))              processMidiNoteOnMessage (message);
+    else if (message.isNoteOff (false))       processMidiNoteOffMessage (message);
+    else if (message.isResetAllControllers()
+             || message.isAllNotesOff())      processMidiResetAllControllersMessage (message);
+    else if (message.isPitchWheel())          processMidiPitchWheelMessage (message);
+    else if (message.isChannelPressure())     processMidiChannelPressureMessage (message);
+    else if (message.isController())          processMidiControllerMessage (message);
+    else if (message.isAftertouch())          processMidiAfterTouchMessage (message);
 }
 
 //==============================================================================
 void MPEInstrument::processMidiNoteOnMessage (const MidiMessage& message)
 {
-    // Note: if a note-on with velocity = 0 is used to convey a note-off,
+    // Note: If a note-on with velocity = 0 is used to convey a note-off,
     // then the actual note-off velocity is not known. In this case,
     // the MPE convention is to use note-off velocity = 64.
 
@@ -215,47 +270,59 @@ void MPEInstrument::processMidiControllerMessage (const MidiMessage& message)
 }
 
 //==============================================================================
-void MPEInstrument::processMidiAllNotesOffMessage (const MidiMessage& message)
+void MPEInstrument::processMidiResetAllControllersMessage (const MidiMessage& message)
 {
-    // in MPE mode, "all notes off" is per-zone and expected on the master channel;
-    // in legacy mode, "all notes off" is per MIDI channel (within the channel range used).
+    // in MPE mode, "reset all controllers" is per-zone and expected on the master channel;
+    // in legacy mode, it is per MIDI channel (within the channel range used).
 
     if (legacyMode.isEnabled && legacyMode.channelRange.contains (message.getChannel()))
     {
         for (int i = notes.size(); --i >= 0;)
         {
-            MPENote& note = notes.getReference (i);
+            auto& note = notes.getReference (i);
 
             if (note.midiChannel == message.getChannel())
             {
                 note.keyState = MPENote::off;
                 note.noteOffVelocity = MPEValue::from7BitInt (64); // some reasonable number
-                listeners.call (&MPEInstrument::Listener::noteReleased, note);
+                listeners.call ([&] (Listener& l) { l.noteReleased (note); });
                 notes.remove (i);
             }
         }
     }
-    else if (MPEZone* zone = zoneLayout.getZoneByMasterChannel (message.getChannel()))
+    else if (isMasterChannel (message.getChannel()))
     {
+        auto zone = (message.getChannel() == 1 ? zoneLayout.getLowerZone()
+                                               : zoneLayout.getUpperZone());
+
         for (int i = notes.size(); --i >= 0;)
         {
-            MPENote& note = notes.getReference (i);
+            auto& note = notes.getReference (i);
 
-            if (zone->isUsingChannelAsNoteChannel (note.midiChannel))
+            if (zone.isUsing (note.midiChannel))
             {
                 note.keyState = MPENote::off;
                 note.noteOffVelocity = MPEValue::from7BitInt (64); // some reasonable number
-                listeners.call (&MPEInstrument::Listener::noteReleased, note);
+                listeners.call ([&] (Listener& l) { l.noteReleased (note); });
                 notes.remove (i);
             }
         }
     }
 }
 
+void MPEInstrument::processMidiAfterTouchMessage (const MidiMessage& message)
+{
+    if (! isMasterChannel (message.getChannel()))
+        return;
+
+    polyAftertouch (message.getChannel(), message.getNoteNumber(),
+                    MPEValue::from7BitInt (message.getAfterTouchValue()));
+}
+
 //==============================================================================
 void MPEInstrument::handlePressureMSB (int midiChannel, int value) noexcept
 {
-    const uint8 lsb = lastPressureLowerBitReceivedOnChannel[midiChannel - 1];
+    auto lsb = lastPressureLowerBitReceivedOnChannel[midiChannel - 1];
 
     pressure (midiChannel, lsb == noLSBValueReceived ? MPEValue::from7BitInt (value)
                                                      : MPEValue::from14BitInt (lsb + (value << 7)));
@@ -268,7 +335,7 @@ void MPEInstrument::handlePressureLSB (int midiChannel, int value) noexcept
 
 void MPEInstrument::handleTimbreMSB (int midiChannel, int value) noexcept
 {
-    const uint8 lsb = lastTimbreLowerBitReceivedOnChannel[midiChannel - 1];
+    auto lsb = lastTimbreLowerBitReceivedOnChannel[midiChannel - 1];
 
     timbre (midiChannel, lsb == noLSBValueReceived ? MPEValue::from7BitInt (value)
                                                    : MPEValue::from14BitInt (lsb + (value << 7)));
@@ -280,51 +347,35 @@ void MPEInstrument::handleTimbreLSB (int midiChannel, int value) noexcept
 }
 
 //==============================================================================
-MPEValue MPEInstrument::getInitialPitchbendForNoteOn (int midiChannel, int /*midiNoteNumber*/, MPEValue /*midiNoteOnVelocity*/) const
-{
-    return pitchbendDimension.lastValueReceivedOnChannel[midiChannel - 1];
-}
-
-MPEValue MPEInstrument::getInitialPressureForNoteOn (int /*midiChannel*/, int /*midiNoteNumber*/, MPEValue midiNoteOnVelocity) const
-{
-    return midiNoteOnVelocity;
-}
-
-MPEValue MPEInstrument::getInitialTimbreForNoteOn (int midiChannel, int /*midiNoteNumber*/, MPEValue /*midiNoteOnVelocity*/) const
-{
-    return timbreDimension.lastValueReceivedOnChannel[midiChannel - 1];
-}
-
-//==============================================================================
 void MPEInstrument::noteOn (int midiChannel,
                             int midiNoteNumber,
                             MPEValue midiNoteOnVelocity)
 {
-    if (! isNoteChannel (midiChannel))
+    if (! isUsingChannel (midiChannel))
         return;
 
     MPENote newNote (midiChannel,
                      midiNoteNumber,
                      midiNoteOnVelocity,
-                     getInitialPitchbendForNoteOn (midiChannel, midiNoteNumber, midiNoteOnVelocity),
-                     getInitialPressureForNoteOn (midiChannel, midiNoteNumber, midiNoteOnVelocity),
-                     getInitialTimbreForNoteOn (midiChannel, midiNoteNumber, midiNoteOnVelocity),
-                     isNoteChannelSustained[midiChannel - 1] ? MPENote::keyDownAndSustained : MPENote::keyDown);
+                     getInitialValueForNewNote (midiChannel, pitchbendDimension),
+                     getInitialValueForNewNote (midiChannel, pressureDimension),
+                     getInitialValueForNewNote (midiChannel, timbreDimension),
+                     isMemberChannelSustained[midiChannel - 1] ? MPENote::keyDownAndSustained : MPENote::keyDown);
 
     const ScopedLock sl (lock);
     updateNoteTotalPitchbend (newNote);
 
-    if (MPENote* alreadyPlayingNote = getNotePtr (midiChannel, midiNoteNumber))
+    if (auto* alreadyPlayingNote = getNotePtr (midiChannel, midiNoteNumber))
     {
         // pathological case: second note-on received for same note -> retrigger it
         alreadyPlayingNote->keyState = MPENote::off;
         alreadyPlayingNote->noteOffVelocity = MPEValue::from7BitInt (64); // some reasonable number
-        listeners.call (&MPEInstrument::Listener::noteReleased, *alreadyPlayingNote);
+        listeners.call ([=] (Listener& l) { l.noteReleased (*alreadyPlayingNote); });
         notes.remove (alreadyPlayingNote);
     }
 
     notes.add (newNote);
-    listeners.call (&MPEInstrument::Listener::noteAdded, newNote);
+    listeners.call ([&] (Listener& l) { l.noteAdded (newNote); });
 }
 
 //==============================================================================
@@ -332,29 +383,32 @@ void MPEInstrument::noteOff (int midiChannel,
                              int midiNoteNumber,
                              MPEValue midiNoteOffVelocity)
 {
-    if (notes.empty() || ! isNoteChannel (midiChannel))
-        return;
-
     const ScopedLock sl (lock);
 
-    if (MPENote* note = getNotePtr (midiChannel, midiNoteNumber))
+    if (notes.isEmpty() || ! isUsingChannel (midiChannel))
+        return;
+
+    if (auto* note = getNotePtr (midiChannel, midiNoteNumber))
     {
         note->keyState = (note->keyState == MPENote::keyDownAndSustained) ? MPENote::sustained : MPENote::off;
         note->noteOffVelocity = midiNoteOffVelocity;
 
-        // last pitchbend and timbre values received for this note should not be re-used for
-        // any new notes, so reset them:
-        pitchbendDimension.lastValueReceivedOnChannel[midiChannel - 1] = MPEValue();
-        timbreDimension.lastValueReceivedOnChannel[midiChannel - 1] = MPEValue();
+        // If no more notes are playing on this channel in mpe mode, reset the dimension values
+        if (! legacyMode.isEnabled && getLastNotePlayedPtr (midiChannel) == nullptr)
+        {
+            pressureDimension.lastValueReceivedOnChannel[midiChannel - 1] = MPEValue::minValue();
+            pitchbendDimension.lastValueReceivedOnChannel[midiChannel - 1] = MPEValue::centreValue();
+            timbreDimension.lastValueReceivedOnChannel[midiChannel - 1] = MPEValue::centreValue();
+        }
 
         if (note->keyState == MPENote::off)
         {
-            listeners.call (&MPEInstrument::Listener::noteReleased, *note);
+            listeners.call ([=] (Listener& l) { l.noteReleased (*note); });
             notes.remove (note);
         }
         else
         {
-            listeners.call (&MPEInstrument::Listener::noteKeyStateChanged, *note);
+            listeners.call ([=] (Listener& l) { l.noteKeyStateChanged (*note); });
         }
     }
 }
@@ -378,25 +432,47 @@ void MPEInstrument::timbre (int midiChannel, MPEValue value)
     updateDimension (midiChannel, timbreDimension, value);
 }
 
+void MPEInstrument::polyAftertouch (int midiChannel, int midiNoteNumber, MPEValue value)
+{
+    const ScopedLock sl (lock);
+
+    for (int i = notes.size(); --i >= 0;)
+    {
+        auto& note = notes.getReference (i);
+
+        if (note.midiChannel == midiChannel
+            && note.initialNote == midiNoteNumber
+            && pressureDimension.getValue (note) != value)
+        {
+            pressureDimension.getValue (note) = value;
+            callListenersDimensionChanged (note, pressureDimension);
+        }
+    }
+}
+
+MPEValue MPEInstrument::getInitialValueForNewNote (int midiChannel, MPEDimension& dimension) const
+{
+    if (! legacyMode.isEnabled && getLastNotePlayedPtr (midiChannel) != nullptr)
+        return &dimension == &pressureDimension ? MPEValue::minValue() : MPEValue::centreValue();
+
+    return dimension.lastValueReceivedOnChannel[midiChannel - 1];
+}
+
 //==============================================================================
 void MPEInstrument::updateDimension (int midiChannel, MPEDimension& dimension, MPEValue value)
 {
     dimension.lastValueReceivedOnChannel[midiChannel - 1] = value;
 
-    if (notes.empty())
+    if (notes.isEmpty())
         return;
 
-    if (MPEZone* zone = zoneLayout.getZoneByMasterChannel (midiChannel))
-    {
-        updateDimensionMaster (*zone, dimension, value);
-    }
-    else if (isNoteChannel (midiChannel))
+    if (isMemberChannel (midiChannel))
     {
         if (dimension.trackingMode == allNotesOnChannel)
         {
             for (int i = notes.size(); --i >= 0;)
             {
-                MPENote& note = notes.getReference (i);
+                auto& note = notes.getReference (i);
 
                 if (note.midiChannel == midiChannel)
                     updateDimensionForNote (note, dimension, value);
@@ -404,22 +480,30 @@ void MPEInstrument::updateDimension (int midiChannel, MPEDimension& dimension, M
         }
         else
         {
-            if (MPENote* note = getNotePtr (midiChannel, dimension.trackingMode))
+            if (auto* note = getNotePtr (midiChannel, dimension.trackingMode))
                 updateDimensionForNote (*note, dimension, value);
         }
+    }
+    else if (isMasterChannel (midiChannel))
+    {
+        updateDimensionMaster (midiChannel == 1, dimension, value);
     }
 }
 
 //==============================================================================
-void MPEInstrument::updateDimensionMaster (MPEZone& zone, MPEDimension& dimension, MPEValue value)
+void MPEInstrument::updateDimensionMaster (bool isLowerZone, MPEDimension& dimension, MPEValue value)
 {
-    const Range<int> channels (zone.getNoteChannelRange());
+    auto zone = (isLowerZone ? zoneLayout.getLowerZone()
+                             : zoneLayout.getUpperZone());
+
+    if (! zone.isActive())
+        return;
 
     for (int i = notes.size(); --i >= 0;)
     {
-        MPENote& note = notes.getReference (i);
+        auto& note = notes.getReference (i);
 
-        if (! channels.contains (note.midiChannel))
+        if (! zone.isUsing (note.midiChannel))
             continue;
 
         if (&dimension == &pitchbendDimension)
@@ -427,7 +511,7 @@ void MPEInstrument::updateDimensionMaster (MPEZone& zone, MPEDimension& dimensio
             // master pitchbend is a special case: we don't change the note's own pitchbend,
             // instead we have to update its total (master + note) pitchbend.
             updateNoteTotalPitchbend (note);
-            listeners.call (&MPEInstrument::Listener::notePitchbendChanged, note);
+            listeners.call ([&] (Listener& l) { l.notePitchbendChanged (note); });
         }
         else if (dimension.getValue (note) != value)
         {
@@ -452,11 +536,11 @@ void MPEInstrument::updateDimensionForNote (MPENote& note, MPEDimension& dimensi
 }
 
 //==============================================================================
-void MPEInstrument::callListenersDimensionChanged (MPENote& note, MPEDimension& dimension)
+void MPEInstrument::callListenersDimensionChanged (const MPENote& note, const MPEDimension& dimension)
 {
-    if (&dimension == &pressureDimension)  { listeners.call (&MPEInstrument::Listener::notePressureChanged,  note); return; }
-    if (&dimension == &timbreDimension)    { listeners.call (&MPEInstrument::Listener::noteTimbreChanged,    note); return; }
-    if (&dimension == &pitchbendDimension) { listeners.call (&MPEInstrument::Listener::notePitchbendChanged, note); return; }
+    if (&dimension == &pressureDimension)  { listeners.call ([&] (Listener& l) { l.notePressureChanged  (note); }); return; }
+    if (&dimension == &timbreDimension)    { listeners.call ([&] (Listener& l) { l.noteTimbreChanged    (note); }); return; }
+    if (&dimension == &pitchbendDimension) { listeners.call ([&] (Listener& l) { l.notePitchbendChanged (note); }); return; }
 }
 
 //==============================================================================
@@ -464,21 +548,38 @@ void MPEInstrument::updateNoteTotalPitchbend (MPENote& note)
 {
     if (legacyMode.isEnabled)
     {
-        note.totalPitchbendInSemitones = note.pitchbend.asSignedFloat() * legacyMode.pitchbendRange;
+        note.totalPitchbendInSemitones = note.pitchbend.asSignedFloat() * (float) legacyMode.pitchbendRange;
     }
     else
     {
-        if (MPEZone* zone = zoneLayout.getZoneByNoteChannel (note.midiChannel))
+        auto zone = zoneLayout.getLowerZone();
+
+        if (! zone.isUsing (note.midiChannel))
         {
-            double notePitchbendInSemitones = note.pitchbend.asSignedFloat() * zone->getPerNotePitchbendRange();
-            double masterPitchbendInSemitones = pitchbendDimension.lastValueReceivedOnChannel[zone->getMasterChannel() - 1].asSignedFloat() * zone->getMasterPitchbendRange();
-            note.totalPitchbendInSemitones = notePitchbendInSemitones + masterPitchbendInSemitones;
+            auto upperZone = zoneLayout.getUpperZone();
+
+            if (upperZone.isUsing (note.midiChannel))
+            {
+                zone = upperZone;
+            }
+            else
+            {
+                // this note doesn't belong to any zone!
+                jassertfalse;
+                return;
+            }
         }
-        else
-        {
-            // oops - this note seems to not belong to any zone!
-            jassertfalse;
-        }
+
+        auto notePitchbendInSemitones = 0.0f;
+
+        if (zone.isUsingChannelAsMemberChannel (note.midiChannel))
+            notePitchbendInSemitones = note.pitchbend.asSignedFloat() * (float) zone.perNotePitchbendRange;
+
+        auto masterPitchbendInSemitones = pitchbendDimension.lastValueReceivedOnChannel[zone.getMasterChannel() - 1]
+                                                            .asSignedFloat()
+                                          * (float) zone.masterPitchbendRange;
+
+        note.totalPitchbendInSemitones = notePitchbendInSemitones + masterPitchbendInSemitones;
     }
 }
 
@@ -501,16 +602,17 @@ void MPEInstrument::handleSustainOrSostenuto (int midiChannel, bool isDown, bool
     // in MPE mode, sustain/sostenuto is per-zone and expected on the master channel;
     // in legacy mode, sustain/sostenuto is per MIDI channel (within the channel range used).
 
-    MPEZone* affectedZone = zoneLayout.getZoneByMasterChannel (midiChannel);
-
-    if (legacyMode.isEnabled ? (! legacyMode.channelRange.contains (midiChannel)) : (affectedZone == nullptr))
+    if (legacyMode.isEnabled ? (! legacyMode.channelRange.contains (midiChannel)) : (! isMasterChannel (midiChannel)))
         return;
+
+    auto zone = (midiChannel == 1 ? zoneLayout.getLowerZone()
+                                  : zoneLayout.getUpperZone());
 
     for (int i = notes.size(); --i >= 0;)
     {
-        MPENote& note = notes.getReference (i);
+        auto& note = notes.getReference (i);
 
-        if (legacyMode.isEnabled ? (note.midiChannel == midiChannel) : affectedZone->isUsingChannel (note.midiChannel))
+        if (legacyMode.isEnabled ? (note.midiChannel == midiChannel) : zone.isUsing (note.midiChannel))
         {
             if (note.keyState == MPENote::keyDown && isDown)
                 note.keyState = MPENote::keyDownAndSustained;
@@ -521,33 +623,44 @@ void MPEInstrument::handleSustainOrSostenuto (int midiChannel, bool isDown, bool
 
             if (note.keyState == MPENote::off)
             {
-                listeners.call (&MPEInstrument::Listener::noteReleased, note);
+                listeners.call ([&] (Listener& l) { l.noteReleased (note); });
                 notes.remove (i);
             }
             else
             {
-                listeners.call (&MPEInstrument::Listener::noteKeyStateChanged, note);
+                listeners.call ([&] (Listener& l) { l.noteKeyStateChanged (note); });
             }
         }
     }
 
     if (! isSostenuto)
     {
-        if (legacyMode.isEnabled)
-            isNoteChannelSustained[midiChannel - 1] = isDown;
-        else
-            for (int i = affectedZone->getFirstNoteChannel(); i <= affectedZone->getLastNoteChannel(); ++i)
-                isNoteChannelSustained[i - 1] = isDown;
+        isMemberChannelSustained[midiChannel - 1] = isDown;
+
+        if (! legacyMode.isEnabled)
+        {
+            if (zone.isLowerZone())
+            {
+                for (int i = zone.getFirstMemberChannel(); i <= zone.getLastMemberChannel(); ++i)
+                    isMemberChannelSustained[i - 1] = isDown;
+            }
+            else
+            {
+                for (int i = zone.getFirstMemberChannel(); i >= zone.getLastMemberChannel(); --i)
+                    isMemberChannelSustained[i - 1] = isDown;
+            }
+        }
     }
 }
 
 //==============================================================================
-bool MPEInstrument::isNoteChannel (int midiChannel) const noexcept
+bool MPEInstrument::isMemberChannel (int midiChannel) const noexcept
 {
     if (legacyMode.isEnabled)
         return legacyMode.channelRange.contains (midiChannel);
 
-    return zoneLayout.getZoneByNoteChannel (midiChannel) != nullptr;
+    return zoneLayout.getLowerZone().isUsingChannelAsMemberChannel (midiChannel)
+            || zoneLayout.getUpperZone().isUsingChannelAsMemberChannel (midiChannel);
 }
 
 bool MPEInstrument::isMasterChannel (int midiChannel) const noexcept
@@ -555,7 +668,20 @@ bool MPEInstrument::isMasterChannel (int midiChannel) const noexcept
     if (legacyMode.isEnabled)
         return false;
 
-    return zoneLayout.getZoneByMasterChannel (midiChannel) != nullptr;
+    const auto lowerZone = zoneLayout.getLowerZone();
+    const auto upperZone = zoneLayout.getUpperZone();
+
+    return (lowerZone.isActive() && midiChannel == lowerZone.getMasterChannel())
+            || (upperZone.isActive() && midiChannel == upperZone.getMasterChannel());
+}
+
+bool MPEInstrument::isUsingChannel (int midiChannel) const noexcept
+{
+    if (legacyMode.isEnabled)
+        return legacyMode.channelRange.contains (midiChannel);
+
+    return zoneLayout.getLowerZone().isUsing (midiChannel)
+            || zoneLayout.getUpperZone().isUsing (midiChannel);
 }
 
 //==============================================================================
@@ -566,10 +692,10 @@ int MPEInstrument::getNumPlayingNotes() const noexcept
 
 MPENote MPEInstrument::getNote (int midiChannel, int midiNoteNumber) const noexcept
 {
-    if (MPENote* note = getNotePtr (midiChannel, midiNoteNumber))
+    if (auto* note = getNotePtr (midiChannel, midiNoteNumber))
         return *note;
 
-    return MPENote();
+    return {};
 }
 
 MPENote MPEInstrument::getNote (int index) const noexcept
@@ -577,34 +703,45 @@ MPENote MPEInstrument::getNote (int index) const noexcept
     return notes[index];
 }
 
+MPENote MPEInstrument::getNoteWithID (uint16 noteID) const noexcept
+{
+    const ScopedLock sl (lock);
+
+    for (auto& note : notes)
+        if (note.noteID == noteID)
+            return note;
+
+    return {};
+}
+
 //==============================================================================
 MPENote MPEInstrument::getMostRecentNote (int midiChannel) const noexcept
 {
-    if (MPENote* note = getLastNotePlayedPtr (midiChannel))
+    if (auto* note = getLastNotePlayedPtr (midiChannel))
         return *note;
 
-    return MPENote();
+    return {};
 }
 
 MPENote MPEInstrument::getMostRecentNoteOtherThan (MPENote otherThanThisNote) const noexcept
 {
-    for (int i = notes.size(); --i >= 0;)
+    for (auto i = notes.size(); --i >= 0;)
     {
-        const MPENote& note = notes.getReference (i);
+        auto& note = notes.getReference (i);
 
         if (note != otherThanThisNote)
             return note;
     }
 
-    return MPENote();
+    return {};
 }
 
 //==============================================================================
-MPENote* MPEInstrument::getNotePtr (int midiChannel, int midiNoteNumber) const noexcept
+const MPENote* MPEInstrument::getNotePtr (int midiChannel, int midiNoteNumber) const noexcept
 {
     for (int i = 0; i < notes.size(); ++i)
     {
-        MPENote& note = notes.getReference (i);
+        auto& note = notes.getReference (i);
 
         if (note.midiChannel == midiChannel && note.initialNote == midiNoteNumber)
             return &note;
@@ -613,8 +750,13 @@ MPENote* MPEInstrument::getNotePtr (int midiChannel, int midiNoteNumber) const n
     return nullptr;
 }
 
+MPENote* MPEInstrument::getNotePtr (int midiChannel, int midiNoteNumber) noexcept
+{
+    return const_cast<MPENote*> (static_cast<const MPEInstrument&> (*this).getNotePtr (midiChannel, midiNoteNumber));
+}
+
 //==============================================================================
-MPENote* MPEInstrument::getNotePtr (int midiChannel, TrackingMode mode) const noexcept
+const MPENote* MPEInstrument::getNotePtr (int midiChannel, TrackingMode mode) const noexcept
 {
     // for the "all notes" tracking mode, this method can never possibly
     // work because it returns 0 or 1 note but there might be more than one!
@@ -627,12 +769,19 @@ MPENote* MPEInstrument::getNotePtr (int midiChannel, TrackingMode mode) const no
     return nullptr;
 }
 
-//==============================================================================
-MPENote* MPEInstrument::getLastNotePlayedPtr (int midiChannel) const noexcept
+MPENote* MPEInstrument::getNotePtr (int midiChannel, TrackingMode mode) noexcept
 {
-    for (int i = notes.size(); --i >= 0;)
+    return const_cast<MPENote*> (static_cast<const MPEInstrument&> (*this).getNotePtr (midiChannel, mode));
+}
+
+//==============================================================================
+const MPENote* MPEInstrument::getLastNotePlayedPtr (int midiChannel) const noexcept
+{
+    const ScopedLock sl (lock);
+
+    for (auto i = notes.size(); --i >= 0;)
     {
-        MPENote& note = notes.getReference (i);
+        auto& note = notes.getReference (i);
 
         if (note.midiChannel == midiChannel
              && (note.keyState == MPENote::keyDown || note.keyState == MPENote::keyDownAndSustained))
@@ -642,15 +791,20 @@ MPENote* MPEInstrument::getLastNotePlayedPtr (int midiChannel) const noexcept
     return nullptr;
 }
 
+MPENote* MPEInstrument::getLastNotePlayedPtr (int midiChannel) noexcept
+{
+    return const_cast<MPENote*> (static_cast<const MPEInstrument&> (*this).getLastNotePlayedPtr (midiChannel));
+}
+
 //==============================================================================
-MPENote* MPEInstrument::getHighestNotePtr (int midiChannel) const noexcept
+const MPENote* MPEInstrument::getHighestNotePtr (int midiChannel) const noexcept
 {
     int initialNoteMax = -1;
-    MPENote* result = nullptr;
+    const MPENote* result = nullptr;
 
-    for (int i = notes.size(); --i >= 0;)
+    for (auto i = notes.size(); --i >= 0;)
     {
-        MPENote& note = notes.getReference (i);
+        auto& note = notes.getReference (i);
 
         if (note.midiChannel == midiChannel
              && (note.keyState == MPENote::keyDown || note.keyState == MPENote::keyDownAndSustained)
@@ -664,14 +818,19 @@ MPENote* MPEInstrument::getHighestNotePtr (int midiChannel) const noexcept
     return result;
 }
 
-MPENote* MPEInstrument::getLowestNotePtr (int midiChannel) const noexcept
+MPENote* MPEInstrument::getHighestNotePtr (int midiChannel) noexcept
+{
+    return const_cast<MPENote*> (static_cast<const MPEInstrument&> (*this).getHighestNotePtr (midiChannel));
+}
+
+const MPENote* MPEInstrument::getLowestNotePtr (int midiChannel) const noexcept
 {
     int initialNoteMin = 128;
-    MPENote* result = nullptr;
+    const MPENote* result = nullptr;
 
-    for (int i = notes.size(); --i >= 0;)
+    for (auto i = notes.size(); --i >= 0;)
     {
-        MPENote& note = notes.getReference (i);
+        auto& note = notes.getReference (i);
 
         if (note.midiChannel == midiChannel
              && (note.keyState == MPENote::keyDown || note.keyState == MPENote::keyDownAndSustained)
@@ -685,47 +844,63 @@ MPENote* MPEInstrument::getLowestNotePtr (int midiChannel) const noexcept
     return result;
 }
 
+MPENote* MPEInstrument::getLowestNotePtr (int midiChannel) noexcept
+{
+    return const_cast<MPENote*> (static_cast<const MPEInstrument&> (*this).getLowestNotePtr (midiChannel));
+}
+
 //==============================================================================
 void MPEInstrument::releaseAllNotes()
 {
     const ScopedLock sl (lock);
 
-    for (int i = notes.size(); --i >= 0;)
+    for (auto i = notes.size(); --i >= 0;)
     {
-        MPENote& note = notes.getReference (i);
+        auto& note = notes.getReference (i);
         note.keyState = MPENote::off;
         note.noteOffVelocity = MPEValue::from7BitInt (64); // some reasonable number
-        listeners.call (&MPEInstrument::Listener::noteReleased, note);
+        listeners.call ([&] (Listener& l) { l.noteReleased (note); });
     }
 
     notes.clear();
 }
 
 //==============================================================================
+void MPEInstrument::Listener::noteAdded ([[maybe_unused]] MPENote newNote)                 {}
+void MPEInstrument::Listener::notePressureChanged  ([[maybe_unused]] MPENote changedNote)  {}
+void MPEInstrument::Listener::notePitchbendChanged ([[maybe_unused]] MPENote changedNote)  {}
+void MPEInstrument::Listener::noteTimbreChanged    ([[maybe_unused]] MPENote changedNote)  {}
+void MPEInstrument::Listener::noteKeyStateChanged  ([[maybe_unused]] MPENote changedNote)  {}
+void MPEInstrument::Listener::noteReleased ([[maybe_unused]] MPENote finishedNote)         {}
+void MPEInstrument::Listener::zoneLayoutChanged()                                          {}
+
+//==============================================================================
 //==============================================================================
 #if JUCE_UNIT_TESTS
 
-class MPEInstrumentTests : public UnitTest
+class MPEInstrumentTests final : public UnitTest
 {
 public:
     MPEInstrumentTests()
-        : UnitTest ("MPEInstrument class")
+        : UnitTest ("MPEInstrument class", UnitTestCategories::midi)
     {
-        // using two MPE zones with the following layout for testing
+        // using lower and upper MPE zones with the following layout for testing
         //
         // 1   2   3   4   5   6   7   8   9   10  11  12  13  14  15  16
-        //     * ...................|      * ........................|
+        // * ...................|             |........................ *
 
-        testLayout.addZone (MPEZone (2, 5));
-        testLayout.addZone (MPEZone (9, 6));
+        testLayout.setLowerZone (5);
+        testLayout.setUpperZone (6);
     }
 
+    JUCE_BEGIN_IGNORE_WARNINGS_MSVC (6262)
     void runTest() override
     {
         beginTest ("initial zone layout");
         {
             MPEInstrument test;
-            expectEquals (test.getZoneLayout().getNumZones(), 0);
+            expect (! test.getZoneLayout().getLowerZone().isActive());
+            expect (! test.getZoneLayout().getUpperZone().isActive());
         }
 
         beginTest ("get/setZoneLayout");
@@ -733,12 +908,14 @@ public:
             MPEInstrument test;
             test.setZoneLayout (testLayout);
 
-            MPEZoneLayout newLayout = test.getZoneLayout();
-            expectEquals (newLayout.getNumZones(), 2);
-            expectEquals (newLayout.getZoneByIndex (0)->getMasterChannel(), 2);
-            expectEquals (newLayout.getZoneByIndex (0)->getNumNoteChannels(), 5);
-            expectEquals (newLayout.getZoneByIndex (1)->getMasterChannel(), 9);
-            expectEquals (newLayout.getZoneByIndex (1)->getNumNoteChannels(), 6);
+            auto newLayout = test.getZoneLayout();
+
+            expect (test.getZoneLayout().getLowerZone().isActive());
+            expect (test.getZoneLayout().getUpperZone().isActive());
+            expectEquals (newLayout.getLowerZone().getMasterChannel(), 1);
+            expectEquals (newLayout.getLowerZone().numMemberChannels, 5);
+            expectEquals (newLayout.getUpperZone().getMasterChannel(), 16);
+            expectEquals (newLayout.getUpperZone().numMemberChannels, 6);
         }
 
         beginTest ("noteOn / noteOff");
@@ -752,28 +929,37 @@ public:
                 UnitTestInstrument test;
                 test.setZoneLayout (testLayout);
 
-                // note-on on master channel - ignore
-                test.noteOn (9, 60, MPEValue::from7BitInt (100));
+                // note-on on unused channel - ignore
+                test.noteOn (7, 60, MPEValue::from7BitInt (100));
                 expectEquals (test.getNumPlayingNotes(), 0);
                 expectEquals (test.noteAddedCallCounter, 0);
 
-                // note-on on any other channel - ignore
-                test.noteOn (1, 60, MPEValue::from7BitInt (100));
-                expectEquals (test.getNumPlayingNotes(), 0);
-                expectEquals (test.noteAddedCallCounter, 0);
-
-                // note-on on note channel - create new note
+                // note-on on member channel - create new note
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
                 expectEquals (test.getNumPlayingNotes(), 1);
                 expectEquals (test.noteAddedCallCounter, 1);
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
 
                 // note-off
                 test.noteOff (3, 60, MPEValue::from7BitInt (33));
                 expectEquals (test.getNumPlayingNotes(), 0);
                 expectEquals (test.noteReleasedCallCounter, 1);
                 expectHasFinishedNote (test, 3, 60, 33);
+
+
+                // note-on on master channel - create new note
+                test.noteOn (1, 62, MPEValue::from7BitInt (100));
+                expectEquals (test.getNumPlayingNotes(), 1);
+                expectEquals (test.noteAddedCallCounter, 2);
+                expectNote (test.getNote (1, 62), 100, 0, 8192, 64, MPENote::keyDown);
+
+                // note-off
+                test.noteOff (1, 62, MPEValue::from7BitInt (33));
+                expectEquals (test.getNumPlayingNotes(), 0);
+                expectEquals (test.noteReleasedCallCounter, 2);
+                expectHasFinishedNote (test, 1, 62, 33);
             }
+
             {
                 UnitTestInstrument test;
                 test.setZoneLayout (testLayout);
@@ -782,15 +968,16 @@ public:
                 // note off with non-matching note number shouldn't do anything
                 test.noteOff (3, 61, MPEValue::from7BitInt (33));
                 expectEquals (test.getNumPlayingNotes(), 1);
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.noteReleasedCallCounter, 0);
 
                 // note off with non-matching midi channel shouldn't do anything
                 test.noteOff (2, 60, MPEValue::from7BitInt (33));
                 expectEquals (test.getNumPlayingNotes(), 1);
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.noteReleasedCallCounter, 0);
             }
+
             {
                 // can have multiple notes on the same channel
                 UnitTestInstrument test;
@@ -799,18 +986,18 @@ public:
                 test.noteOn (3, 1, MPEValue::from7BitInt (100));
                 test.noteOn (3, 2, MPEValue::from7BitInt (100));
                 expectEquals (test.getNumPlayingNotes(), 3);
-                expectNote (test.getNote (3, 0), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 1), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 2), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 0), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 1), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 2), 100, 0, 8192, 64, MPENote::keyDown);
             }
             {
-                // pathological case: second note-on for same note should retrigger it.
+                // pathological case: second note-on for same note should retrigger it
                 UnitTestInstrument test;
                 test.setZoneLayout (testLayout);
                 test.noteOn (3, 0, MPEValue::from7BitInt (100));
                 test.noteOn (3, 0, MPEValue::from7BitInt (60));
                 expectEquals (test.getNumPlayingNotes(), 1);
-                expectNote (test.getNote (3, 0), 60, 60, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 0), 60, 0, 8192, 64, MPENote::keyDown);
             }
         }
 
@@ -847,47 +1034,46 @@ public:
         {
             UnitTestInstrument test;
             test.setZoneLayout (testLayout);
-            test.noteOn (3, 60, MPEValue::from7BitInt (100));  // note in Zone 1
-            test.noteOn (10, 60, MPEValue::from7BitInt (100));  // note in Zone 2
+            test.noteOn (3, 60, MPEValue::from7BitInt (100));  // note in lower zone
+            test.noteOn (10, 60, MPEValue::from7BitInt (100));  // note in upper zone
 
-            // sustain pedal on per-note channel shouldn't do anything.
+            // sustain pedal on per-note channel shouldn't do anything
             test.sustainPedal (3, true);
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
 
-
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-            expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
             expectEquals (test.noteKeyStateChangedCallCounter, 0);
 
-            // sustain pedal on non-zone channel shouldn't do anything either.
+            // sustain pedal on non-zone channel shouldn't do anything either
+            test.sustainPedal (7, true);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
+            expectEquals (test.noteKeyStateChangedCallCounter, 0);
+
+            // sustain pedal on master channel should sustain notes on _that_ zone
             test.sustainPedal (1, true);
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-            expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
-            expectEquals (test.noteKeyStateChangedCallCounter, 0);
-
-            // sustain pedal on master channel should sustain notes on *that* zone.
-            test.sustainPedal (2, true);
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDownAndSustained);
-            expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDownAndSustained);
+            expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
             expectEquals (test.noteKeyStateChangedCallCounter, 1);
 
             // release
-            test.sustainPedal (2, false);
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-            expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+            test.sustainPedal (1, false);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
             expectEquals (test.noteKeyStateChangedCallCounter, 2);
 
             // should also sustain new notes added after the press
-            test.sustainPedal (2, true);
+            test.sustainPedal (1, true);
             expectEquals (test.noteKeyStateChangedCallCounter, 3);
             test.noteOn (4, 51, MPEValue::from7BitInt (100));
-            expectNote (test.getNote (4, 51), 100, 100, 8192, 64, MPENote::keyDownAndSustained);
+            expectNote (test.getNote (4, 51), 100, 0, 8192, 64, MPENote::keyDownAndSustained);
             expectEquals (test.noteKeyStateChangedCallCounter, 3);
 
             // ...but only if that sustain came on the master channel of that zone!
             test.sustainPedal (11, true);
             test.noteOn (11, 52, MPEValue::from7BitInt (100));
-            expectNote (test.getNote (11, 52), 100, 100, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (11, 52), 100, 0, 8192, 64, MPENote::keyDown);
             test.noteOff (11, 52, MPEValue::from7BitInt (100));
             expectEquals (test.noteReleasedCallCounter, 1);
 
@@ -898,11 +1084,11 @@ public:
             expectEquals (test.getNumPlayingNotes(), 2);
             expectEquals (test.noteReleasedCallCounter, 2);
             expectEquals (test.noteKeyStateChangedCallCounter, 5);
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::sustained);
-            expectNote (test.getNote (4, 51), 100, 100, 8192, 64, MPENote::sustained);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::sustained);
+            expectNote (test.getNote (4, 51), 100, 0, 8192, 64, MPENote::sustained);
 
             // notes should be turned off when pedal is released
-            test.sustainPedal (2, false);
+            test.sustainPedal (1, false);
             expectEquals (test.getNumPlayingNotes(), 0);
             expectEquals (test.noteReleasedCallCounter, 4);
         }
@@ -911,41 +1097,41 @@ public:
         {
             UnitTestInstrument test;
             test.setZoneLayout (testLayout);
-            test.noteOn (3, 60, MPEValue::from7BitInt (100));  // note in Zone 1
-            test.noteOn (10, 60, MPEValue::from7BitInt (100));  // note in Zone 2
+            test.noteOn (3, 60, MPEValue::from7BitInt (100));  // note in lower zone
+            test.noteOn (10, 60, MPEValue::from7BitInt (100));  // note in upper zone
 
-            // sostenuto pedal on per-note channel shouldn't do anything.
+            // sostenuto pedal on per-note channel shouldn't do anything
             test.sostenutoPedal (3, true);
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-            expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
             expectEquals (test.noteKeyStateChangedCallCounter, 0);
 
-            // sostenuto pedal on non-zone channel shouldn't do anything either.
+            // sostenuto pedal on non-zone channel shouldn't do anything either
+            test.sostenutoPedal (9, true);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
+            expectEquals (test.noteKeyStateChangedCallCounter, 0);
+
+            // sostenuto pedal on master channel should sustain notes on *that* zone
             test.sostenutoPedal (1, true);
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-            expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
-            expectEquals (test.noteKeyStateChangedCallCounter, 0);
-
-            // sostenuto pedal on master channel should sustain notes on *that* zone.
-            test.sostenutoPedal (2, true);
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDownAndSustained);
-            expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDownAndSustained);
+            expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
             expectEquals (test.noteKeyStateChangedCallCounter, 1);
 
             // release
-            test.sostenutoPedal (2, false);
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-            expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+            test.sostenutoPedal (1, false);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
             expectEquals (test.noteKeyStateChangedCallCounter, 2);
 
             // should only sustain notes turned on *before* the press (difference to sustain pedal)
-            test.sostenutoPedal (2, true);
+            test.sostenutoPedal (1, true);
             expectEquals (test.noteKeyStateChangedCallCounter, 3);
             test.noteOn (4, 51, MPEValue::from7BitInt (100));
             expectEquals (test.getNumPlayingNotes(), 3);
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDownAndSustained);
-            expectNote (test.getNote (4, 51), 100, 100, 8192, 64, MPENote::keyDown);
-            expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDownAndSustained);
+            expectNote (test.getNote (4, 51), 100, 0, 8192, 64, MPENote::keyDown);
+            expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
             expectEquals (test.noteKeyStateChangedCallCounter, 3);
 
             // note-off should not turn off sustained notes inside the same zone,
@@ -954,12 +1140,12 @@ public:
             test.noteOff (4, 51, MPEValue::from7BitInt (100));
             test.noteOff (10, 60, MPEValue::from7BitInt (100)); // not affected!
             expectEquals (test.getNumPlayingNotes(), 1);
-            expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::sustained);
+            expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::sustained);
             expectEquals (test.noteReleasedCallCounter, 2);
             expectEquals (test.noteKeyStateChangedCallCounter, 4);
 
             // notes should be turned off when pedal is released
-            test.sustainPedal (2, false);
+            test.sustainPedal (1, false);
             expectEquals (test.getNumPlayingNotes(), 0);
             expectEquals (test.noteReleasedCallCounter, 3);
         }
@@ -973,31 +1159,31 @@ public:
             test.noteOn (3, 61, MPEValue::from7BitInt (100));
 
             {
-                MPENote note = test.getMostRecentNote (2);
+                auto note = test.getMostRecentNote (2);
                 expect (! note.isValid());
             }
             {
-                MPENote note = test.getMostRecentNote (3);
+                auto note = test.getMostRecentNote (3);
                 expect (note.isValid());
                 expectEquals (int (note.midiChannel), 3);
                 expectEquals (int (note.initialNote), 61);
             }
 
-            test.sustainPedal (2, true);
+            test.sustainPedal (1, true);
             test.noteOff (3, 61, MPEValue::from7BitInt (100));
 
             {
-                MPENote note = test.getMostRecentNote (3);
+                auto note = test.getMostRecentNote (3);
                 expect (note.isValid());
                 expectEquals (int (note.midiChannel), 3);
                 expectEquals (int (note.initialNote), 60);
             }
 
-            test.sustainPedal (2, false);
+            test.sustainPedal (1, false);
             test.noteOff (3, 60, MPEValue::from7BitInt (100));
 
             {
-                MPENote note = test.getMostRecentNote (3);
+                auto note = test.getMostRecentNote (3);
                 expect (! note.isValid());
             }
         }
@@ -1009,7 +1195,7 @@ public:
                               MPEValue::centreValue(), MPEValue::centreValue());
 
             {
-                // case 1: the note to exclude is not the most recent one.
+                // case 1: the note to exclude is not the most recent one
 
                 MPEInstrument test;
                 test.setZoneLayout (testLayout);
@@ -1024,7 +1210,7 @@ public:
                 expect (test.getMostRecentNoteOtherThan (testNote).initialNote == 61);
             }
             {
-                // case 2: the note to exclude is the most recent one.
+                // case 2: the note to exclude is the most recent one
 
                 MPEInstrument test;
                 test.setZoneLayout (testLayout);
@@ -1055,22 +1241,22 @@ public:
                 // applying pressure on a per-note channel should modulate one note
                 test.pressure (3, MPEValue::from7BitInt (33));
                 expectNote (test.getNote (3, 60), 100, 33, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (4, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (4, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePressureChangedCallCounter, 1);
 
                 // applying pressure on a master channel should modulate all notes in this zone
-                test.pressure (2, MPEValue::from7BitInt (44));
+                test.pressure (1, MPEValue::from7BitInt (44));
                 expectNote (test.getNote (3, 60), 100, 44, 8192, 64, MPENote::keyDown);
                 expectNote (test.getNote (4, 60), 100, 44, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePressureChangedCallCounter, 3);
 
                 // applying pressure on an unrelated channel should be ignored
-                test.pressure (1, MPEValue::from7BitInt (55));
+                test.pressure (8, MPEValue::from7BitInt (55));
                 expectNote (test.getNote (3, 60), 100, 44, 8192, 64, MPENote::keyDown);
                 expectNote (test.getNote (4, 60), 100, 44, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePressureChangedCallCounter, 3);
             }
             {
@@ -1081,7 +1267,7 @@ public:
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.pressure (3, MPEValue::from7BitInt (66));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectNote (test.getNote (3, 61), 100, 66, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePressureChangedCallCounter, 1);
             }
@@ -1099,6 +1285,65 @@ public:
                 expectNote (test.getNote (3, 60), 100, 77, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePressureChangedCallCounter, 1);
             }
+            {
+                UnitTestInstrument test;
+                test.setZoneLayout (testLayout);
+
+                // if no pressure is sent before note-on, default = 0 should be used
+                test.noteOn (3, 60, MPEValue::from7BitInt (100));
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+            }
+            {
+                UnitTestInstrument test;
+                test.setZoneLayout (testLayout);
+
+                // if pressure is sent before note-on, use that
+                test.pressure (3, MPEValue::from7BitInt (77));
+                test.noteOn (3, 60, MPEValue::from7BitInt (100));
+                expectNote (test.getNote (3, 60), 100, 77, 8192, 64, MPENote::keyDown);
+            }
+            {
+                UnitTestInstrument test;
+                test.setZoneLayout (testLayout);
+
+                // if pressure is sent before note-on, but it belonged to another note
+                // on the same channel that has since been turned off, use default = 0
+                test.noteOn (3, 61, MPEValue::from7BitInt (100));
+                test.pressure (3, MPEValue::from7BitInt (77));
+                test.noteOff (3, 61, MPEValue::from7BitInt (100));
+                test.noteOn (3, 60, MPEValue::from7BitInt (100));
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+            }
+            {
+                UnitTestInstrument test;
+                test.setZoneLayout (testLayout);
+
+                // edge case: two notes on the same channel simultaneously. the second one should use
+                // pressure = 0 initially but then react to additional pressure messages
+                test.noteOn (3, 61, MPEValue::from7BitInt (100));
+                test.pressure (3, MPEValue::from7BitInt (77));
+                test.noteOn (3, 60, MPEValue::from7BitInt (100));
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                test.pressure (3, MPEValue::from7BitInt (78));
+                expectNote (test.getNote (3, 60), 100, 78, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 77, 8192, 64, MPENote::keyDown);
+            }
+
+            {
+                UnitTestInstrument test;
+                test.setZoneLayout (testLayout);
+
+                // master channel will use poly-aftertouch for pressure
+                test.noteOn (16, 60, MPEValue::from7BitInt (100));
+                expectNote (test.getNote (16, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                test.aftertouch (16, 60, MPEValue::from7BitInt (27));
+                expectNote (test.getNote (16, 60), 100, 27, 8192, 64, MPENote::keyDown);
+
+                // member channels will not respond to poly-aftertouch
+                test.noteOn (3, 60, MPEValue::from7BitInt (100));
+                test.aftertouch (3, 60, MPEValue::from7BitInt (50));
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+            }
         }
 
         beginTest ("pitchbend");
@@ -1113,26 +1358,26 @@ public:
 
                 // applying pitchbend on a per-note channel should modulate one note
                 test.pitchbend (3, MPEValue::from14BitInt (1111));
-                expectNote (test.getNote (3, 60), 100, 100, 1111, 64, MPENote::keyDown);
-                expectNote (test.getNote (4, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 1111, 64, MPENote::keyDown);
+                expectNote (test.getNote (4, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePitchbendChangedCallCounter, 1);
 
                 // applying pitchbend on a master channel should be ignored for the
                 // value of per-note pitchbend. Tests covering master pitchbend below.
                 // Note: noteChanged will be called anyway for notes in that zone
                 // because the total pitchbend for those notes has changed
-                test.pitchbend (2, MPEValue::from14BitInt (2222));
-                expectNote (test.getNote (3, 60), 100, 100, 1111, 64, MPENote::keyDown);
-                expectNote (test.getNote (4, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                test.pitchbend (1, MPEValue::from14BitInt (2222));
+                expectNote (test.getNote (3, 60), 100, 0, 1111, 64, MPENote::keyDown);
+                expectNote (test.getNote (4, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePitchbendChangedCallCounter, 3);
 
-                // applying pitchbend on an unrelated channel should do nothing.
-                test.pitchbend (1, MPEValue::from14BitInt (3333));
-                expectNote (test.getNote (3, 60), 100, 100, 1111, 64, MPENote::keyDown);
-                expectNote (test.getNote (4, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                // applying pitchbend on an unrelated channel should do nothing
+                test.pitchbend (8, MPEValue::from14BitInt (3333));
+                expectNote (test.getNote (3, 60), 100, 0, 1111, 64, MPENote::keyDown);
+                expectNote (test.getNote (4, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePitchbendChangedCallCounter, 3);
             }
             {
@@ -1143,8 +1388,8 @@ public:
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.pitchbend (3, MPEValue::from14BitInt (4444));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 4444, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 4444, 64, MPENote::keyDown);
                 expectEquals (test.notePitchbendChangedCallCounter, 1);
             }
             {
@@ -1158,7 +1403,7 @@ public:
                 test.noteOff (3, 61, MPEValue::from7BitInt (100));
                 test.pitchbend (3, MPEValue::from14BitInt (5555));
                 expectEquals (test.getNumPlayingNotes(), 1);
-                expectNote (test.getNote (3, 60), 100, 100, 5555, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 5555, 64, MPENote::keyDown);
                 expectEquals (test.notePitchbendChangedCallCounter, 1);
             }
             {
@@ -1174,17 +1419,17 @@ public:
                 // - the first note should not be bent, only the second one.
 
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
-                test.sustainPedal (2, true);
+                test.sustainPedal (1, true);
                 test.noteOff (3, 60, MPEValue::from7BitInt (64));
                 expectEquals (test.getNumPlayingNotes(), 1);
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::sustained);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::sustained);
                 expectEquals (test.noteKeyStateChangedCallCounter, 2);
 
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.pitchbend (3, MPEValue::from14BitInt (6666));
                 expectEquals (test.getNumPlayingNotes(), 2);
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::sustained);
-                expectNote (test.getNote (3, 61), 100, 100, 6666, 64, MPENote::keyDownAndSustained);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::sustained);
+                expectNote (test.getNote (3, 61), 100, 0, 6666, 64, MPENote::keyDownAndSustained);
                 expectEquals (test.notePitchbendChangedCallCounter, 1);
             }
             {
@@ -1197,15 +1442,15 @@ public:
                 // - release the note
                 // - press same note again without sending a pitchbend or timbre message before the note-on
                 // - the note should be turned on with a default value for pitchbend/timbre,
-                //   and *not* the last value received on channel.
+                //   and *not* the last value received on channel
 
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
                 test.pitchbend (3, MPEValue::from14BitInt (5555));
-                expectNote (test.getNote (3, 60), 100, 100, 5555, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 5555, 64, MPENote::keyDown);
 
                 test.noteOff (3, 60, MPEValue::from7BitInt (100));
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
             }
             {
                 // applying per-note pitchbend should set the note's totalPitchbendInSemitones
@@ -1218,19 +1463,19 @@ public:
                 test.pitchbend (3, MPEValue::from14BitInt (4096));
                 expectDoubleWithinRelativeError (test.getMostRecentNote (3).totalPitchbendInSemitones, -24.0, 0.01);
 
-                layout.getZoneByIndex (0)->setPerNotePitchbendRange (96);
+                layout.setLowerZone (5, 96);
                 test.setZoneLayout (layout);
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
                 test.pitchbend (3, MPEValue::from14BitInt (0)); // -max
                 expectDoubleWithinRelativeError (test.getMostRecentNote (3).totalPitchbendInSemitones, -96.0, 0.01);
 
-                layout.getZoneByIndex (0)->setPerNotePitchbendRange (1);
+                layout.setLowerZone (5, 1);
                 test.setZoneLayout (layout);
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
                 test.pitchbend (3, MPEValue::from14BitInt (16383)); // +max
                 expectDoubleWithinRelativeError (test.getMostRecentNote (3).totalPitchbendInSemitones, 1.0, 0.01);
 
-                layout.getZoneByIndex (0)->setPerNotePitchbendRange (0); // pitchbendrange = 0 --> no pitchbend at all
+                layout.setLowerZone (5, 0); // pitchbendrange = 0 --> no pitchbend at all
                 test.setZoneLayout (layout);
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
                 test.pitchbend (3, MPEValue::from14BitInt (12345));
@@ -1244,25 +1489,25 @@ public:
                 MPEZoneLayout layout = testLayout;
                 test.setZoneLayout (layout);  // default should be +/- 2 semitones
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
-                test.pitchbend (2, MPEValue::from14BitInt (4096)); //halfway between -max and centre
+                test.pitchbend (1, MPEValue::from14BitInt (4096)); //halfway between -max and centre
                 expectDoubleWithinRelativeError (test.getMostRecentNote (3).totalPitchbendInSemitones, -1.0, 0.01);
 
-                layout.getZoneByIndex (0)->setMasterPitchbendRange (96);
+                layout.setLowerZone (5, 48, 96);
                 test.setZoneLayout (layout);
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
-                test.pitchbend (2, MPEValue::from14BitInt (0)); // -max
+                test.pitchbend (1, MPEValue::from14BitInt (0)); // -max
                 expectDoubleWithinRelativeError (test.getMostRecentNote (3).totalPitchbendInSemitones, -96.0, 0.01);
 
-                layout.getZoneByIndex (0)->setMasterPitchbendRange (1);
+                layout.setLowerZone (5, 48, 1);
                 test.setZoneLayout (layout);
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
-                test.pitchbend (2, MPEValue::from14BitInt (16383)); // +max
+                test.pitchbend (1, MPEValue::from14BitInt (16383)); // +max
                 expectDoubleWithinRelativeError (test.getMostRecentNote (3).totalPitchbendInSemitones, 1.0, 0.01);
 
-                layout.getZoneByIndex (0)->setMasterPitchbendRange (0); // pitchbendrange = 0 --> no pitchbend at all
+                layout.setLowerZone (5, 48, 0); // pitchbendrange = 0 --> no pitchbend at all
                 test.setZoneLayout (layout);
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
-                test.pitchbend (2, MPEValue::from14BitInt (12345));
+                test.pitchbend (1, MPEValue::from14BitInt (12345));
                 expectDoubleWithinRelativeError (test.getMostRecentNote (3).totalPitchbendInSemitones, 0.0, 0.01);
             }
             {
@@ -1272,11 +1517,10 @@ public:
                 UnitTestInstrument test;
 
                 MPEZoneLayout layout = testLayout;
-                layout.getZoneByIndex (0)->setPerNotePitchbendRange (12);
-                layout.getZoneByIndex (0)->setMasterPitchbendRange (1);
+                layout.setLowerZone (5, 12, 1);
                 test.setZoneLayout (layout);
 
-                test.pitchbend (2, MPEValue::from14BitInt (4096)); // master pitchbend 0.5 semitones down
+                test.pitchbend (1, MPEValue::from14BitInt (4096)); // master pitchbend 0.5 semitones down
                 test.pitchbend (3, MPEValue::from14BitInt (0)); // per-note pitchbend 12 semitones down
                 // additionally, note should react to both pitchbend messages
                 // correctly even if they arrived before the note-on.
@@ -1297,23 +1541,23 @@ public:
 
                 // modulating timbre on a per-note channel should modulate one note
                 test.timbre (3, MPEValue::from7BitInt (33));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 33, MPENote::keyDown);
-                expectNote (test.getNote (4, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 33, MPENote::keyDown);
+                expectNote (test.getNote (4, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.noteTimbreChangedCallCounter, 1);
 
                 // modulating timbre on a master channel should modulate all notes in this zone
-                test.timbre (2, MPEValue::from7BitInt (44));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 44, MPENote::keyDown);
-                expectNote (test.getNote (4, 60), 100, 100, 8192, 44, MPENote::keyDown);
-                expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                test.timbre (1, MPEValue::from7BitInt (44));
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 44, MPENote::keyDown);
+                expectNote (test.getNote (4, 60), 100, 0, 8192, 44, MPENote::keyDown);
+                expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.noteTimbreChangedCallCounter, 3);
 
                 // modulating timbre on an unrelated channel should be ignored
-                test.timbre (1, MPEValue::from7BitInt (55));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 44, MPENote::keyDown);
-                expectNote (test.getNote (4, 60), 100, 100, 8192, 44, MPENote::keyDown);
-                expectNote (test.getNote (10, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                test.timbre (9, MPEValue::from7BitInt (55));
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 44, MPENote::keyDown);
+                expectNote (test.getNote (4, 60), 100, 0, 8192, 44, MPENote::keyDown);
+                expectNote (test.getNote (10, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.noteTimbreChangedCallCounter, 3);
             }
             {
@@ -1324,8 +1568,8 @@ public:
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.timbre (3, MPEValue::from7BitInt (66));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 8192, 66, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 8192, 66, MPENote::keyDown);
                 expectEquals (test.noteTimbreChangedCallCounter, 1);
             }
             {
@@ -1339,7 +1583,7 @@ public:
                 test.noteOff (3, 61, MPEValue::from7BitInt (100));
                 test.timbre (3, MPEValue::from7BitInt (77));
                 expectEquals (test.getNumPlayingNotes(), 1);
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 77, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 77, MPENote::keyDown);
                 expectEquals (test.noteTimbreChangedCallCounter, 1);
             }
             {
@@ -1349,11 +1593,11 @@ public:
                 // Zsolt's edge case for timbre
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
                 test.timbre (3, MPEValue::from7BitInt (42));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 42, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 42, MPENote::keyDown);
 
                 test.noteOff (3, 60, MPEValue::from7BitInt (100));
                 test.noteOn (3, 60, MPEValue::from7BitInt (100));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
             }
         }
 
@@ -1369,8 +1613,8 @@ public:
                 test.noteOn (3, 62, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.pressure (3, MPEValue::from7BitInt (99));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 62), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 62), 100, 0, 8192, 64, MPENote::keyDown);
                 expectNote (test.getNote (3, 61), 100, 99,  8192, 64, MPENote::keyDown);
                 expectEquals (test.notePressureChangedCallCounter, 1);
             }
@@ -1385,8 +1629,8 @@ public:
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.pressure (3, MPEValue::from7BitInt (99));
                 expectNote (test.getNote (3, 60), 100, 99,  8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 62), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 62), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePressureChangedCallCounter, 1);
             }
             {
@@ -1399,9 +1643,9 @@ public:
                 test.noteOn (3, 62, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.pressure (3, MPEValue::from7BitInt (99));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
                 expectNote (test.getNote (3, 62), 100, 99,  8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePressureChangedCallCounter, 1);
             }
             {
@@ -1433,9 +1677,9 @@ public:
                 test.noteOn (3, 62, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.pitchbend (3, MPEValue::from14BitInt (9999));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 62), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 9999, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 62), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 9999, 64, MPENote::keyDown);
                 expectEquals (test.notePitchbendChangedCallCounter, 1);
             }
             {
@@ -1448,9 +1692,9 @@ public:
                 test.noteOn (3, 62, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.pitchbend (3, MPEValue::from14BitInt (9999));
-                expectNote (test.getNote (3, 60), 100, 100, 9999, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 62), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 9999, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 62), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePitchbendChangedCallCounter, 1);
             }
             {
@@ -1463,9 +1707,9 @@ public:
                 test.noteOn (3, 62, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.pitchbend (3, MPEValue::from14BitInt (9999));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 62), 100, 100, 9999, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 62), 100, 0, 9999, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.notePitchbendChangedCallCounter, 1);
             }
             {
@@ -1478,9 +1722,9 @@ public:
                 test.noteOn (3, 62, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.pitchbend (3, MPEValue::from14BitInt (9999));
-                expectNote (test.getNote (3, 60), 100, 100, 9999, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 62), 100, 100, 9999, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 9999, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 9999, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 62), 100, 0, 9999, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 9999, 64, MPENote::keyDown);
                 expectEquals (test.notePitchbendChangedCallCounter, 3);
             }
         }
@@ -1497,9 +1741,9 @@ public:
                 test.noteOn (3, 62, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.timbre (3, MPEValue::from7BitInt (99));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 62), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 8192, 99, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 62), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 8192, 99, MPENote::keyDown);
                 expectEquals (test.noteTimbreChangedCallCounter, 1);
             }
             {
@@ -1512,9 +1756,9 @@ public:
                 test.noteOn (3, 62, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.timbre (3, MPEValue::from7BitInt (99));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 99, MPENote::keyDown);
-                expectNote (test.getNote (3, 62), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 99, MPENote::keyDown);
+                expectNote (test.getNote (3, 62), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.noteTimbreChangedCallCounter, 1);
             }
             {
@@ -1527,9 +1771,9 @@ public:
                 test.noteOn (3, 62, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.timbre (3, MPEValue::from7BitInt (99));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (3, 62), 100, 100, 8192, 99, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 62), 100, 0, 8192, 99, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 8192, 64, MPENote::keyDown);
                 expectEquals (test.noteTimbreChangedCallCounter, 1);
             }
             {
@@ -1542,9 +1786,9 @@ public:
                 test.noteOn (3, 62, MPEValue::from7BitInt (100));
                 test.noteOn (3, 61, MPEValue::from7BitInt (100));
                 test.timbre (3, MPEValue::from7BitInt (99));
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 99, MPENote::keyDown);
-                expectNote (test.getNote (3, 62), 100, 100, 8192, 99, MPENote::keyDown);
-                expectNote (test.getNote (3, 61), 100, 100, 8192, 99, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 99, MPENote::keyDown);
+                expectNote (test.getNote (3, 62), 100, 0, 8192, 99, MPENote::keyDown);
+                expectNote (test.getNote (3, 61), 100, 0, 8192, 99, MPENote::keyDown);
                 expectEquals (test.noteTimbreChangedCallCounter, 3);
             }
         }
@@ -1670,21 +1914,18 @@ public:
             MPEInstrument test;
 
             MidiBuffer buffer;
-            buffer.addEvents (MPEMessages::addZone (MPEZone (2, 5)), 0, -1, 0);
-            buffer.addEvents (MPEMessages::addZone (MPEZone (9, 6)), 0, -1, 0);
+            buffer.addEvents (MPEMessages::setLowerZone (5), 0, -1, 0);
+            buffer.addEvents (MPEMessages::setUpperZone (6), 0, -1, 0);
 
-            MidiBuffer::Iterator iter (buffer);
-            MidiMessage message;
-            int samplePosition; // not actually used, so no need to initialise.
+            for (const auto metadata : buffer)
+                test.processNextMidiEvent (metadata.getMessage());
 
-            while (iter.getNextEvent (message, samplePosition))
-                test.processNextMidiEvent (message);
-
-            expectEquals (test.getZoneLayout().getNumZones(), 2);
-            expectEquals (test.getZoneLayout().getZoneByIndex (0)->getMasterChannel(), 2);
-            expectEquals (test.getZoneLayout().getZoneByIndex (0)->getNumNoteChannels(), 5);
-            expectEquals (test.getZoneLayout().getZoneByIndex (1)->getMasterChannel(), 9);
-            expectEquals (test.getZoneLayout().getZoneByIndex (1)->getNumNoteChannels(), 6);
+            expect (test.getZoneLayout().getLowerZone().isActive());
+            expect (test.getZoneLayout().getUpperZone().isActive());
+            expectEquals (test.getZoneLayout().getLowerZone().getMasterChannel(), 1);
+            expectEquals (test.getZoneLayout().getLowerZone().numMemberChannels, 5);
+            expectEquals (test.getZoneLayout().getUpperZone().getMasterChannel(), 16);
+            expectEquals (test.getZoneLayout().getUpperZone().numMemberChannels, 6);
         }
 
         beginTest ("MIDI all notes off");
@@ -1697,18 +1938,18 @@ public:
             test.noteOn (15, 63, MPEValue::from7BitInt (100));
             expectEquals (test.getNumPlayingNotes(), 4);
 
-            // on note channel: ignore.
-            test.processNextMidiEvent (MidiMessage::allNotesOff (3));
+            // on note channel: ignore
+            test.processNextMidiEvent (MidiMessage::allControllersOff (3));
             expectEquals (test.getNumPlayingNotes(), 4);
 
-            // on unused channel: ignore.
-            test.processNextMidiEvent (MidiMessage::allNotesOff (1));
+            // on unused channel: ignore
+            test.processNextMidiEvent (MidiMessage::allControllersOff (9));
             expectEquals (test.getNumPlayingNotes(), 4);
 
-            // on master channel: release notes in that zone only.
-            test.processNextMidiEvent (MidiMessage::allNotesOff (2));
+            // on master channel: release notes in that zone only
+            test.processNextMidiEvent (MidiMessage::allControllersOff (1));
             expectEquals (test.getNumPlayingNotes(), 2);
-            test.processNextMidiEvent (MidiMessage::allNotesOff (9));
+            test.processNextMidiEvent (MidiMessage::allControllersOff (16));
             expectEquals (test.getNumPlayingNotes(), 0);
         }
 
@@ -1722,17 +1963,17 @@ public:
             test.noteOn (15, 63, MPEValue::from7BitInt (100));
             expectEquals (test.getNumPlayingNotes(), 4);
 
-            test.processNextMidiEvent (MidiMessage::allNotesOff (3));
+            test.processNextMidiEvent (MidiMessage::allControllersOff (3));
             expectEquals (test.getNumPlayingNotes(), 3);
 
-            test.processNextMidiEvent (MidiMessage::allNotesOff (15));
+            test.processNextMidiEvent (MidiMessage::allControllersOff (15));
             expectEquals (test.getNumPlayingNotes(), 1);
 
-            test.processNextMidiEvent (MidiMessage::allNotesOff (4));
+            test.processNextMidiEvent (MidiMessage::allControllersOff (4));
             expectEquals (test.getNumPlayingNotes(), 0);
         }
 
-        beginTest ("default getInitial...ForNoteOn");
+        beginTest ("default initial values for pitchbend and timbre");
         {
             MPEInstrument test;
             test.setZoneLayout (testLayout);
@@ -1747,16 +1988,7 @@ public:
 
             test.noteOn (3, 60, MPEValue::from7BitInt (100));
 
-            expectNote (test.getMostRecentNote (3), 100, 100, 3333, 66, MPENote::keyDown);
-        }
-
-        beginTest ("overriding getInitial...ForNoteOn");
-        {
-            CustomInitialValuesTest<33, 4444, 55> test;
-            test.setZoneLayout (testLayout);
-
-            test.noteOn (3, 61, MPEValue::from7BitInt (100));
-            expectNote (test.getMostRecentNote (3), 100, 33, 4444, 55, MPENote::keyDown);
+            expectNote (test.getMostRecentNote (3), 100, 0, 3333, 66, MPENote::keyDown);
         }
 
         beginTest ("Legacy mode");
@@ -1814,10 +2046,10 @@ public:
                 test.pressure (2, MPEValue::from7BitInt (88));
                 test.timbre (15, MPEValue::from7BitInt (77));
 
-                expectNote (test.getNote (1, 60),  100, 100, 9999, 64, MPENote::keyDown);
+                expectNote (test.getNote (1, 60),  100, 0, 9999, 64, MPENote::keyDown);
                 expectNote (test.getNote (2, 60),  100, 88,  8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (15, 60), 100, 100, 8192, 77, MPENote::keyDown);
-                expectNote (test.getNote (16, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (15, 60), 100, 0, 8192, 77, MPENote::keyDown);
+                expectNote (test.getNote (16, 60), 100, 0, 8192, 64, MPENote::keyDown);
 
                 // note off should work in legacy mode
 
@@ -1843,10 +2075,10 @@ public:
                 test.noteOn (16, 60, MPEValue::from7BitInt (100));
 
                 expectEquals (test.getNumPlayingNotes(), 4);
-                expectNote (test.getNote (3, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (4, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (6, 60), 100, 100, 8192, 64, MPENote::keyDown);
-                expectNote (test.getNote (7, 60), 100, 100, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (3, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (4, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (6, 60), 100, 0, 8192, 64, MPENote::keyDown);
+                expectNote (test.getNote (7, 60), 100, 0, 8192, 64, MPENote::keyDown);
             }
             {
                 // tracking mode in legacy mode
@@ -1859,9 +2091,9 @@ public:
                     test.noteOn (1,  62, MPEValue::from7BitInt (100));
                     test.noteOn (1,  61, MPEValue::from7BitInt (100));
                     test.pitchbend (1, MPEValue::from14BitInt (9999));
-                    expectNote (test.getNote (1, 60),  100, 100, 8192, 64, MPENote::keyDown);
-                    expectNote (test.getNote (1, 61),  100, 100, 9999, 64, MPENote::keyDown);
-                    expectNote (test.getNote (1, 62),  100, 100, 8192, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 60),  100, 0, 8192, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 61),  100, 0, 9999, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 62),  100, 0, 8192, 64, MPENote::keyDown);
                 }
                 {
                     UnitTestInstrument test;
@@ -1872,9 +2104,9 @@ public:
                     test.noteOn (1,  62, MPEValue::from7BitInt (100));
                     test.noteOn (1,  61, MPEValue::from7BitInt (100));
                     test.pitchbend (1, MPEValue::from14BitInt (9999));
-                    expectNote (test.getNote (1, 60),  100, 100, 9999, 64, MPENote::keyDown);
-                    expectNote (test.getNote (1, 61),  100, 100,  8192, 64, MPENote::keyDown);
-                    expectNote (test.getNote (1, 62),  100, 100,  8192, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 60),  100, 0, 9999, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 61),  100, 0,  8192, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 62),  100, 0,  8192, 64, MPENote::keyDown);
                 }
                 {
                     UnitTestInstrument test;
@@ -1885,9 +2117,9 @@ public:
                     test.noteOn (1,  62, MPEValue::from7BitInt (100));
                     test.noteOn (1,  61, MPEValue::from7BitInt (100));
                     test.pitchbend (1, MPEValue::from14BitInt (9999));
-                    expectNote (test.getNote (1, 60),  100, 100, 8192, 64, MPENote::keyDown);
-                    expectNote (test.getNote (1, 61),  100, 100,  8192, 64, MPENote::keyDown);
-                    expectNote (test.getNote (1, 62),  100, 100,  9999, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 60),  100, 0, 8192, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 61),  100, 0,  8192, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 62),  100, 0,  9999, 64, MPENote::keyDown);
                 }
                 {
                     UnitTestInstrument test;
@@ -1898,13 +2130,13 @@ public:
                     test.noteOn (1,  62, MPEValue::from7BitInt (100));
                     test.noteOn (1,  61, MPEValue::from7BitInt (100));
                     test.pitchbend (1, MPEValue::from14BitInt (9999));
-                    expectNote (test.getNote (1, 60),  100, 100, 9999, 64, MPENote::keyDown);
-                    expectNote (test.getNote (1, 61),  100, 100,  9999, 64, MPENote::keyDown);
-                    expectNote (test.getNote (1, 62),  100, 100,  9999, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 60),  100, 0, 9999, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 61),  100, 0,  9999, 64, MPENote::keyDown);
+                    expectNote (test.getNote (1, 62),  100, 0,  9999, 64, MPENote::keyDown);
                 }
             }
             {
-                // custom pitchbend range in legacy mode.
+                // custom pitchbend range in legacy mode
                 UnitTestInstrument test;
                 test.enableLegacyMode (11);
 
@@ -1913,7 +2145,7 @@ public:
                 expectDoubleWithinRelativeError (test.getMostRecentNote (1).totalPitchbendInSemitones, -5.5, 0.01);
             }
             {
-                // sustain pedal should be per channel in legacy mode.
+                // sustain pedal should be per channel in legacy mode
                 UnitTestInstrument test;
                 test.enableLegacyMode();
 
@@ -1924,7 +2156,7 @@ public:
                 test.noteOff (1, 60, MPEValue::from7BitInt (100));
 
                 expectEquals (test.getNumPlayingNotes(), 1);
-                expectNote (test.getNote (1, 60), 100, 100, 8192, 64, MPENote::sustained);
+                expectNote (test.getNote (1, 60), 100, 0, 8192, 64, MPENote::sustained);
 
                 test.sustainPedal (1, false);
                 expectEquals (test.getNumPlayingNotes(), 0);
@@ -1936,7 +2168,7 @@ public:
 
             }
             {
-                // sostenuto pedal should be per channel in legacy mode.
+                // sostenuto pedal should be per channel in legacy mode
                 UnitTestInstrument test;
                 test.enableLegacyMode();
 
@@ -1947,7 +2179,7 @@ public:
                 test.noteOff (2,  61, MPEValue::from7BitInt (100));
 
                 expectEquals (test.getNumPlayingNotes(), 1);
-                expectNote (test.getNote (1, 60), 100, 100, 8192, 64, MPENote::sustained);
+                expectNote (test.getNote (1, 60), 100, 0, 8192, 64, MPENote::sustained);
 
                 test.sostenutoPedal (1, false);
                 expectEquals (test.getNumPlayingNotes(), 0);
@@ -1974,16 +2206,18 @@ public:
             }
         }
     }
+    JUCE_END_IGNORE_WARNINGS_MSVC
 
 private:
-    //==========================================================================
+    //==============================================================================
     /* This mock class is used for unit testing whether the methods of
        MPEInstrument are called correctly.
     */
-    class UnitTestInstrument : public MPEInstrument,
-                               private MPEInstrument::Listener
+    class UnitTestInstrument final : public MPEInstrument,
+                                     private MPEInstrument::Listener
     {
-        typedef MPEInstrument Base;
+        using Base = MPEInstrument;
+
     public:
         UnitTestInstrument()
             : noteOnCallCounter (0),  noteOffCallCounter (0), pitchbendCallCounter (0),
@@ -2062,6 +2296,12 @@ private:
             lastSostenutoPedalValueReceived = value;
         }
 
+        void aftertouch (int midiChannel, int midiNoteNumber, MPEValue value)
+        {
+            const auto message = juce::MidiMessage::aftertouchChange (midiChannel, midiNoteNumber, value.as7BitInt());
+            processNextMidiEvent (message);
+        }
+
         int noteOnCallCounter,  noteOffCallCounter, pitchbendCallCounter,
             pressureCallCounter, timbreCallCounter, sustainPedalCallCounter,
             sostenutoPedalCallCounter, noteAddedCallCounter,
@@ -2071,10 +2311,10 @@ private:
 
         bool lastSustainPedalValueReceived, lastSostenutoPedalValueReceived;
         MPEValue lastMPEValueReceived;
-        ScopedPointer<MPENote> lastNoteFinished;
+        std::unique_ptr<MPENote> lastNoteFinished;
 
     private:
-        //======================================================================
+        //==============================================================================
         void noteAdded (MPENote) override              { noteAddedCallCounter++; }
 
         void notePressureChanged (MPENote) override    { notePressureChangedCallCounter++; }
@@ -2085,31 +2325,11 @@ private:
         void noteReleased (MPENote finishedNote) override
         {
             noteReleasedCallCounter++;
-            lastNoteFinished = new MPENote (finishedNote);
+            lastNoteFinished.reset (new MPENote (finishedNote));
         }
     };
 
-    //==========================================================================
-    template <int initial7BitPressure, int initial14BitPitchbend, int initial7BitTimbre>
-    class CustomInitialValuesTest : public MPEInstrument
-    {
-        MPEValue getInitialPitchbendForNoteOn (int, int, MPEValue) const override
-        {
-            return MPEValue::from14BitInt (initial14BitPitchbend);
-        }
-
-        MPEValue getInitialPressureForNoteOn (int, int, MPEValue) const override
-        {
-            return MPEValue::from7BitInt (initial7BitPressure);
-        }
-
-        MPEValue getInitialTimbreForNoteOn (int, int, MPEValue) const override
-        {
-            return MPEValue::from7BitInt (initial7BitTimbre);
-        }
-    };
-
-    //==========================================================================
+    //==============================================================================
     void expectNote (MPENote noteToTest,
                      int noteOnVelocity7Bit,
                      int pressure7Bit,
@@ -2137,14 +2357,16 @@ private:
 
     void expectDoubleWithinRelativeError (double actual, double expected, double maxRelativeError)
     {
-        const double maxAbsoluteError = jmax (1.0, std::fabs (expected)) * maxRelativeError;
-        expect (std::fabs (expected - actual) < maxAbsoluteError);
+        const double maxAbsoluteError = jmax (1.0, std::abs (expected)) * maxRelativeError;
+        expect (std::abs (expected - actual) < maxAbsoluteError);
     }
 
-    //==========================================================================
+    //==============================================================================
     MPEZoneLayout testLayout;
 };
 
 static MPEInstrumentTests MPEInstrumentUnitTests;
 
-#endif // JUCE_UNIT_TESTS
+#endif
+
+} // namespace juce

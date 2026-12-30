@@ -82,8 +82,7 @@ namespace piw
                     {
                         cbuff1_a[bi] = (float)(buf[iincr()-origin]);
                     }
-                    float d = 32678.0f;
-                    pic::vector::vectdiv(&d,0,&cbuff1_a[0],1,&cbuff1_a[0],1,dspl);
+                    scale(&cbuff1_a[0],&cbuff1_a[0],atten/32768.0f,dspl);
                 }
                 else
                 {
@@ -93,11 +92,8 @@ namespace piw
                         cbuff1_a[bi] = interpolate0_sht(buf[i],buf[i+1],buf[i+2],buf[i+3]);
                         advance(dsp_phase_incr);
                     }
-                    float d = 287440896.0f; // 32768 * 8772
-                    pic::vector::vectdiv(&d,0,&cbuff1_a[0],1,&cbuff1_a[0],1,dspl);
+                    scale(&cbuff1_a[0],&cbuff1_a[0],atten/287440896.0f,dspl); // 32768 * 8772
                 }
-
-                pic::vector::vectmul(&cbuff1_a[0],1,&atten,0,&cbuff1_a[0],1,dspl);
             }
 
             void interpolate_stereo(const phase_t &dsp_phase_incr,unsigned dsp_start,unsigned dsp_end,float *dsp_buf_l,float *dsp_buf_r,float pan_l,float pan_r,piw::samplereader_t *reader,float atten)
@@ -106,8 +102,8 @@ namespace piw
 
                 interpolate_calc(dsp_phase_incr,dspl,reader,atten);
 
-                pic::vector::vectmul(&cbuff1_a[0],1,&pan_r,0,&cbuff2_a[0],1,dspl);
-                pic::vector::vectmul(&cbuff1_a[0],1,&pan_l,0,&cbuff1_a[0],1,dspl);
+                scale(&cbuff1_a[0],&cbuff2_a[0],pan_r,dspl);
+                scale(&cbuff1_a[0],&cbuff1_a[0],pan_l,dspl);
 
                 pic::vector::vectadd(&dsp_buf_l[dsp_start],1,&cbuff1_a[0],1,&dsp_buf_l[dsp_start],1,dspl);
                 pic::vector::vectadd(&dsp_buf_r[dsp_start],1,&cbuff2_a[0],1,&dsp_buf_r[dsp_start],1,dspl);
@@ -167,6 +163,13 @@ namespace piw
 
             static interp_coeff_t interp_coeff[];
             static interp_coeff2_t interp_coeff2[];
+
+            // A plain loop, not pic::vector with a step of 0 for the constant: on the
+            // Mac that goes to Apple's vDSP, and nothing else here relies on a step of 0.
+            static void scale(const float *in, float *out, float by, unsigned n)
+            {
+                for(unsigned i = 0; i < n; i++) out[i] = in[i]*by;
+            }
 
             interp_coeff_t *row() const
             {

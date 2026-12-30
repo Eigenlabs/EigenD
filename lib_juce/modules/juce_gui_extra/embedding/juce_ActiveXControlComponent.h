@@ -1,29 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_ACTIVEXCONTROLCOMPONENT_H_INCLUDED
-#define JUCE_ACTIVEXCONTROLCOMPONENT_H_INCLUDED
+namespace juce
+{
 
 #if JUCE_WINDOWS || DOXYGEN
 
@@ -37,7 +47,9 @@
     will then be moved and resized to follow the movements of this component.
 
     Of course, since the control is a heavyweight window, it'll obliterate any
-    juce components that may overlap this component, but that's life.
+    JUCE components that may overlap this component, but that's life.
+
+    @tags{GUI}
 */
 class JUCE_API  ActiveXControlComponent   : public Component
 {
@@ -47,12 +59,12 @@ public:
     ActiveXControlComponent();
 
     /** Destructor. */
-    ~ActiveXControlComponent();
+    ~ActiveXControlComponent() override;
 
     /** Tries to create an ActiveX control and embed it in this peer.
 
         The peer controlIID is a pointer to an IID structure - it's treated
-        as a void* because when including the Juce headers, you might not always
+        as a void* because when including the JUCE headers, you might not always
         have included windows.h first, in which case IID wouldn't be defined.
 
         e.g. @code
@@ -74,7 +86,7 @@ public:
         This allows you to cast the control to whatever type of COM object you need.
 
         The iid parameter is a pointer to an IID structure - it's treated
-        as a void* because when including the Juce headers, you might not always
+        as a void* because when including the JUCE headers, you might not always
         have included windows.h first, in which case IID wouldn't be defined, but
         you should just pass a pointer to an IID.
 
@@ -105,18 +117,26 @@ public:
     bool areMouseEventsAllowed() const noexcept                 { return mouseEventsAllowed; }
 
     //==============================================================================
+    /** Set an instance of IDispatch where dispatch events should be delivered to
+    */
+    void setEventHandler (void* eventHandler);
+
+    //==============================================================================
     /** @internal */
     void paint (Graphics&) override;
 
+    /** @internal */
+    intptr_t offerEventToActiveXControl (void*);
+    static intptr_t offerEventToActiveXControlStatic (void*);
+
 private:
     class Pimpl;
-    friend struct ContainerDeletePolicy<Pimpl>;
-    ScopedPointer<Pimpl> control;
-    bool mouseEventsAllowed;
+    std::unique_ptr<Pimpl> control;
+    bool mouseEventsAllowed = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ActiveXControlComponent)
 };
 
 #endif
 
-#endif   // JUCE_ACTIVEXCONTROLCOMPONENT_H_INCLUDED
+} // namespace juce

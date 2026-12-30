@@ -1,34 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_ABSTRACTFIFO_H_INCLUDED
-#define JUCE_ABSTRACTFIFO_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -45,56 +50,46 @@
 
     e.g.
     @code
-    class MyFifo
+    struct MyFifo
     {
-    public:
-        MyFifo()  : abstractFifo (1024)
-        {
-        }
-
         void addToFifo (const int* someData, int numItems)
         {
-            int start1, size1, start2, size2;
-            abstractFifo.prepareToWrite (numItems, start1, size1, start2, size2);
+            const auto scope = abstractFifo.write (numItems);
 
-            if (size1 > 0)
-                copySomeData (myBuffer + start1, someData, size1);
+            if (scope.blockSize1 > 0)
+                copySomeData (myBuffer + scope.startIndex1, someData, scope.blockSize1);
 
-            if (size2 > 0)
-                copySomeData (myBuffer + start2, someData + size1, size2);
-
-            abstractFifo.finishedWrite (size1 + size2);
+            if (scope.blockSize2 > 0)
+                copySomeData (myBuffer + scope.startIndex2, someData + scope.blockSize1, scope.blockSize2);
         }
 
         void readFromFifo (int* someData, int numItems)
         {
-            int start1, size1, start2, size2;
-            abstractFifo.prepareToRead (numItems, start1, size1, start2, size2);
+            const auto scope = abstractFifo.read (numItems);
 
-            if (size1 > 0)
-                copySomeData (someData, myBuffer + start1, size1);
+            if (scope.blockSize1 > 0)
+                copySomeData (someData, myBuffer + scope.startIndex1, scope.blockSize1);
 
-            if (size2 > 0)
-                copySomeData (someData + size1, myBuffer + start2, size2);
-
-            abstractFifo.finishedRead (size1 + size2);
+            if (scope.blockSize2 > 0)
+                copySomeData (someData + scope.blockSize1, myBuffer + scope.startIndex2, scope.blockSize2);
         }
 
-    private:
-        AbstractFifo abstractFifo;
-        int myBuffer [1024];
+        AbstractFifo abstractFifo { 1024 };
+        int myBuffer[1024];
     };
     @endcode
+
+    @tags{Core}
 */
 class JUCE_API  AbstractFifo
 {
 public:
     //==============================================================================
-    /** Creates a FIFO to manage a buffer with the specified capacity. */
-    AbstractFifo (int capacity) noexcept;
+    /** Creates a FIFO to manage a buffer with the specified size.
 
-    /** Destructor */
-    ~AbstractFifo();
+        The maximum number of items managed by the FIFO is 1 less than the buffer size.
+    */
+    explicit AbstractFifo (int bufferSize) noexcept;
 
     //==============================================================================
     /** Returns the total size of the buffer being managed. */
@@ -110,6 +105,7 @@ public:
     void reset() noexcept;
 
     /** Changes the buffer's total size.
+
         Note that this isn't thread-safe, so don't call it if there's any danger that it
         might overlap with a call to any other method in this class!
     */
@@ -157,7 +153,7 @@ public:
     */
     void prepareToWrite (int numToWrite, int& startIndex1, int& blockSize1, int& startIndex2, int& blockSize2) const noexcept;
 
-    /** Called after writing from the FIFO, to indicate that this many items have been added.
+    /** Called after writing to the FIFO, to indicate that this many items have been added.
         @see prepareToWrite
     */
     void finishedWrite (int numWritten) noexcept;
@@ -192,12 +188,12 @@ public:
         }
         @endcode
 
-        @param numWanted        indicates how many items you'd like to add to the buffer
-        @param startIndex1      on exit, this will contain the start index in your buffer at which your data should be written
-        @param blockSize1       on exit, this indicates how many items can be written to the block starting at startIndex1
-        @param startIndex2      on exit, this will contain the start index in your buffer at which any data that didn't fit into
-                                the first block should be written
-        @param blockSize2       on exit, this indicates how many items can be written to the block starting at startIndex2
+        @param numWanted        indicates how many items you'd like to read from the buffer
+        @param startIndex1      on exit, this will contain the start index in your buffer from which your data should be read
+        @param blockSize1       on exit, this indicates how many items can be read from the block starting at startIndex1
+        @param startIndex2      on exit, this will contain the start index in your buffer from which any data that didn't fit into
+                                the first block should be read
+        @param blockSize2       on exit, this indicates how many items can be read from the block starting at startIndex2
         @see finishedRead
     */
     void prepareToRead (int numWanted, int& startIndex1, int& blockSize1, int& startIndex2, int& blockSize2) const noexcept;
@@ -207,14 +203,147 @@ public:
     */
     void finishedRead (int numRead) noexcept;
 
+    //==============================================================================
+
+private:
+    enum class ReadOrWrite
+    {
+        read,
+        write
+    };
+
+public:
+    /** Class for a scoped reader/writer */
+    template <ReadOrWrite mode>
+    class ScopedReadWrite final
+    {
+    public:
+        /** Construct an unassigned reader/writer. Doesn't do anything upon destruction. */
+        ScopedReadWrite() = default;
+
+        /** Construct a reader/writer and immediately call prepareRead/prepareWrite
+            on the abstractFifo which was passed in.
+            This object will hold a pointer back to the fifo, so make sure that
+            the fifo outlives this object.
+        */
+        ScopedReadWrite (AbstractFifo& f, int num) noexcept  : fifo (&f)
+        {
+            prepare (*fifo, num);
+        }
+
+        ScopedReadWrite (const ScopedReadWrite&) = delete;
+        ScopedReadWrite (ScopedReadWrite&&) noexcept;
+
+        ScopedReadWrite& operator= (const ScopedReadWrite&) = delete;
+        ScopedReadWrite& operator= (ScopedReadWrite&&) noexcept;
+
+        /** Calls finishedRead or finishedWrite if this is a non-null scoped
+            reader/writer.
+        */
+        ~ScopedReadWrite() noexcept
+        {
+            if (fifo != nullptr)
+                finish (*fifo, blockSize1 + blockSize2);
+        }
+
+        /** Calls the passed function with each index that was deemed valid
+            for the current read/write operation.
+        */
+        template <typename FunctionToApply>
+        void forEach (FunctionToApply&& func) const
+        {
+            for (auto i = startIndex1, e = startIndex1 + blockSize1; i != e; ++i)  func (i);
+            for (auto i = startIndex2, e = startIndex2 + blockSize2; i != e; ++i)  func (i);
+        }
+
+        int startIndex1, blockSize1, startIndex2, blockSize2;
+
+    private:
+        void prepare (AbstractFifo&, int) noexcept;
+        static void finish (AbstractFifo&, int) noexcept;
+        void swap (ScopedReadWrite&) noexcept;
+
+        AbstractFifo* fifo = nullptr;
+    };
+
+    using ScopedRead  = ScopedReadWrite<ReadOrWrite::read>;
+    using ScopedWrite = ScopedReadWrite<ReadOrWrite::write>;
+
+    /** Replaces prepareToRead/finishedRead with a single function.
+        This function returns an object which contains the start indices and
+        block sizes, and also automatically finishes the read operation when
+        it goes out of scope.
+        @code
+        {
+            auto readHandle = fifo.read (4);
+
+            for (auto i = 0; i != readHandle.blockSize1; ++i)
+            {
+                // read the item at index readHandle.startIndex1 + i
+            }
+
+            for (auto i = 0; i != readHandle.blockSize2; ++i)
+            {
+                // read the item at index readHandle.startIndex2 + i
+            }
+        } // readHandle goes out of scope here, finishing the read operation
+        @endcode
+    */
+    ScopedRead read (int numToRead) noexcept;
+
+    /** Replaces prepareToWrite/finishedWrite with a single function.
+        This function returns an object which contains the start indices and
+        block sizes, and also automatically finishes the write operation when
+        it goes out of scope.
+        @code
+        {
+            auto writeHandle = fifo.write (5);
+
+            for (auto i = 0; i != writeHandle.blockSize1; ++i)
+            {
+                // write the item at index writeHandle.startIndex1 + i
+            }
+
+            for (auto i = 0; i != writeHandle.blockSize2; ++i)
+            {
+                // write the item at index writeHandle.startIndex2 + i
+            }
+        } // writeHandle goes out of scope here, finishing the write operation
+        @endcode
+    */
+    ScopedWrite write (int numToWrite) noexcept;
 
 private:
     //==============================================================================
     int bufferSize;
-    Atomic <int> validStart, validEnd;
+    Atomic<int> validStart, validEnd;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AbstractFifo)
 };
 
+template <>
+inline void AbstractFifo::ScopedReadWrite<AbstractFifo::ReadOrWrite::read>::finish (AbstractFifo& f, int num) noexcept
+{
+    f.finishedRead (num);
+}
 
-#endif   // JUCE_ABSTRACTFIFO_H_INCLUDED
+template <>
+inline void AbstractFifo::ScopedReadWrite<AbstractFifo::ReadOrWrite::write>::finish (AbstractFifo& f, int num) noexcept
+{
+    f.finishedWrite (num);
+}
+
+template <>
+inline void AbstractFifo::ScopedReadWrite<AbstractFifo::ReadOrWrite::read>::prepare (AbstractFifo& f, int num) noexcept
+{
+    f.prepareToRead (num, startIndex1, blockSize1, startIndex2, blockSize2);
+}
+
+template <>
+inline void AbstractFifo::ScopedReadWrite<AbstractFifo::ReadOrWrite::write>::prepare (AbstractFifo& f, int num) noexcept
+{
+    f.prepareToWrite (num, startIndex1, blockSize1, startIndex2, blockSize2);
+}
+
+
+} // namespace juce

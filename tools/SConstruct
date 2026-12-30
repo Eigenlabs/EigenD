@@ -20,6 +20,7 @@
 
 import glob
 import os
+import subprocess
 import select_tools
 
 from os.path import join,dirname
@@ -62,6 +63,12 @@ if master_env.Detect('ctags'): ctags='ctags'
 if master_env.Detect('ctags-exuberant'): ctags='ctags-exuberant'
 if master_env.Detect('exctags'): ctags='exctags'
 if master_env.Detect('exuberant-ctags'): ctags='exuberant-ctags'
+
+# the ctags which comes with Xcode doesn't have the options used here
+if ctags:
+    try: version = subprocess.run([master_env.WhereIs(ctags) or ctags,'--version'],capture_output=True,text=True).stdout
+    except OSError: version = ''
+    if 'Exuberant' not in version and 'Universal' not in version: ctags=None
 
 if ctags and not os.getenv('PI_NOTAGS'):
     srcfiles1 = [dirname(f) for f in glob.glob(join('*','SConscript'))]

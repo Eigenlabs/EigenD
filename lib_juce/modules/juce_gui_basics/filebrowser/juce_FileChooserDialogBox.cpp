@@ -1,28 +1,41 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-class FileChooserDialogBox::ContentComponent  : public Component
+namespace juce
+{
+
+class FileChooserDialogBox::ContentComponent final : public Component
 {
 public:
     ContentComponent (const String& name, const String& desc, FileBrowserComponent& chooser)
@@ -56,15 +69,15 @@ public:
     {
         const int buttonHeight = 26;
 
-        Rectangle<int> area (getLocalBounds());
+        auto area = getLocalBounds();
 
         text.createLayout (getLookAndFeel().createFileChooserHeaderText (getName(), instructions),
-                           getWidth() - 12.0f);
+                           (float) getWidth() - 12.0f);
 
         area.removeFromTop (roundToInt (text.getHeight()) + 10);
 
         chooserComponent.setBounds (area.removeFromTop (area.getHeight() - buttonHeight - 20));
-        Rectangle<int> buttonArea (area.reduced (16, 10));
+        auto buttonArea = area.reduced (16, 10);
 
         okButton.changeWidthToFitText (buttonHeight);
         okButton.setBounds (buttonArea.removeFromRight (okButton.getWidth() + 16));
@@ -80,8 +93,6 @@ public:
 
     FileBrowserComponent& chooserComponent;
     TextButton okButton, cancelButton, newFolderButton;
-
-private:
     String instructions;
     TextLayout text;
 };
@@ -90,10 +101,11 @@ private:
 FileChooserDialogBox::FileChooserDialogBox (const String& name,
                                             const String& instructions,
                                             FileBrowserComponent& chooserComponent,
-                                            const bool warnAboutOverwritingExistingFiles_,
-                                            Colour backgroundColour)
-    : ResizableWindow (name, backgroundColour, true),
-      warnAboutOverwritingExistingFiles (warnAboutOverwritingExistingFiles_)
+                                            bool shouldWarn,
+                                            Colour backgroundColour,
+                                            Component* parentComp)
+    : ResizableWindow (name, backgroundColour, parentComp == nullptr),
+      warnAboutOverwritingExistingFiles (shouldWarn)
 {
     content = new ContentComponent (name, instructions, chooserComponent);
     setContentOwned (content, false);
@@ -101,12 +113,18 @@ FileChooserDialogBox::FileChooserDialogBox (const String& name,
     setResizable (true, true);
     setResizeLimits (300, 300, 1200, 1000);
 
-    content->okButton.addListener (this);
-    content->cancelButton.addListener (this);
-    content->newFolderButton.addListener (this);
+    content->okButton.onClick        = [this] { okButtonPressed(); };
+    content->cancelButton.onClick    = [this] { closeButtonPressed(); };
+    content->newFolderButton.onClick = [this] { createNewFolder(); };
+
     content->chooserComponent.addListener (this);
 
     FileChooserDialogBox::selectionChanged();
+
+    if (parentComp != nullptr)
+        parentComp->addAndMakeVisible (this);
+    else
+        setAlwaysOnTop (WindowUtils::areThereAnyAlwaysOnTopWindows());
 }
 
 FileChooserDialogBox::~FileChooserDialogBox()
@@ -144,29 +162,13 @@ void FileChooserDialogBox::centreWithDefaultSize (Component* componentToCentreAr
 
 int FileChooserDialogBox::getDefaultWidth() const
 {
-    if (Component* const previewComp = content->chooserComponent.getPreviewComponent())
+    if (auto* previewComp = content->chooserComponent.getPreviewComponent())
         return 400 + previewComp->getWidth();
 
     return 600;
 }
 
 //==============================================================================
-void FileChooserDialogBox::buttonClicked (Button* button)
-{
-    if (button == &(content->okButton))
-    {
-        okButtonPressed();
-    }
-    else if (button == &(content->cancelButton))
-    {
-        closeButtonPressed();
-    }
-    else if (button == &(content->newFolderButton))
-    {
-        createNewFolder();
-    }
-}
-
 void FileChooserDialogBox::closeButtonPressed()
 {
     setVisible (false);
@@ -189,28 +191,26 @@ void FileChooserDialogBox::fileDoubleClicked (const File&)
 void FileChooserDialogBox::fileClicked (const File&, const MouseEvent&) {}
 void FileChooserDialogBox::browserRootChanged (const File&) {}
 
-void FileChooserDialogBox::okToOverwriteFileCallback (int result, FileChooserDialogBox* box)
-{
-    if (result != 0 && box != nullptr)
-        box->exitModalState (1);
-}
-
 void FileChooserDialogBox::okButtonPressed()
 {
     if (warnAboutOverwritingExistingFiles
          && content->chooserComponent.isSaveMode()
-         && content->chooserComponent.getSelectedFile(0).exists())
+         && content->chooserComponent.getSelectedFile (0).exists())
     {
-        AlertWindow::showOkCancelBox (AlertWindow::WarningIcon,
-                                      TRANS("File already exists"),
-                                      TRANS("There's already a file called: FLNM")
-                                         .replace ("FLNM", content->chooserComponent.getSelectedFile(0).getFullPathName())
-                                        + "\n\n"
-                                        + TRANS("Are you sure you want to overwrite it?"),
-                                      TRANS("Overwrite"),
-                                      TRANS("Cancel"),
-                                      this,
-                                      ModalCallbackFunction::forComponent (okToOverwriteFileCallback, this));
+        auto options = MessageBoxOptions{}.withIconType (MessageBoxIconType::WarningIcon)
+                                          .withTitle (TRANS ("File already exists"))
+                                          .withMessage (TRANS ("There's already a file called: FLNM")
+                                                            .replace ("FLNM", content->chooserComponent.getSelectedFile (0).getFullPathName())
+                                                        + "\n\n"
+                                                        + TRANS ("Are you sure you want to overwrite it?"))
+                                          .withButton (TRANS ("Overwrite"), 1)
+                                          .withButton (TRANS ("Cancel"), 0)
+                                          .withAssociatedComponent (this);
+        messageBox = AlertWindow::showScopedAsync (options, [this] (int result)
+        {
+            if (result != 0)
+                exitModalState (1);
+        });
     }
     else
     {
@@ -230,17 +230,17 @@ void FileChooserDialogBox::createNewFolderCallback (int result, FileChooserDialo
 
 void FileChooserDialogBox::createNewFolder()
 {
-    File parent (content->chooserComponent.getRoot());
+    auto parent = content->chooserComponent.getRoot();
 
     if (parent.isDirectory())
     {
-        AlertWindow* aw = new AlertWindow (TRANS("New Folder"),
-                                           TRANS("Please enter the name for the folder"),
-                                           AlertWindow::NoIcon, this);
+        auto* aw = new AlertWindow (TRANS ("New Folder"),
+                                    TRANS ("Please enter the name for the folder"),
+                                    MessageBoxIconType::NoIcon, this);
 
-        aw->addTextEditor ("Folder Name", String::empty, String::empty, false);
-        aw->addButton (TRANS("Create Folder"), 1, KeyPress (KeyPress::returnKey));
-        aw->addButton (TRANS("Cancel"),        0, KeyPress (KeyPress::escapeKey));
+        aw->addTextEditor ("Folder Name", String(), String(), false);
+        aw->addButton (TRANS ("Create Folder"), 1, KeyPress (KeyPress::returnKey));
+        aw->addButton (TRANS ("Cancel"),        0, KeyPress (KeyPress::escapeKey));
 
         aw->enterModalState (true,
                              ModalCallbackFunction::forComponent (createNewFolderCallback, this,
@@ -251,19 +251,22 @@ void FileChooserDialogBox::createNewFolder()
 
 void FileChooserDialogBox::createNewFolderConfirmed (const String& nameFromDialog)
 {
-    const String name (File::createLegalFileName (nameFromDialog));
+    auto name = File::createLegalFileName (nameFromDialog);
 
     if (! name.isEmpty())
     {
-        const File parent (content->chooserComponent.getRoot());
+        auto parent = content->chooserComponent.getRoot();
 
         if (! parent.getChildFile (name).createDirectory())
         {
-            AlertWindow::showMessageBoxAsync (AlertWindow::WarningIcon,
-                                              TRANS ("New Folder"),
-                                              TRANS ("Couldn't create the folder!"));
+            auto options = MessageBoxOptions::makeOptionsOk (MessageBoxIconType::WarningIcon,
+                                                             TRANS ("New Folder"),
+                                                             TRANS ("Couldn't create the folder!"));
+            messageBox = AlertWindow::showScopedAsync (options, nullptr);
         }
 
         content->chooserComponent.refresh();
     }
 }
+
+} // namespace juce

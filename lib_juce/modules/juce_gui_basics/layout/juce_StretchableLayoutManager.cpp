@@ -1,35 +1,42 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-StretchableLayoutManager::StretchableLayoutManager()
-    : totalSize (0)
+namespace juce
 {
-}
 
-StretchableLayoutManager::~StretchableLayoutManager()
-{
-}
+StretchableLayoutManager::StretchableLayoutManager() {}
+StretchableLayoutManager::~StretchableLayoutManager() {}
 
 //==============================================================================
 void StretchableLayoutManager::clearAllItems()
@@ -43,7 +50,7 @@ void StretchableLayoutManager::setItemLayout (const int itemIndex,
                                               const double maximumSize,
                                               const double preferredSize)
 {
-    ItemLayoutProperties* layout = getInfoFor (itemIndex);
+    auto* layout = getInfoFor (itemIndex);
 
     if (layout == nullptr)
     {
@@ -69,7 +76,7 @@ bool StretchableLayoutManager::getItemLayout (const int itemIndex,
                                               double& maximumSize,
                                               double& preferredSize) const
 {
-    if (const ItemLayoutProperties* const layout = getInfoFor (itemIndex))
+    if (auto* layout = getInfoFor (itemIndex))
     {
         minimumSize = layout->minSize;
         maximumSize = layout->maxSize;
@@ -93,7 +100,7 @@ int StretchableLayoutManager::getItemCurrentPosition (const int itemIndex) const
     int pos = 0;
 
     for (int i = 0; i < itemIndex; ++i)
-        if (const ItemLayoutProperties* const layout = getInfoFor (i))
+        if (auto* layout = getInfoFor (i))
             pos += layout->currentSize;
 
     return pos;
@@ -101,7 +108,7 @@ int StretchableLayoutManager::getItemCurrentPosition (const int itemIndex) const
 
 int StretchableLayoutManager::getItemCurrentAbsoluteSize (const int itemIndex) const
 {
-    if (const ItemLayoutProperties* const layout = getInfoFor (itemIndex))
+    if (auto* layout = getInfoFor (itemIndex))
         return layout->currentSize;
 
     return 0;
@@ -109,7 +116,7 @@ int StretchableLayoutManager::getItemCurrentAbsoluteSize (const int itemIndex) c
 
 double StretchableLayoutManager::getItemCurrentRelativeSize (const int itemIndex) const
 {
-    if (const ItemLayoutProperties* const layout = getInfoFor (itemIndex))
+    if (auto* layout = getInfoFor (itemIndex))
         return -layout->currentSize / (double) totalSize;
 
     return 0;
@@ -120,18 +127,18 @@ void StretchableLayoutManager::setItemPosition (const int itemIndex,
 {
     for (int i = items.size(); --i >= 0;)
     {
-        const ItemLayoutProperties* const layout = items.getUnchecked(i);
+        auto* layout = items.getUnchecked (i);
 
         if (layout->itemIndex == itemIndex)
         {
-            int realTotalSize = jmax (totalSize, getMinimumSizeOfItems (0, items.size()));
-            const int minSizeAfterThisComp = getMinimumSizeOfItems (i, items.size());
-            const int maxSizeAfterThisComp = getMaximumSizeOfItems (i + 1, items.size());
+            auto realTotalSize = jmax (totalSize, getMinimumSizeOfItems (0, items.size()));
+            auto minSizeAfterThisComp = getMinimumSizeOfItems (i, items.size());
+            auto maxSizeAfterThisComp = getMaximumSizeOfItems (i + 1, items.size());
 
             newPosition = jmax (newPosition, totalSize - maxSizeAfterThisComp - layout->currentSize);
             newPosition = jmin (newPosition, realTotalSize - minSizeAfterThisComp);
 
-            int endPos = fitComponentsIntoSpace (0, i, newPosition, 0);
+            auto endPos = fitComponentsIntoSpace (0, i, newPosition, 0);
 
             endPos += layout->currentSize;
 
@@ -154,13 +161,13 @@ void StretchableLayoutManager::layOutComponents (Component** const components,
 
     for (int i = 0; i < numComponents; ++i)
     {
-        if (const ItemLayoutProperties* const layout = getInfoFor (i))
+        if (auto* layout = getInfoFor (i))
         {
-            if (Component* const c = components[i])
+            if (auto* c = components[i])
             {
                 if (i == numComponents - 1)
                 {
-                    // if it's the last item, crop it to exactly fit the available space..
+                    // if it's the last item, crop it to exactly fit the available space
                     if (resizeOtherDimension)
                     {
                         if (vertically)
@@ -204,9 +211,9 @@ void StretchableLayoutManager::layOutComponents (Component** const components,
 //==============================================================================
 StretchableLayoutManager::ItemLayoutProperties* StretchableLayoutManager::getInfoFor (const int itemIndex) const
 {
-    for (int i = items.size(); --i >= 0;)
-        if (items.getUnchecked(i)->itemIndex == itemIndex)
-            return items.getUnchecked(i);
+    for (auto* i : items)
+        if (i->itemIndex == itemIndex)
+            return i;
 
     return nullptr;
 }
@@ -222,7 +229,7 @@ int StretchableLayoutManager::fitComponentsIntoSpace (const int startIndex,
 
     for (int i = startIndex; i < endIndex; ++i)
     {
-        ItemLayoutProperties* const layout = items.getUnchecked (i);
+        auto* layout = items.getUnchecked (i);
 
         layout->currentSize = sizeToRealSize (layout->minSize, totalSize);
 
@@ -233,7 +240,7 @@ int StretchableLayoutManager::fitComponentsIntoSpace (const int startIndex,
     if (totalIdealSize <= 0)
         totalIdealSize = 1.0;
 
-    // now calc the best sizes..
+    // now calc the best sizes
     int extraSpace = availableSpace - totalMinimums;
 
     while (extraSpace > 0)
@@ -241,39 +248,39 @@ int StretchableLayoutManager::fitComponentsIntoSpace (const int startIndex,
         int numWantingMoreSpace = 0;
         int numHavingTakenExtraSpace = 0;
 
-        // first figure out how many comps want a slice of the extra space..
+        // first figure out how many comps want a slice of the extra space
         for (int i = startIndex; i < endIndex; ++i)
         {
-            ItemLayoutProperties* const layout = items.getUnchecked (i);
+            auto* layout = items.getUnchecked (i);
 
-            double sizeWanted = sizeToRealSize (layout->preferredSize, totalSize);
+            auto sizeWanted = sizeToRealSize (layout->preferredSize, totalSize);
 
-            const int bestSize = jlimit (layout->currentSize,
-                                         jmax (layout->currentSize,
-                                               sizeToRealSize (layout->maxSize, totalSize)),
-                                         roundToInt (sizeWanted * availableSpace / totalIdealSize));
+            auto bestSize = jlimit (layout->currentSize,
+                                    jmax (layout->currentSize,
+                                          sizeToRealSize (layout->maxSize, totalSize)),
+                                    roundToInt (sizeWanted * availableSpace / totalIdealSize));
 
             if (bestSize > layout->currentSize)
                 ++numWantingMoreSpace;
         }
 
-        // ..share out the extra space..
+        // share out the extra space
         for (int i = startIndex; i < endIndex; ++i)
         {
-            ItemLayoutProperties* const layout = items.getUnchecked (i);
+            auto* layout = items.getUnchecked (i);
 
-            double sizeWanted = sizeToRealSize (layout->preferredSize, totalSize);
+            auto sizeWanted = sizeToRealSize (layout->preferredSize, totalSize);
 
-            int bestSize = jlimit (layout->currentSize,
-                                   jmax (layout->currentSize, sizeToRealSize (layout->maxSize, totalSize)),
-                                   roundToInt (sizeWanted * availableSpace / totalIdealSize));
+            auto bestSize = jlimit (layout->currentSize,
+                                    jmax (layout->currentSize, sizeToRealSize (layout->maxSize, totalSize)),
+                                    roundToInt (sizeWanted * availableSpace / totalIdealSize));
 
-            const int extraWanted = bestSize - layout->currentSize;
+            auto extraWanted = bestSize - layout->currentSize;
 
             if (extraWanted > 0)
             {
-                const int extraAllowed = jmin (extraWanted,
-                                                extraSpace / jmax (1, numWantingMoreSpace));
+                auto extraAllowed = jmin (extraWanted,
+                                          extraSpace / jmax (1, numWantingMoreSpace));
 
                 if (extraAllowed > 0)
                 {
@@ -290,10 +297,10 @@ int StretchableLayoutManager::fitComponentsIntoSpace (const int startIndex,
             break;
     }
 
-    // ..and calculate the end position
+    // calculate the end position
     for (int i = startIndex; i < endIndex; ++i)
     {
-        ItemLayoutProperties* const layout = items.getUnchecked(i);
+        auto* layout = items.getUnchecked (i);
         startPos += layout->currentSize;
     }
 
@@ -325,7 +332,7 @@ void StretchableLayoutManager::updatePrefSizesToMatchCurrentPositions()
 {
     for (int i = 0; i < items.size(); ++i)
     {
-        ItemLayoutProperties* const layout = items.getUnchecked (i);
+        auto* layout = items.getUnchecked (i);
 
         layout->preferredSize
             = (layout->preferredSize < 0) ? getItemCurrentRelativeSize (i)
@@ -338,5 +345,7 @@ int StretchableLayoutManager::sizeToRealSize (double size, int totalSpace)
     if (size < 0)
         size *= -totalSpace;
 
-    return roundToInt (size);
+    return roundToInt (jmax (1.0, size));
 }
+
+} // namespace juce

@@ -104,7 +104,6 @@ class PostInstallWindow: public DocumentWindow, public post_install::p2c_t
         void closeButtonPressed();
         post_install::c2p_t *backend() { return backend_; }
 
-        juce_UseDebuggingNewOperator
 
     private:
         PostInstallComponent *component_;

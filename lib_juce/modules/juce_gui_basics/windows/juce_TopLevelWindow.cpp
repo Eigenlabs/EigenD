@@ -1,166 +1,68 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-/** Keeps track of the active top level window. */
-class TopLevelWindowManager  : private Timer,
-                               private DeletedAtShutdown
+namespace juce
 {
-public:
-    TopLevelWindowManager()  : currentActive (nullptr)
-    {
-    }
-
-    ~TopLevelWindowManager()
-    {
-        clearSingletonInstance();
-    }
-
-    juce_DeclareSingleton_SingleThreaded_Minimal (TopLevelWindowManager)
-
-    void checkFocusAsync()
-    {
-        startTimer (10);
-    }
-
-    void checkFocus()
-    {
-        startTimer (jmin (1731, getTimerInterval() * 2));
-
-        TopLevelWindow* newActive = findCurrentlyActiveWindow();
-
-        if (newActive != currentActive)
-        {
-            currentActive = newActive;
-
-            for (int i = windows.size(); --i >= 0;)
-                if (TopLevelWindow* tlw = windows[i])
-                    tlw->setWindowActive (isWindowActive (tlw));
-
-            Desktop::getInstance().triggerFocusCallback();
-        }
-    }
-
-    bool addWindow (TopLevelWindow* const w)
-    {
-        windows.add (w);
-        checkFocusAsync();
-
-        return isWindowActive (w);
-    }
-
-    void removeWindow (TopLevelWindow* const w)
-    {
-        checkFocusAsync();
-
-        if (currentActive == w)
-            currentActive = nullptr;
-
-        windows.removeFirstMatchingValue (w);
-
-        if (windows.size() == 0)
-            deleteInstance();
-    }
-
-    Array<TopLevelWindow*> windows;
-
-private:
-    TopLevelWindow* currentActive;
-
-    void timerCallback() override
-    {
-        checkFocus();
-    }
-
-    bool isWindowActive (TopLevelWindow* const tlw) const
-    {
-        return (tlw == currentActive
-                 || tlw->isParentOf (currentActive)
-                 || tlw->hasKeyboardFocus (true))
-                && tlw->isShowing();
-    }
-
-    TopLevelWindow* findCurrentlyActiveWindow() const
-    {
-        if (Process::isForegroundProcess())
-        {
-            Component* const focusedComp = Component::getCurrentlyFocusedComponent();
-            TopLevelWindow* w = dynamic_cast<TopLevelWindow*> (focusedComp);
-
-            if (w == nullptr && focusedComp != nullptr)
-                w = focusedComp->findParentComponentOfClass<TopLevelWindow>();
-
-            if (w == nullptr)
-                w = currentActive;
-
-            if (w != nullptr && w->isShowing())
-                return w;
-        }
-
-        return nullptr;
-    }
-
-    JUCE_DECLARE_NON_COPYABLE (TopLevelWindowManager)
-};
-
-juce_ImplementSingleton_SingleThreaded (TopLevelWindowManager)
-
-void juce_checkCurrentlyFocusedTopLevelWindow();
-void juce_checkCurrentlyFocusedTopLevelWindow()
-{
-    if (TopLevelWindowManager* const wm = TopLevelWindowManager::getInstanceWithoutCreating())
-        wm->checkFocusAsync();
-}
 
 //==============================================================================
 TopLevelWindow::TopLevelWindow (const String& name, const bool shouldAddToDesktop)
-    : Component (name),
-      useDropShadow (true),
-      useNativeTitleBar (false),
-      isCurrentlyActive (false)
+    : Component (name)
 {
+    setTitle (name);
+
     setOpaque (true);
 
     if (shouldAddToDesktop)
-        Component::addToDesktop (TopLevelWindow::getDesktopWindowStyleFlags());
+        Component::createDesktopWindow (DesktopWindowOptions().withStyleFlags (TopLevelWindow::getDesktopWindowStyleFlags()));
     else
         setDropShadowEnabled (true);
 
     setWantsKeyboardFocus (true);
     setBroughtToFrontOnMouseClick (true);
-    isCurrentlyActive = TopLevelWindowManager::getInstance()->addWindow (this);
+    isCurrentlyActive = detail::TopLevelWindowManager::getInstance()->addWindow (this);
 }
 
 TopLevelWindow::~TopLevelWindow()
 {
     shadower = nullptr;
-    TopLevelWindowManager::getInstance()->removeWindow (this);
+    detail::TopLevelWindowManager::getInstance()->removeWindow (this);
 }
 
 //==============================================================================
 void TopLevelWindow::focusOfChildComponentChanged (FocusChangeType)
 {
-    TopLevelWindowManager* const wm = TopLevelWindowManager::getInstance();
+    auto* wm = detail::TopLevelWindowManager::getInstance();
 
     if (hasKeyboardFocus (true))
         wm->checkFocus();
@@ -186,10 +88,15 @@ bool TopLevelWindow::isUsingNativeTitleBar() const noexcept
     return useNativeTitleBar && (isOnDesktop() || ! isShowing());
 }
 
+bool TopLevelWindow::isUsingWindowsMultiTouch() const noexcept
+{
+    return canUseWindowsMultiTouch && (isOnDesktop() || ! isShowing());
+}
+
 void TopLevelWindow::visibilityChanged()
 {
     if (isShowing())
-        if (ComponentPeer* p = getPeer())
+        if (auto* p = getPeer())
             if ((p->getStyleFlags() & (ComponentPeer::windowIsTemporary
                                         | ComponentPeer::windowIgnoresKeyPresses)) == 0)
                 toFront (true);
@@ -202,7 +109,8 @@ void TopLevelWindow::parentHierarchyChanged()
 
 int TopLevelWindow::getDesktopWindowStyleFlags() const
 {
-    int styleFlags = ComponentPeer::windowAppearsOnTaskbar;
+    // A window that floats over another window is reached through that window, not the taskbar.
+    int styleFlags = associatedComponent != nullptr ? 0 : ComponentPeer::windowAppearsOnTaskbar;
 
     if (useDropShadow)       styleFlags |= ComponentPeer::windowHasDropShadow;
     if (useNativeTitleBar)   styleFlags |= ComponentPeer::windowHasTitleBar;
@@ -217,7 +125,7 @@ void TopLevelWindow::setDropShadowEnabled (const bool useShadow)
     if (isOnDesktop())
     {
         shadower = nullptr;
-        Component::addToDesktop (getDesktopWindowStyleFlags());
+        Component::createDesktopWindow (getDesktopWindowOptions());
     }
     else
     {
@@ -225,7 +133,7 @@ void TopLevelWindow::setDropShadowEnabled (const bool useShadow)
         {
             if (shadower == nullptr)
             {
-                shadower = getLookAndFeel().createDropShadowerForComponent (this);
+                shadower = getLookAndFeel().createDropShadowerForComponent (*this);
 
                 if (shadower != nullptr)
                     shadower->setOwner (this);
@@ -242,18 +150,45 @@ void TopLevelWindow::setUsingNativeTitleBar (const bool shouldUseNativeTitleBar)
 {
     if (useNativeTitleBar != shouldUseNativeTitleBar)
     {
-        FocusRestorer focusRestorer;
+        detail::FocusRestorer focusRestorer;
         useNativeTitleBar = shouldUseNativeTitleBar;
         recreateDesktopWindow();
         sendLookAndFeelChange();
     }
 }
 
+void TopLevelWindow::setUsingWindowsMultiTouch (bool shouldUseMultiTouch)
+{
+    canUseWindowsMultiTouch = shouldUseMultiTouch;
+
+    if (auto* peer = getPeer())
+        peer->setWindowsCanUseMultiTouch (canUseWindowsMultiTouch);
+}
+
+void TopLevelWindow::setAssociatedComponent (Component* component)
+{
+    if (associatedComponent == component)
+        return;
+
+    associatedComponent = component;
+    recreateDesktopWindow();
+}
+
+DesktopWindowOptions TopLevelWindow::getDesktopWindowOptions() const
+{
+    return DesktopWindowOptions().withStyleFlags (getDesktopWindowStyleFlags())
+                                 .withAssociatedComponent (associatedComponent.get());
+}
+
 void TopLevelWindow::recreateDesktopWindow()
 {
     if (isOnDesktop())
     {
-        Component::addToDesktop (getDesktopWindowStyleFlags());
+        Component::createDesktopWindow (getDesktopWindowOptions());
+
+        if (auto* peer = getPeer())
+            peer->setWindowsCanUseMultiTouch (canUseWindowsMultiTouch);
+
         toFront (true);
     }
 }
@@ -261,11 +196,15 @@ void TopLevelWindow::recreateDesktopWindow()
 void TopLevelWindow::addToDesktop()
 {
     shadower = nullptr;
-    Component::addToDesktop (getDesktopWindowStyleFlags());
-    setDropShadowEnabled (isDropShadowEnabled()); // force an update to clear away any fake shadows if necessary.
+    Component::createDesktopWindow (getDesktopWindowOptions());
+
+    if (auto* peer = getPeer())
+        peer->setWindowsCanUseMultiTouch (canUseWindowsMultiTouch);
+
+    setDropShadowEnabled (isDropShadowEnabled()); // force an update to clear away any fake shadows if necessary
 }
 
-void TopLevelWindow::addToDesktop (int windowStyleFlags, void* nativeWindowToAttachTo)
+void TopLevelWindow::createDesktopWindow (const DesktopWindowOptions& options)
 {
     /* It's not recommended to change the desktop window flags directly for a TopLevelWindow,
        because this class needs to make sure its layout corresponds with settings like whether
@@ -275,14 +214,25 @@ void TopLevelWindow::addToDesktop (int windowStyleFlags, void* nativeWindowToAtt
        method. If you do this, it's best to call the base class's getDesktopWindowStyleFlags()
        method, then add or remove whatever flags are necessary from this value before returning it.
     */
+    const auto windowStyleFlags = options.getStyleFlags();
 
     jassert ((windowStyleFlags & ~ComponentPeer::windowIsSemiTransparent)
                == (getDesktopWindowStyleFlags() & ~ComponentPeer::windowIsSemiTransparent));
 
-    Component::addToDesktop (windowStyleFlags, nativeWindowToAttachTo);
+    // Subclasses recreate the window with only its style flags, so the association given here is
+    // kept, and one given earlier is carried over. Clearing it is done with setAssociatedComponent().
+    if (auto* newAssociatedComponent = options.getAssociatedComponent())
+        associatedComponent = newAssociatedComponent;
+
+    Component::createDesktopWindow (options.withAssociatedComponent (associatedComponent.get()));
 
     if (windowStyleFlags != getDesktopWindowStyleFlags())
         sendLookAndFeelChange();
+}
+
+std::unique_ptr<AccessibilityHandler> TopLevelWindow::createAccessibilityHandler()
+{
+    return std::make_unique<AccessibilityHandler> (*this, AccessibilityRole::window);
 }
 
 //==============================================================================
@@ -297,18 +247,20 @@ void TopLevelWindow::centreAroundComponent (Component* c, const int width, const
     }
     else
     {
-        Point<int> targetCentre (c->localPointToGlobal (c->getLocalBounds().getCentre()));
-        Rectangle<int> parentArea (c->getParentMonitorArea());
+        const auto scale = getDesktopScaleFactor() / Desktop::getInstance().getGlobalScaleFactor();
 
-        if (Component* const parent = getParentComponent())
+        const auto [targetCentre, parentArea] = [&]
         {
-            targetCentre = parent->getLocalPoint (nullptr, targetCentre);
-            parentArea   = parent->getLocalBounds();
-        }
+            const auto globalTargetCentre = c->localPointToGlobal (c->getLocalBounds().getCentre()) / scale;
 
-        setBounds (Rectangle<int> (targetCentre.x - width / 2,
-                                   targetCentre.y - height / 2,
-                                   width, height)
+            if (auto* parent = getParentComponent())
+                return std::make_pair (parent->getLocalPoint (nullptr, globalTargetCentre), parent->getLocalBounds());
+
+            return std::make_pair (globalTargetCentre, c->getParentMonitorArea() / scale);
+        }();
+
+        setBounds (Rectangle { width, height }
+                     .withCentre (targetCentre)
                      .constrainedWithin (parentArea.reduced (12, 12)));
     }
 }
@@ -316,12 +268,12 @@ void TopLevelWindow::centreAroundComponent (Component* c, const int width, const
 //==============================================================================
 int TopLevelWindow::getNumTopLevelWindows() noexcept
 {
-    return TopLevelWindowManager::getInstance()->windows.size();
+    return detail::TopLevelWindowManager::getInstance()->windows.size();
 }
 
 TopLevelWindow* TopLevelWindow::getTopLevelWindow (const int index) noexcept
 {
-    return TopLevelWindowManager::getInstance()->windows [index];
+    return detail::TopLevelWindowManager::getInstance()->windows [index];
 }
 
 TopLevelWindow* TopLevelWindow::getActiveTopLevelWindow() noexcept
@@ -331,13 +283,13 @@ TopLevelWindow* TopLevelWindow::getActiveTopLevelWindow() noexcept
 
     for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
     {
-        TopLevelWindow* const tlw = TopLevelWindow::getTopLevelWindow (i);
+        auto* tlw = TopLevelWindow::getTopLevelWindow (i);
 
         if (tlw->isActiveWindow())
         {
             int numTWLParents = 0;
 
-            for (const Component* c = tlw->getParentComponent(); c != nullptr; c = c->getParentComponent())
+            for (auto* c = tlw->getParentComponent(); c != nullptr; c = c->getParentComponent())
                 if (dynamic_cast<const TopLevelWindow*> (c) != nullptr)
                     ++numTWLParents;
 
@@ -351,3 +303,5 @@ TopLevelWindow* TopLevelWindow::getActiveTopLevelWindow() noexcept
 
     return best;
 }
+
+} // namespace juce

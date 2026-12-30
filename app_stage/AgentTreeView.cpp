@@ -55,7 +55,7 @@ String AgentTreeViewItem::getUniqueName() const
     if (xml != 0)
         return xml->getStringAttribute("name");
     else
-        return String::empty;
+        return String();
 }
 
 bool AgentTreeViewItem::mightContainSubItems()
@@ -127,12 +127,12 @@ juce::var AgentTreeViewItem::getDragSourceDescription()
     if(xml->getNumChildElements()==0)
         return "";
     
-	if(xml->getFirstChildElement()->hasTagName("atom") ||
+    if(xml->getFirstChildElement()->hasTagName("atom") ||
                 xml->getFirstChildElement()->hasTagName("agent"))
-		return "";
-	else
-		// return an xml string for the dragged item
-		return xml->createDocument("", true, false);
+        return "";
+    else
+        // return an xml string for the dragged item
+        return xml->createDocument("", true, false);
 }
 
 bool AgentTreeViewItem::isInterestedInDragSource (const DragAndDropTarget::SourceDetails &)

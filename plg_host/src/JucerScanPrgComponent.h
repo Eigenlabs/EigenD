@@ -37,7 +37,7 @@
                                                                     //[/Comments]
 */
 class JucerScanPrgComponent  : public Component,
-                               public SliderListener
+                               public Slider::Listener
 {
 public:
     //==============================================================================

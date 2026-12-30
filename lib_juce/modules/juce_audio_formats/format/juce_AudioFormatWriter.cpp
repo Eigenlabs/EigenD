@@ -1,26 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
+
+namespace juce
+{
 
 AudioFormatWriter::AudioFormatWriter (OutputStream* const out,
                                       const String& formatName_,
@@ -31,6 +44,22 @@ AudioFormatWriter::AudioFormatWriter (OutputStream* const out,
     numChannels (numChannels_),
     bitsPerSample (bitsPerSample_),
     usesFloatingPointData (false),
+    channelLayout (AudioChannelSet::canonicalChannelSet (static_cast<int> (numChannels_))),
+    output (out),
+    formatName (formatName_)
+{
+}
+
+AudioFormatWriter::AudioFormatWriter (OutputStream* const out,
+                                      const String& formatName_,
+                                      const double rate,
+                                      const AudioChannelSet& channelLayout_,
+                                      const unsigned int bitsPerSample_)
+  : sampleRate (rate),
+    numChannels (static_cast<unsigned int> (channelLayout_.size())),
+    bitsPerSample (bitsPerSample_),
+    usesFloatingPointData (false),
+    channelLayout (channelLayout_),
     output (out),
     formatName (formatName_)
 {
@@ -62,13 +91,18 @@ bool AudioFormatWriter::writeFromAudioReader (AudioFormatReader& reader,
                                               int64 startSample,
                                               int64 numSamplesToRead)
 {
-    const int bufferSize = 16384;
-    AudioSampleBuffer tempBuffer ((int) numChannels, bufferSize);
+    // numChannels is set by the writer subclass, so may hold a value that doesn't fit in an int
+    const auto numDestChannels = (int) jmin (numChannels, (unsigned int) std::numeric_limits<int>::max());
 
-    int* buffers [128] = { 0 };
+    constexpr int preferredBufferSize = 16384;
+    constexpr int maxBufferedSamples = 1 << 20;
+    const auto bufferSize = jlimit (1, preferredBufferSize, maxBufferedSamples / jmax (1, numDestChannels));
+
+    AudioBuffer<float> tempBuffer (numDestChannels, bufferSize);
+    std::vector<int*> buffers ((size_t) numDestChannels + 1);
 
     for (int i = tempBuffer.getNumChannels(); --i >= 0;)
-        buffers[i] = reinterpret_cast<int*> (tempBuffer.getWritePointer (i, 0));
+        buffers[(size_t) i] = reinterpret_cast<int*> (tempBuffer.getWritePointer (i, 0));
 
     if (numSamplesToRead < 0)
         numSamplesToRead = reader.lengthInSamples;
@@ -77,25 +111,27 @@ bool AudioFormatWriter::writeFromAudioReader (AudioFormatReader& reader,
     {
         const int numToDo = (int) jmin (numSamplesToRead, (int64) bufferSize);
 
-        if (! reader.read (buffers, (int) numChannels, startSample, numToDo, false))
+        if (! reader.read (buffers.data(), numDestChannels, startSample, numToDo, false))
             return false;
 
         if (reader.usesFloatingPointData != isFloatingPoint())
         {
-            int** bufferChan = buffers;
+            int** bufferChan = buffers.data();
 
             while (*bufferChan != nullptr)
             {
                 void* const b = *bufferChan++;
 
+                constexpr auto scaleFactor = 1.0f / static_cast<float> (0x7fffffff);
+
                 if (isFloatingPoint())
-                    FloatVectorOperations::convertFixedToFloat ((float*) b, (int*) b, 1.0f / 0x7fffffff, numToDo);
+                    FloatVectorOperations::convertFixedToFloat ((float*) b, (int*) b, scaleFactor, numToDo);
                 else
                     convertFloatsToInts ((int*) b, (float*) b, numToDo);
             }
         }
 
-        if (! write (const_cast<const int**> (buffers), numToDo))
+        if (! write (const_cast<const int**> (buffers.data()), numToDo))
             return false;
 
         numSamplesToRead -= numToDo;
@@ -107,11 +143,11 @@ bool AudioFormatWriter::writeFromAudioReader (AudioFormatReader& reader,
 
 bool AudioFormatWriter::writeFromAudioSource (AudioSource& source, int numSamplesToRead, const int samplesPerBlock)
 {
-    AudioSampleBuffer tempBuffer (getNumChannels(), samplesPerBlock);
+    AudioBuffer<float> tempBuffer (getNumChannels(), samplesPerBlock);
 
     while (numSamplesToRead > 0)
     {
-        const int numToDo = jmin (numSamplesToRead, samplesPerBlock);
+        auto numToDo = jmin (numSamplesToRead, samplesPerBlock);
 
         AudioSourceChannelInfo info (&tempBuffer, 0, numToDo);
         info.clearActiveBufferRegion();
@@ -132,29 +168,34 @@ bool AudioFormatWriter::writeFromFloatArrays (const float* const* channels, int 
     if (numSamples <= 0)
         return true;
 
+    jassert (numSourceChannels > 0);
+
+    if (numSourceChannels <= 0)
+        return false;
+
     if (isFloatingPoint())
         return write ((const int**) channels, numSamples);
 
-    int* chans [256];
-    int scratch [4096];
+    constexpr int preferredScratchSize = 4096;
+    std::vector<int*> chans ((size_t) numSourceChannels + 1);
+    std::vector<int> scratch ((size_t) jmax (preferredScratchSize, numSourceChannels));
 
-    jassert (numSourceChannels < numElementsInArray (chans));
-    const int maxSamples = (int) (numElementsInArray (scratch) / numSourceChannels);
+    const int maxSamples = (int) scratch.size() / numSourceChannels;
 
     for (int i = 0; i < numSourceChannels; ++i)
-        chans[i] = scratch + (i * maxSamples);
+        chans[(size_t) i] = scratch.data() + (i * maxSamples);
 
-    chans[numSourceChannels] = nullptr;
+    chans[(size_t) numSourceChannels] = nullptr;
     int startSample = 0;
 
     while (numSamples > 0)
     {
-        const int numToDo = jmin (numSamples, maxSamples);
+        auto numToDo = jmin (numSamples, maxSamples);
 
         for (int i = 0; i < numSourceChannels; ++i)
-            convertFloatsToInts (chans[i], channels[i] + startSample, numToDo);
+            convertFloatsToInts (chans[(size_t) i], channels[(size_t) i] + startSample, numToDo);
 
-        if (! write ((const int**) chans, numToDo))
+        if (! write ((const int**) chans.data(), numToDo))
             return false;
 
         startSample += numToDo;
@@ -164,23 +205,20 @@ bool AudioFormatWriter::writeFromFloatArrays (const float* const* channels, int 
     return true;
 }
 
-bool AudioFormatWriter::writeFromAudioSampleBuffer (const AudioSampleBuffer& source, int startSample, int numSamples)
+bool AudioFormatWriter::writeFromAudioSampleBuffer (const AudioBuffer<float>& source, int startSample, int numSamples)
 {
-    const int numSourceChannels = source.getNumChannels();
+    auto numSourceChannels = source.getNumChannels();
     jassert (startSample >= 0 && startSample + numSamples <= source.getNumSamples() && numSourceChannels > 0);
 
     if (startSample == 0)
         return writeFromFloatArrays (source.getArrayOfReadPointers(), numSourceChannels, numSamples);
 
-    const float* chans [256];
-    jassert ((int) numChannels < numElementsInArray (chans));
+    std::vector<const float*> chans ((size_t) numSourceChannels + 1);
 
     for (int i = 0; i < numSourceChannels; ++i)
-        chans[i] = source.getReadPointer (i, startSample);
+        chans[(size_t) i] = source.getReadPointer (i, startSample);
 
-    chans[numSourceChannels] = nullptr;
-
-    return writeFromFloatArrays (chans, numSourceChannels, numSamples);
+    return writeFromFloatArrays (chans.data(), numSourceChannels, numSamples);
 }
 
 bool AudioFormatWriter::flush()
@@ -189,24 +227,19 @@ bool AudioFormatWriter::flush()
 }
 
 //==============================================================================
-class AudioFormatWriter::ThreadedWriter::Buffer   : private TimeSliceClient
+class AudioFormatWriter::ThreadedWriter::Buffer final : private TimeSliceClient
 {
 public:
     Buffer (TimeSliceThread& tst, AudioFormatWriter* w, int channels, int numSamples)
         : fifo (numSamples),
           buffer (channels, numSamples),
           timeSliceThread (tst),
-          writer (w),
-          receiver (nullptr),
-          samplesWritten (0),
-          samplesPerFlush (0),
-          flushSampleCounter (0),
-          isRunning (true)
+          writer (w)
     {
         timeSliceThread.addTimeSliceClient (this);
     }
 
-    ~Buffer()
+    ~Buffer() override
     {
         isRunning = false;
         timeSliceThread.removeTimeSliceClient (this);
@@ -246,7 +279,7 @@ public:
 
     int writePendingData()
     {
-        const int numToDo = fifo.getTotalSize() / 4;
+        auto numToDo = fifo.getTotalSize() / 4;
 
         int start1, size1, start2, size2;
         fifo.prepareToRead (numToDo, start1, size1, start2, size2);
@@ -257,6 +290,7 @@ public:
         writer->writeFromAudioSampleBuffer (buffer, start1, size1);
 
         const ScopedLock sl (thumbnailLock);
+
         if (receiver != nullptr)
             receiver->addBlock (samplesWritten, buffer, start1, size1);
 
@@ -305,14 +339,14 @@ public:
 
 private:
     AbstractFifo fifo;
-    AudioSampleBuffer buffer;
+    AudioBuffer<float> buffer;
     TimeSliceThread& timeSliceThread;
-    ScopedPointer<AudioFormatWriter> writer;
+    std::unique_ptr<AudioFormatWriter> writer;
     CriticalSection thumbnailLock;
-    IncomingDataReceiver* receiver;
-    int64 samplesWritten;
-    int samplesPerFlush, flushSampleCounter;
-    volatile bool isRunning;
+    IncomingDataReceiver* receiver = {};
+    int64 samplesWritten = 0;
+    int samplesPerFlush = 0, flushSampleCounter = 0;
+    std::atomic<bool> isRunning { true };
 
     JUCE_DECLARE_NON_COPYABLE (Buffer)
 };
@@ -340,3 +374,5 @@ void AudioFormatWriter::ThreadedWriter::setFlushInterval (int numSamplesPerFlush
 {
     buffer->setFlushInterval (numSamplesPerFlush);
 }
+
+} // namespace juce

@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_MOUSEEVENT_H_INCLUDED
-#define JUCE_MOUSEEVENT_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -32,8 +41,10 @@
 
     @see MouseListener, Component::mouseMove, Component::mouseEnter, Component::mouseExit,
          Component::mouseDown, Component::mouseUp, Component::mouseDrag
+
+    @tags{GUI}
 */
-class JUCE_API  MouseEvent
+class JUCE_API  MouseEvent  final
 {
 public:
     //==============================================================================
@@ -47,6 +58,10 @@ public:
         @param pressure         the pressure of the touch or stylus, in the range 0 to 1. Devices that
                                 do not support force information may return 0.0, 1.0, or a negative value,
                                 depending on the platform
+        @param orientation      the orientation of the touch input for this event in radians. The default is 0
+        @param rotation         the rotation of the pen device for this event in radians. The default is 0
+        @param tiltX            the tilt of the pen device along the x-axis between -1.0 and 1.0. The default is 0
+        @param tiltY            the tilt of the pen device along the y-axis between -1.0 and 1.0. The default is 0
         @param eventComponent   the component that the mouse event applies to
         @param originator       the component that originally received the event
         @param eventTime        the time the event happened
@@ -63,6 +78,8 @@ public:
                 Point<float> position,
                 ModifierKeys modifiers,
                 float pressure,
+                float orientation, float rotation,
+                float tiltX, float tiltY,
                 Component* eventComponent,
                 Component* originator,
                 Time eventTime,
@@ -71,8 +88,11 @@ public:
                 int numberOfClicks,
                 bool mouseWasDragged) noexcept;
 
-    /** Destructor. */
-    ~MouseEvent() noexcept;
+    MouseEvent (const MouseEvent&) = default;
+    MouseEvent& operator= (const MouseEvent&) = delete;
+
+    MouseEvent (MouseEvent&&) = default;
+    MouseEvent& operator= (MouseEvent&&) = delete;
 
     //==============================================================================
     /** The position of the mouse when the event occurred.
@@ -118,7 +138,33 @@ public:
         If the input device doesn't provide any pressure data, it may return a negative
         value here, or 0.0 or 1.0, depending on the platform.
     */
-    float pressure;
+    const float pressure;
+
+    /** The orientation of the touch input for this event in radians where 0 indicates a touch aligned with the x-axis
+        and pointing from left to right; increasing values indicate rotation in the clockwise direction. The default is 0.
+    */
+    const float orientation;
+
+    /** The rotation of the pen device for this event in radians. Indicates the clockwise
+        rotation, or twist, of the pen. The default is 0.
+    */
+    const float rotation;
+
+    /** The tilt of the pen device along the x-axis between -1.0 and 1.0. A positive value indicates
+        a tilt to the right. The default is 0.
+    */
+    const float tiltX;
+
+    /** The tilt of the pen device along the y-axis between -1.0 and 1.0. A positive value indicates
+        a tilt toward the user. The default is 0.
+    */
+    const float tiltY;
+
+    /** The coordinates of the last place that a mouse button was pressed.
+        The coordinates are relative to the component specified in MouseEvent::component.
+        @see getDistanceFromDragStart, getDistanceFromDragStartX, mouseWasDraggedSinceMouseDown
+    */
+    const Point<float> mouseDownPosition;
 
     /** The component that this event applies to.
 
@@ -156,19 +202,20 @@ public:
     //==============================================================================
     /** Returns the x coordinate of the last place that a mouse was pressed.
         The coordinate is relative to the component specified in MouseEvent::component.
-        @see getDistanceFromDragStart, getDistanceFromDragStartX, mouseWasClicked
+        @see getDistanceFromDragStart, getDistanceFromDragStartX, mouseWasDraggedSinceMouseDown
     */
     int getMouseDownX() const noexcept;
 
     /** Returns the y coordinate of the last place that a mouse was pressed.
         The coordinate is relative to the component specified in MouseEvent::component.
-        @see getDistanceFromDragStart, getDistanceFromDragStartX, mouseWasClicked
+        @see getDistanceFromDragStart, getDistanceFromDragStartX, mouseWasDraggedSinceMouseDown
     */
     int getMouseDownY() const noexcept;
 
     /** Returns the coordinates of the last place that a mouse was pressed.
         The coordinates are relative to the component specified in MouseEvent::component.
-        @see getDistanceFromDragStart, getDistanceFromDragStartX, mouseWasClicked
+        For a floating point version of this value, see mouseDownPosition.
+        @see mouseDownPosition, getDistanceFromDragStart, getDistanceFromDragStartX, mouseWasDraggedSinceMouseDown
     */
     Point<int> getMouseDownPosition() const noexcept;
 
@@ -182,46 +229,48 @@ public:
     */
     int getDistanceFromDragStart() const noexcept;
 
-    /** Returns the difference between the mouse's current x postion and where it was
+    /** Returns the difference between the mouse's current x position and where it was
         when the button was last pressed.
 
         @see getDistanceFromDragStart
     */
     int getDistanceFromDragStartX() const noexcept;
 
-    /** Returns the difference between the mouse's current y postion and where it was
+    /** Returns the difference between the mouse's current y position and where it was
         when the button was last pressed.
 
         @see getDistanceFromDragStart
     */
     int getDistanceFromDragStartY() const noexcept;
 
-    /** Returns the difference between the mouse's current postion and where it was
+    /** Returns the difference between the mouse's current position and where it was
         when the button was last pressed.
 
         @see getDistanceFromDragStart
     */
     Point<int> getOffsetFromDragStart() const noexcept;
 
-    /** Returns true if the mouse has just been clicked.
+    /** Returns true if the user seems to be performing a drag gesture.
 
-        Used in either your mouseUp() or mouseDrag() methods, this will tell you whether
-        the user has dragged the mouse more than a few pixels from the place where the
-        mouse-down occurred.
+        This is only meaningful if called in either a mouseUp() or mouseDrag() method.
 
-        Once they have dragged it far enough for this method to return false, it will continue
-        to return false until the mouse-up, even if they move the mouse back to the same
-        position where they originally pressed it. This means that it's very handy for
+        It will return true if the user has dragged the mouse more than a few pixels from the place
+        where the mouse-down occurred or the mouse has been held down for a significant amount of time.
+
+        Once they have dragged it far enough for this method to return true, it will continue
+        to return true until the mouse-up, even if they move the mouse back to the same
+        location at which the mouse-down happened. This means that it's very handy for
         objects that can either be clicked on or dragged, as you can use it in the mouseDrag()
-        callback to ignore any small movements they might make while clicking.
+        callback to ignore small movements they might make while trying to click.
+    */
+    bool mouseWasDraggedSinceMouseDown() const noexcept;
 
-        @returns    true if the mouse wasn't dragged by more than a few pixels between
-                    the last time the button was pressed and released.
+    /** Returns true if the mouse event is part of a click gesture rather than a drag.
+        This is effectively the opposite of mouseWasDraggedSinceMouseDown()
     */
     bool mouseWasClicked() const noexcept;
 
     /** For a click event, the number of times the mouse was clicked in succession.
-
         So for example a double-click event will return 2, a triple-click 3, etc.
     */
     int getNumberOfClicks() const noexcept                              { return numberOfClicks; }
@@ -237,6 +286,15 @@ public:
 
     /** Returns true if the pressure value for this event is meaningful. */
     bool isPressureValid() const noexcept;
+
+    /** Returns true if the orientation value for this event is meaningful. */
+    bool isOrientationValid() const noexcept;
+
+    /** Returns true if the rotation value for this event is meaningful. */
+    bool isRotationValid() const noexcept;
+
+    /** Returns true if the current tilt value (either x- or y-axis) is meaningful. */
+    bool isTiltValid (bool tiltX) const noexcept;
 
     //==============================================================================
     /** The position of the mouse when the event occurred.
@@ -327,10 +385,7 @@ public:
 
 private:
     //==============================================================================
-    const Point<float> mouseDownPos;
     const uint8 numberOfClicks, wasMovedSinceMouseDown;
-
-    MouseEvent& operator= (const MouseEvent&);
 };
 
 
@@ -339,8 +394,10 @@ private:
     Contains status information about a mouse wheel event.
 
     @see MouseListener, MouseEvent
+
+    @tags{GUI}
 */
-struct MouseWheelDetails
+struct MouseWheelDetails  final
 {
     //==============================================================================
     /** The amount that the wheel has been moved in the X axis.
@@ -369,10 +426,38 @@ struct MouseWheelDetails
     /** If true, then the wheel has continuous, un-stepped motion. */
     bool isSmooth;
 
-    /** If true, then this event is part of the intertial momentum phase that follows
+    /** If true, then this event is part of the inertial momentum phase that follows
         the wheel being released. */
     bool isInertial;
 };
 
+//==============================================================================
+/**
+    Contains status information about a pen event.
 
-#endif   // JUCE_MOUSEEVENT_H_INCLUDED
+    @see MouseListener, MouseEvent
+
+    @tags{GUI}
+*/
+struct PenDetails  final
+{
+    /**
+        The rotation of the pen device in radians. Indicates the clockwise rotation, or twist,
+        of the pen. The default is 0.
+    */
+    float rotation;
+
+    /**
+        Indicates the angle of tilt of the pointer in a range of -1.0 to 1.0 along the x-axis where
+        a positive value indicates a tilt to the right. The default is 0.
+    */
+    float tiltX;
+
+    /**
+        Indicates the angle of tilt of the pointer in a range of -1.0 to 1.0 along the y-axis where
+        a positive value indicates a tilt toward the user. The default is 0.
+    */
+    float tiltY;
+};
+
+} // namespace juce

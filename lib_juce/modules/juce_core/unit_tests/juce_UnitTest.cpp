@@ -1,33 +1,42 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-UnitTest::UnitTest (const String& nm)
-    : name (nm), runner (nullptr)
+namespace juce
+{
+
+UnitTest::UnitTest (const String& nm, const String& ctg)
+    : name (nm), category (ctg)
 {
     getAllTests().add (this);
 }
@@ -41,6 +50,45 @@ Array<UnitTest*>& UnitTest::getAllTests()
 {
     static Array<UnitTest*> tests;
     return tests;
+}
+
+Array<UnitTest*> UnitTest::getTestsInCategory (const String& category)
+{
+    if (category.isEmpty())
+        return getAllTests();
+
+    Array<UnitTest*> unitTests;
+
+    for (auto* test : getAllTests())
+        if (test->getCategory() == category)
+            unitTests.add (test);
+
+    return unitTests;
+}
+
+Array<UnitTest*> UnitTest::getTestsWithName (const String& name)
+{
+    if (name.isEmpty())
+        return getAllTests();
+
+    Array<UnitTest*> unitTests;
+
+    for (auto* test : getAllTests())
+        if (test->getName() == name)
+            unitTests.add (test);
+
+    return unitTests;
+}
+
+StringArray UnitTest::getAllCategories()
+{
+    StringArray categories;
+
+    for (auto* test : getAllTests())
+        if (test->getCategory().isNotEmpty())
+            categories.addIfNotAlreadyThere (test->getCategory());
+
+    return categories;
 }
 
 void UnitTest::initialise()  {}
@@ -69,6 +117,10 @@ void UnitTest::beginTest (const String& testName)
     // This method's only valid while the test is being run!
     jassert (runner != nullptr);
 
+    // Calling beginTest() or testCase() from inside another testCase() is not
+    // supported!
+    jassert (! isRunningTestCase);
+
     runner->beginNewTest (this, testName);
 }
 
@@ -92,16 +144,8 @@ Random UnitTest::getRandom() const
 }
 
 //==============================================================================
-UnitTestRunner::UnitTestRunner()
-    : currentTest (nullptr),
-      assertOnFailure (true),
-      logPasses (false)
-{
-}
-
-UnitTestRunner::~UnitTestRunner()
-{
-}
+UnitTestRunner::UnitTestRunner() {}
+UnitTestRunner::~UnitTestRunner() {}
 
 void UnitTestRunner::setAssertOnFailure (bool shouldAssert) noexcept
 {
@@ -138,17 +182,17 @@ void UnitTestRunner::runTests (const Array<UnitTest*>& tests, int64 randomSeed)
     randomForTest = Random (randomSeed);
     logMessage ("Random seed: 0x" + String::toHexString (randomSeed));
 
-    for (int i = 0; i < tests.size(); ++i)
+    for (auto* t : tests)
     {
         if (shouldAbortTests())
             break;
 
        #if JUCE_EXCEPTIONS_DISABLED
-        tests.getUnchecked(i)->performTest (this);
+        t->performTest (this);
        #else
         try
         {
-            tests.getUnchecked(i)->performTest (this);
+            t->performTest (this);
         }
         catch (...)
         {
@@ -165,6 +209,16 @@ void UnitTestRunner::runAllTests (int64 randomSeed)
     runTests (UnitTest::getAllTests(), randomSeed);
 }
 
+void UnitTestRunner::runTestsInCategory (const String& category, int64 randomSeed)
+{
+    runTests (UnitTest::getTestsInCategory (category), randomSeed);
+}
+
+void UnitTestRunner::runTestsWithName (const String& name, int64 randomSeed)
+{
+    runTests (UnitTest::getTestsWithName (name), randomSeed);
+}
+
 void UnitTestRunner::logMessage (const String& message)
 {
     Logger::writeToLog (message);
@@ -175,29 +229,30 @@ bool UnitTestRunner::shouldAbortTests()
     return false;
 }
 
+static String getTestNameString (const String& testName, const String& subCategory)
+{
+    return testName + " / " + subCategory;
+}
+
 void UnitTestRunner::beginNewTest (UnitTest* const test, const String& subCategory)
 {
     endTest();
     currentTest = test;
 
-    TestResult* const r = new TestResult();
-    results.add (r);
-    r->unitTestName = test->getName();
-    r->subcategoryName = subCategory;
-    r->passes = 0;
-    r->failures = 0;
+    auto testName = test->getName();
+    results.add (new TestResult (testName, subCategory));
 
     logMessage ("-----------------------------------------------------------------");
-    logMessage ("Starting test: " + r->unitTestName + " / " + subCategory + "...");
+    logMessage ("Starting tests in: " + getTestNameString (testName, subCategory) + "...");
 
     resultsUpdated();
 }
 
 void UnitTestRunner::endTest()
 {
-    if (results.size() > 0)
+    if (auto* r = results.getLast())
     {
-        TestResult* const r = results.getLast();
+        r->endTime = Time::getCurrentTime();
 
         if (r->failures > 0)
         {
@@ -205,13 +260,13 @@ void UnitTestRunner::endTest()
             m << r->failures << (r->failures == 1 ? " test" : " tests")
               << " failed, out of a total of " << (r->passes + r->failures);
 
-            logMessage (String::empty);
+            logMessage (String());
             logMessage (m);
-            logMessage (String::empty);
+            logMessage (String());
         }
         else
         {
-            logMessage ("All tests completed successfully");
+            logMessage ("Completed tests in " + getTestNameString (r->unitTestName, r->subcategoryName));
         }
     }
 }
@@ -221,7 +276,7 @@ void UnitTestRunner::addPass()
     {
         const ScopedLock sl (results.getLock());
 
-        TestResult* const r = results.getLast();
+        auto* r = results.getLast();
         jassert (r != nullptr); // You need to call UnitTest::beginTest() before performing any tests!
 
         r->passes++;
@@ -242,7 +297,7 @@ void UnitTestRunner::addFail (const String& failureMessage)
     {
         const ScopedLock sl (results.getLock());
 
-        TestResult* const r = results.getLast();
+        auto* r = results.getLast();
         jassert (r != nullptr); // You need to call UnitTest::beginTest() before performing any tests!
 
         r->failures++;
@@ -262,3 +317,5 @@ void UnitTestRunner::addFail (const String& failureMessage)
 
     if (assertOnFailure) { jassertfalse; }
 }
+
+} // namespace juce

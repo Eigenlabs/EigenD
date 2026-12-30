@@ -1,144 +1,51 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#if JUCE_MSVC
- #pragma warning (push)
- #pragma warning (disable: 4365)
-#endif
-
-namespace jpeglibNamespace
+namespace juce
 {
-#if JUCE_INCLUDE_JPEGLIB_CODE || ! defined (JUCE_INCLUDE_JPEGLIB_CODE)
-   #if JUCE_MINGW
-    typedef unsigned char boolean;
-   #endif
 
-   #if JUCE_CLANG
-    #pragma clang diagnostic push
-    #pragma clang diagnostic ignored "-Wconversion"
-    #pragma clang diagnostic ignored "-Wdeprecated-register"
-   #endif
-
-    #define JPEG_INTERNALS
-    #undef FAR
-    #include "jpglib/jpeglib.h"
-
-    #include "jpglib/jcapimin.c"
-    #include "jpglib/jcapistd.c"
-    #include "jpglib/jccoefct.c"
-    #include "jpglib/jccolor.c"
-    #undef FIX
-    #include "jpglib/jcdctmgr.c"
-    #undef CONST_BITS
-    #include "jpglib/jchuff.c"
-    #undef emit_byte
-    #include "jpglib/jcinit.c"
-    #include "jpglib/jcmainct.c"
-    #include "jpglib/jcmarker.c"
-    #include "jpglib/jcmaster.c"
-    #include "jpglib/jcomapi.c"
-    #include "jpglib/jcparam.c"
-    #include "jpglib/jcphuff.c"
-    #include "jpglib/jcprepct.c"
-    #include "jpglib/jcsample.c"
-    #include "jpglib/jctrans.c"
-    #include "jpglib/jdapistd.c"
-    #include "jpglib/jdapimin.c"
-    #include "jpglib/jdatasrc.c"
-    #include "jpglib/jdcoefct.c"
-    #undef FIX
-    #include "jpglib/jdcolor.c"
-    #undef FIX
-    #include "jpglib/jddctmgr.c"
-    #undef CONST_BITS
-    #undef ASSIGN_STATE
-    #include "jpglib/jdhuff.c"
-    #include "jpglib/jdinput.c"
-    #include "jpglib/jdmainct.c"
-    #include "jpglib/jdmarker.c"
-    #include "jpglib/jdmaster.c"
-    #undef FIX
-    #include "jpglib/jdmerge.c"
-    #undef ASSIGN_STATE
-    #include "jpglib/jdphuff.c"
-    #include "jpglib/jdpostct.c"
-    #undef FIX
-    #include "jpglib/jdsample.c"
-    #include "jpglib/jdtrans.c"
-    #include "jpglib/jfdctflt.c"
-    #include "jpglib/jfdctint.c"
-    #undef CONST_BITS
-    #undef MULTIPLY
-    #undef FIX_0_541196100
-    #include "jpglib/jfdctfst.c"
-    #undef FIX_0_541196100
-    #include "jpglib/jidctflt.c"
-    #undef CONST_BITS
-    #undef FIX_1_847759065
-    #undef MULTIPLY
-    #undef DEQUANTIZE
-    #undef DESCALE
-    #include "jpglib/jidctfst.c"
-    #undef CONST_BITS
-    #undef FIX_1_847759065
-    #undef MULTIPLY
-    #undef DEQUANTIZE
-    #include "jpglib/jidctint.c"
-    #include "jpglib/jidctred.c"
-    #include "jpglib/jmemmgr.c"
-    #include "jpglib/jmemnobs.c"
-    #include "jpglib/jquant1.c"
-    #include "jpglib/jquant2.c"
-    #include "jpglib/jutils.c"
-    #include "jpglib/transupp.c"
-
-   #if JUCE_CLANG
-    #pragma clang diagnostic pop
-   #endif
+#if ! defined (JUCE_INCLUDE_JPEGLIB_CODE) || JUCE_INCLUDE_JPEGLIB_CODE
+#include "juce_graphics/image_formats/jpglib/jpeglib.h"
 #else
-    #define JPEG_INTERNALS
-    #undef FAR
-    #include <jpeglib.h>
-#endif
+extern "C"
+{
+#include JUCE_JPEGLIB_INCLUDE_PATH
 }
-
-#undef max
-#undef min
-
-#if JUCE_MSVC
- #pragma warning (pop)
 #endif
 
-//==============================================================================
 namespace JPEGHelpers
 {
-    using namespace jpeglibNamespace;
-
-   #if ! JUCE_MSVC
-    using jpeglibNamespace::boolean;
-   #endif
-
     static void fatalErrorHandler (j_common_ptr p)          { *((bool*) (p->client_data)) = true; }
     static void silentErrorCallback1 (j_common_ptr)         {}
     static void silentErrorCallback2 (j_common_ptr, int)    {}
@@ -176,7 +83,7 @@ namespace JPEGHelpers
     //==============================================================================
     const int jpegBufferSize = 512;
 
-    struct JuceJpegDest  : public jpeg_destination_mgr
+    struct JuceJpegDest final : public jpeg_destination_mgr
     {
         OutputStream* output;
         char* buffer;
@@ -223,13 +130,23 @@ bool JPEGImageFormat::usesFileExtension (const File& f)   { return f.hasFileExte
 
 bool JPEGImageFormat::canUnderstand (InputStream& in)
 {
-    const int bytesNeeded = 10;
+    const int bytesNeeded = 24;
     uint8 header [bytesNeeded];
 
-    return in.read (header, bytesNeeded) == bytesNeeded
+    if (in.read (header, bytesNeeded) == bytesNeeded
             && header[0] == 0xff
             && header[1] == 0xd8
-            && header[2] == 0xff;
+            && header[2] == 0xff)
+        return true;
+
+   #if JUCE_USING_COREIMAGE_LOADER
+    return header[20] == 'j'
+        && header[21] == 'p'
+        && header[22] == '2'
+        && header[23] == ' ';
+   #endif
+
+    return false;
 }
 
 #if JUCE_USING_COREIMAGE_LOADER
@@ -238,10 +155,9 @@ bool JPEGImageFormat::canUnderstand (InputStream& in)
 
 Image JPEGImageFormat::decodeImage (InputStream& in)
 {
-#if JUCE_USING_COREIMAGE_LOADER
+   #if JUCE_USING_COREIMAGE_LOADER
     return juce_loadWithCoreImage (in);
-#else
-    using namespace jpeglibNamespace;
+   #else
     using namespace JPEGHelpers;
 
     MemoryOutputStream mb;
@@ -343,12 +259,11 @@ Image JPEGImageFormat::decodeImage (InputStream& in)
     }
 
     return image;
-#endif
+   #endif
 }
 
 bool JPEGImageFormat::writeImageToStream (const Image& image, OutputStream& out)
 {
-    using namespace jpeglibNamespace;
     using namespace JPEGHelpers;
 
     jpeg_compress_struct jpegCompStruct;
@@ -434,3 +349,5 @@ bool JPEGImageFormat::writeImageToStream (const Image& image, OutputStream& out)
 
     return true;
 }
+
+} // namespace juce

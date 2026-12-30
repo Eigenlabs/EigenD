@@ -13,7 +13,7 @@
 <svg version="1.1" id="Layer_1" xmlns:x="&ns_extend;" xmlns:i="&ns_ai;" xmlns:graph="&ns_graphs;"
 	 xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" width="131.027px"
 	 height="69.481px" viewBox="0 0 131.027 69.481" enable-background="new 0 0 131.027 69.481" xml:space="preserve">
-<switch>
+<g     >
 	<g i:extraneous="self">
 		<g id="label_copy_3_1_">
 			<g>
@@ -216,5 +216,5 @@
 		<path fill="none" stroke="#333333" stroke-width="1.9942" d="M128.974,20.484c0,9.958-8.072,18.03-18.029,18.03H65.093V2.455
 			h45.852C120.901,2.455,128.974,10.527,128.974,20.484L128.974,20.484z"/>
 	</g>
-</switch>
+</g     >
 </svg>

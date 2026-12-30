@@ -99,6 +99,12 @@ namespace
                 startTimer(1000);
             }
 
+            ~EigenScanPrgWindow()
+            {
+                // stops messages arriving once this class has been destroyed
+                disconnect();
+            }
+
             void connectionMade() { }
             void connectionLost() { }
 
@@ -164,7 +170,7 @@ namespace
                 }
                 else
                 {
-                    PluginDescription *d = current_plugin_list_.getTypeForFile(plugins_[cur_plugin_]);
+                    std::unique_ptr<PluginDescription> d = current_plugin_list_.getTypeForFile(plugins_[cur_plugin_]);
 
                     if(d)
                     {
@@ -345,9 +351,9 @@ namespace
             {
                 juce::File f(getPluginsDir().getChildFile("plugins_cache"));
 
-                std::auto_ptr<juce::XmlElement> el(plugin_list_.createXml());
+                std::unique_ptr<juce::XmlElement> el(plugin_list_.createXml());
                 std::cout << "writing " << f.getFullPathName() << std::endl;
-                if(!el->writeToFile(f,juce::String::empty)) std::cout << "oops, failed!" << std::endl;
+                if(!el->writeToFile(f,juce::String())) std::cout << "oops, failed!" << std::endl;
                 std::cout << "done." << std::endl;
 
                 juce::File b(getPluginsDir().getChildFile("bad_plugins"));
@@ -474,8 +480,8 @@ namespace
             EigenScanCtlComponent(EigenScanner *app): app_(app), font_(12.f), fullscan_(false), paths_(app)
             {
                 table()->setModel(this);
-                table()->getHeader().addColumn(String::empty,1,495,495,495,TableHeaderComponent::visible);
-                table()->getHeader().addColumn(String::empty,2,17,17,17,TableHeaderComponent::visible);
+                table()->getHeader().addColumn(String(),1,495,495,495,TableHeaderComponent::visible);
+                table()->getHeader().addColumn(String(),2,17,17,17,TableHeaderComponent::visible);
                 table()->setHeaderHeight(0);
 
                 paths()->setModel(&paths_);
@@ -542,16 +548,15 @@ namespace
                 ToggleButton *b = (ToggleButton *)existing;
                 if(!b)
                 {
-                    b = new ToggleButton(String::empty);
+                    b = new ToggleButton(String());
                     b->addListener(this);
                 }
 
-                b->setToggleState(rescan_bad_[row],false);
+                b->setToggleState(rescan_bad_[row],dontSendNotification);
                 b->getProperties().set("__row",row);
                 return b;
             }
 
-            juce_UseDebuggingNewOperator
 
         private:
             EigenScanner *app_;
@@ -706,7 +711,7 @@ class EigenScanner : public juce::JUCEApplication
             pic::disable_powersaving();
             LookAndFeel::setDefaultLookAndFeel(new ejuce::EJuceLookandFeel);
 
-            manager_.addDefaultFormats();
+            juce::addDefaultFormatsToManager(manager_);
 
             main_window_ = new EigenScanCtlWindow(this);
             main_window_->toFront(true);

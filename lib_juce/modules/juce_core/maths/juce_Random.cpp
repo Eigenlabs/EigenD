@@ -1,57 +1,92 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-Random::Random (const int64 seedValue) noexcept   : seed (seedValue)
+namespace juce
+{
+
+Random::Random (int64 seedValue) noexcept
+    : seed (seedValue)
+   #if JUCE_CHECK_MEMORY_LEAKS
+    , optionalLeakDetector (std::make_optional<LeakedObjectDetector<Random>>())
+   #endif
 {
 }
 
-Random::Random()  : seed (1)
+Random::Random()
+    : Random (SystemRandomTag { false })
+{
+}
+
+Random::Random ([[maybe_unused]] SystemRandomTag x)
+    : seed (1)
+   #if JUCE_CHECK_MEMORY_LEAKS
+    , optionalLeakDetector (x.value ? std::nullopt : std::make_optional<LeakedObjectDetector<Random>>())
+   #endif
 {
     setSeedRandomly();
-}
 
-Random::~Random() noexcept
-{
+   #if JUCE_ASSERTIONS_ENABLED_OR_LOGGED
+    isSystemRandom = x.value;
+   #endif
 }
 
 void Random::setSeed (const int64 newSeed) noexcept
 {
+    // Resetting the system Random risks messing up JUCE's internal state.
+    // If you need a predictable stream of random numbers you should use a
+    // local Random object.
+    jassert (! isSystemRandom);
+
     seed = newSeed;
 }
 
 void Random::combineSeed (const int64 seedValue) noexcept
 {
+    // Resetting the system Random risks messing up JUCE's internal state.
+    // Consider using a local Random object instead.
+    jassert (! isSystemRandom);
+
     seed ^= nextInt64() ^ seedValue;
 }
 
 void Random::setSeedRandomly()
 {
-    static int64 globalSeed = 0;
+    // Resetting the system Random risks messing up JUCE's internal state.
+    // Consider using a local Random object instead.
+    jassert (! isSystemRandom);
+
+    static std::atomic<int64> globalSeed { 0 };
 
     combineSeed (globalSeed ^ (int64) (pointer_sized_int) this);
     combineSeed (Time::getMillisecondCounter());
@@ -63,14 +98,21 @@ void Random::setSeedRandomly()
 
 Random& Random::getSystemRandom() noexcept
 {
-    static Random sysRand;
+    thread_local Random sysRand { SystemRandomTag { true } };
     return sysRand;
 }
 
 //==============================================================================
 int Random::nextInt() noexcept
 {
-    seed = (seed * 0x5deece66dLL + 11) & 0xffffffffffffLL;
+    // If you encounter this assertion you've likely stored a reference to the
+    // system random object and are accessing it from a thread other than the
+    // one it was first created on. This may lead to race conditions on the
+    // random object. To avoid this assertion call Random::getSystemRandom()
+    // directly instead of storing a reference.
+    jassert (! isSystemRandom || this == &getSystemRandom());
+
+    seed = (int64) (((((uint64) seed) * 0x5deece66dLL) + 11) & 0xffffffffffffLL);
 
     return (int) (seed >> 16);
 }
@@ -88,7 +130,7 @@ int Random::nextInt (Range<int> range) noexcept
 
 int64 Random::nextInt64() noexcept
 {
-    return (((int64) nextInt()) << 32) | (int64) (uint64) (uint32) nextInt();
+    return (int64) ((((uint64) (unsigned int) nextInt()) << 32) | (uint64) (unsigned int) nextInt());
 }
 
 bool Random::nextBool() noexcept
@@ -98,7 +140,9 @@ bool Random::nextBool() noexcept
 
 float Random::nextFloat() noexcept
 {
-    return static_cast<uint32> (nextInt()) / (std::numeric_limits<uint32>::max() + 1.0f);
+    auto result = static_cast<float> (static_cast<uint32> (nextInt()))
+                  / (static_cast<float> (std::numeric_limits<uint32>::max()) + 1.0f);
+    return jmin (result, 1.0f - std::numeric_limits<float>::epsilon());
 }
 
 double Random::nextDouble() noexcept
@@ -154,36 +198,113 @@ void Random::fillBitsRandomly (BigInteger& arrayToChange, int startBit, int numB
         arrayToChange.setBit (startBit + numBits, nextBool());
 }
 
+
+//==============================================================================
 //==============================================================================
 #if JUCE_UNIT_TESTS
 
-class RandomTests  : public UnitTest
+class RandomTests final : public UnitTest
 {
 public:
-    RandomTests() : UnitTest ("Random") {}
+    RandomTests()
+        : UnitTest ("Random", UnitTestCategories::maths)
+    {}
 
     void runTest() override
     {
         beginTest ("Random");
-
-        Random r = getRandom();
-
-        for (int i = 2000; --i >= 0;)
         {
-            expect (r.nextDouble() >= 0.0 && r.nextDouble() < 1.0);
-            expect (r.nextFloat() >= 0.0f && r.nextFloat() < 1.0f);
-            expect (r.nextInt (5) >= 0 && r.nextInt (5) < 5);
-            expect (r.nextInt (1) == 0);
+            Random r = getRandom();
 
-            int n = r.nextInt (50) + 1;
-            expect (r.nextInt (n) >= 0 && r.nextInt (n) < n);
+            for (int i = 2000; --i >= 0;)
+            {
+                expect (r.nextDouble() >= 0.0 && r.nextDouble() < 1.0);
+                expect (r.nextFloat() >= 0.0f && r.nextFloat() < 1.0f);
+                expect (r.nextInt (5) >= 0 && r.nextInt (5) < 5);
+                expect (r.nextInt (1) == 0);
 
-            n = r.nextInt (0x7ffffffe) + 1;
-            expect (r.nextInt (n) >= 0 && r.nextInt (n) < n);
+                int n = r.nextInt (50) + 1;
+                expect (r.nextInt (n) >= 0 && r.nextInt (n) < n);
+
+                n = r.nextInt (0x7ffffffe) + 1;
+                expect (r.nextInt (n) >= 0 && r.nextInt (n) < n);
+            }
         }
+
+        beginTest ("System random stress test");
+        {
+            // Run this with thread-sanitizer to detect race conditions
+            runOnMultipleThreadsConcurrently ([] { Random::getSystemRandom().nextInt(); });
+        }
+    }
+
+private:
+    static void runOnMultipleThreadsConcurrently (std::function<void()> functionToInvoke,
+                                                  int numberOfInvocationsPerThread = 10'000,
+                                                  int numberOfThreads = 100)
+    {
+        class FastWaitableEvent
+        {
+        public:
+            void notify() { notified = true; }
+            void wait() const { while (! notified){} }
+
+        private:
+            std::atomic<bool> notified = false;
+        };
+
+        class InvokerThread final : private Thread
+        {
+        public:
+            InvokerThread (std::function<void()> fn, FastWaitableEvent& notificationEvent, int numInvocationsToTrigger)
+                : Thread ("InvokerThread"),
+                  invokable (fn),
+                  notified (&notificationEvent),
+                  numInvocations (numInvocationsToTrigger)
+            {
+                startThread();
+            }
+
+            ~InvokerThread() { stopThread (-1); }
+
+            void waitUntilReady() const { ready.wait(); }
+
+        private:
+            void run() final
+            {
+                ready.notify();
+                notified->wait();
+
+                for (int i = numInvocations; --i >= 0;)
+                    invokable();
+            }
+
+            std::function<void()> invokable;
+            FastWaitableEvent* notified;
+            FastWaitableEvent ready;
+            int numInvocations;
+        };
+
+        FastWaitableEvent start;
+
+        std::vector<std::unique_ptr<InvokerThread>> threads;
+        threads.reserve ((size_t) numberOfThreads);
+
+        for (int i = numberOfThreads; --i >= 0;)
+            threads.push_back (std::make_unique<InvokerThread> (functionToInvoke, start, numberOfInvocationsPerThread));
+
+        for (auto& thread : threads)
+            thread->waitUntilReady();
+
+        // just to increase the odds that all the threads are now at the same point
+        // ready to be notified
+        Thread::sleep (1);
+        start.notify();
     }
 };
 
 static RandomTests randomTests;
 
 #endif
+
+} // namespace juce

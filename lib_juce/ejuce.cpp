@@ -97,8 +97,8 @@ void ejuce::Application::eInitialise (const juce::String& commandLine,const pic:
 
     // putting this here ensures that removed or added MIDI devices
     // are being detected by CoreMIDI on MacOSX
-    juce::MidiInput::getDevices();
-    juce::MidiOutput::getDevices();
+    juce::MidiInput::getAvailableDevices();
+    juce::MidiOutput::getAvailableDevices();
 }
 
 void ejuce::Application::shutdown()

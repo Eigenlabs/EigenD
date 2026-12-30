@@ -32,7 +32,7 @@
 AboutComponent::AboutComponent ()
     : hyperlinkButton (0),
       label (0),
-      cachedImage_eigenD_png (0)
+      cachedImage_eigenD_png ()
 {
     addAndMakeVisible (hyperlinkButton = new HyperlinkButton ("eigenlabs.com",
                                                               URL ("http://www.eigenlabs.com")));

@@ -113,7 +113,7 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
         self.Append(LINKFLAGS=Split('-arch $PI_ARCH -framework Accelerate -Wl,-rpath,@executable_path/ -Wl,-rpath,@loader_path/../python/lib -mmacosx-version-min=$PI_MACOSX_MIN'))
 
         self.Append(CCFLAGS=Split('-ggdb -Werror -Wall -Wno-empty-body -Wno-deprecated-declarations -Wno-format -Wno-unused-function -Wno-unused-private-field -Wno-mismatched-tags -Wno-deprecated-register -Wno-c++11-extensions -Os -fmessage-length=0'))
-        self.Append(CXXFLAGS=Split('-std=gnu++14'))
+        self.Append(CXXFLAGS=Split('-std=gnu++17'))
 
         self.Replace(PI_DLLENVNAME='DYLD_LIBRARY_PATH')
         self.Replace(IS_MACOSX=os_major)
@@ -269,6 +269,8 @@ class PiDarwinEnvironment(unix_tools.PiUnixEnvironment):
             f.write("    <key>CFBundleSignature</key><string>????</string>\n")
             f.write("    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n")
             f.write("    <key>CFBundleVersion</key><string>%s</string>\n" % env.subst('$PI_RELEASE') )
+            # without this macOS ends, or gives silence to, a program which opens an audio input
+            f.write("    <key>NSMicrophoneUsageDescription</key><string>EigenD uses your audio inputs in setups which play live sound.</string>\n")
             f.write("    <key>LSBackgroundOnly</key>%s\n" % bgs)
             f.write("    <key>LSUIElement</key>%s\n" % di_active )
             if env.subst('$PI_HIRES'):

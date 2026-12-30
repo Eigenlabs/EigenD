@@ -13,7 +13,7 @@
 <svg version="1.1" id="Layer_1" xmlns:x="&ns_extend;" xmlns:i="&ns_ai;" xmlns:graph="&ns_graphs;"
 	 xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" width="68.061px"
 	 height="40.05px" viewBox="0 0 68.061 40.05" enable-background="new 0 0 68.061 40.05" xml:space="preserve">
-<switch>
+<g     >
 	<g i:extraneous="self">
 		<g id="label_copy_3_1_">
 					</g>
@@ -211,5 +211,5 @@
 			</g>
 		</g>
 	</g>
-</switch>
+</g     >
 </svg>

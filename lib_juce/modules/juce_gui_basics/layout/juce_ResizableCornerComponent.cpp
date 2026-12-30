@@ -1,50 +1,60 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-ResizableCornerComponent::ResizableCornerComponent (Component* const componentToResize,
-                                                    ComponentBoundsConstrainer* const constrainer_)
+namespace juce
+{
+
+ResizableCornerComponent::ResizableCornerComponent (Component* componentToResize,
+                                                    ComponentBoundsConstrainer* boundsConstrainer)
    : component (componentToResize),
-     constrainer (constrainer_)
+     constrainer (boundsConstrainer)
 {
     setRepaintsOnMouseActivity (true);
     setMouseCursor (MouseCursor::BottomRightCornerResizeCursor);
 }
 
-ResizableCornerComponent::~ResizableCornerComponent()
-{
-}
+ResizableCornerComponent::~ResizableCornerComponent() = default;
 
 //==============================================================================
 void ResizableCornerComponent::paint (Graphics& g)
 {
-    getLookAndFeel()
-        .drawCornerResizer (g, getWidth(), getHeight(),
-                            isMouseOverOrDragging(),
-                            isMouseButtonDown());
+    getLookAndFeel().drawCornerResizer (g, getWidth(), getHeight(),
+                                        isMouseOverOrDragging(),
+                                        isMouseButtonDown());
 }
 
-void ResizableCornerComponent::mouseDown (const MouseEvent&)
+void ResizableCornerComponent::mouseDown (const MouseEvent& e)
 {
     if (component == nullptr)
     {
@@ -53,6 +63,13 @@ void ResizableCornerComponent::mouseDown (const MouseEvent&)
     }
 
     originalBounds = component->getBounds();
+
+    using Zone = ResizableBorderComponent::Zone;
+    const Zone zone { Zone::bottom | Zone::right };
+
+    if (auto* peer = component->getPeer())
+        if (&peer->getComponent() == component)
+            peer->startHostManagedResize (peer->globalToLocal (localPointToGlobal (e.getPosition())), zone);
 
     if (constrainer != nullptr)
         constrainer->resizeStart();
@@ -66,20 +83,15 @@ void ResizableCornerComponent::mouseDrag (const MouseEvent& e)
         return;
     }
 
-    Rectangle<int> r (originalBounds.withSize (originalBounds.getWidth() + e.getDistanceFromDragStartX(),
-                                               originalBounds.getHeight() + e.getDistanceFromDragStartY()));
+    auto r = originalBounds.withSize (originalBounds.getWidth() + e.getDistanceFromDragStartX(),
+                                      originalBounds.getHeight() + e.getDistanceFromDragStartY());
 
     if (constrainer != nullptr)
-    {
         constrainer->setBoundsForComponent (component, r, false, false, true, true);
-    }
+    else if (auto pos = component->getPositioner())
+        pos->applyNewBounds (r);
     else
-    {
-        if (Component::Positioner* const pos = component->getPositioner())
-            pos->applyNewBounds (r);
-        else
-            component->setBounds (r);
-    }
+        component->setBounds (r);
 }
 
 void ResizableCornerComponent::mouseUp (const MouseEvent&)
@@ -93,7 +105,8 @@ bool ResizableCornerComponent::hitTest (int x, int y)
     if (getWidth() <= 0)
         return false;
 
-    const int yAtX = getHeight() - (getHeight() * x / getWidth());
-
+    auto yAtX = getHeight() - (getHeight() * x / getWidth());
     return y >= yAtX - getHeight() / 4;
 }
+
+} // namespace juce

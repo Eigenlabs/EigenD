@@ -32,15 +32,15 @@
 LoadProgressComponent::LoadProgressComponent ()
     : progress_slider (0),
       message_label (0),
-      cachedImage_textBoxTl_png (0),
-      cachedImage_textBoxTr_png (0),
-      cachedImage_textBoxBr_png (0),
-      cachedImage_textBoxBl_png (0),
-      cachedImage_textBoxL_png (0),
-      cachedImage_textBoxR_png (0),
-      cachedImage_textBoxB_png (0),
-      cachedImage_textBoxT_png (0),
-      cachedImage_textBoxInner_png (0)
+      cachedImage_textBoxTl_png (),
+      cachedImage_textBoxTr_png (),
+      cachedImage_textBoxBr_png (),
+      cachedImage_textBoxBl_png (),
+      cachedImage_textBoxL_png (),
+      cachedImage_textBoxR_png (),
+      cachedImage_textBoxB_png (),
+      cachedImage_textBoxT_png (),
+      cachedImage_textBoxInner_png ()
 {
     addAndMakeVisible (progress_slider = new Slider ("new slider"));
     progress_slider->setRange (0, 100, 1);

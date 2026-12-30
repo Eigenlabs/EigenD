@@ -1,31 +1,49 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
+
+namespace juce
+{
 
 class ComponentAnimator::AnimationTask
 {
 public:
     AnimationTask (Component* c) noexcept  : component (c) {}
+
+    ~AnimationTask()
+    {
+        proxy.deleteAndZero();
+    }
 
     void reset (const Rectangle<int>& finalBounds,
                 float finalAlpha,
@@ -40,7 +58,7 @@ public:
         destAlpha = finalAlpha;
 
         isMoving = (finalBounds != component->getBounds());
-        isChangingAlpha = (finalAlpha != component->getAlpha());
+        isChangingAlpha = ! approximatelyEqual (finalAlpha, component->getAlpha());
 
         left    = component->getX();
         top     = component->getY();
@@ -53,24 +71,25 @@ public:
         midSpeed = invTotalDistance;
         endSpeed = jmax (0.0, endSpd * invTotalDistance);
 
+        proxy.deleteAndZero();
+
         if (useProxyComponent)
             proxy = new ProxyComponent (*component);
-        else
-            proxy = nullptr;
 
         component->setVisible (! useProxyComponent);
     }
 
     bool useTimeslice (const int elapsed)
     {
-        if (Component* const c = proxy != nullptr ? static_cast<Component*> (proxy)
-                                                  : static_cast<Component*> (component))
+        if (auto* c = proxy != nullptr ? proxy.getComponent()
+                                       : component.get())
         {
             msElapsed += elapsed;
             double newProgress = msElapsed / (double) msTotal;
 
             if (newProgress >= 0 && newProgress < 1.0)
             {
+                const WeakReference<AnimationTask> weakRef (this);
                 newProgress = timeToDistance (newProgress);
                 const double delta = (newProgress - lastProgress) / (1.0 - lastProgress);
                 jassert (newProgress >= lastProgress);
@@ -99,6 +118,11 @@ public:
                         }
                     }
 
+                    // Check whether the animation was cancelled/deleted during
+                    // a callback during the setBounds method
+                    if (weakRef.wasObjectDeleted())
+                        return false;
+
                     if (isChangingAlpha)
                     {
                         alpha += (destAlpha - alpha) * delta;
@@ -120,18 +144,19 @@ public:
     {
         if (component != nullptr)
         {
+            const WeakReference<AnimationTask> weakRef (this);
             component->setAlpha ((float) destAlpha);
             component->setBounds (destination);
 
-            if (proxy != nullptr)
-                component->setVisible (destAlpha > 0);
+            if (! weakRef.wasObjectDeleted())
+                if (proxy != nullptr)
+                    component->setVisible (destAlpha > 0);
         }
     }
 
     //==============================================================================
-    class ProxyComponent  : public Component
+    struct ProxyComponent final : public Component
     {
-    public:
         ProxyComponent (Component& c)
         {
             setWantsKeyboardFocus (false);
@@ -140,15 +165,15 @@ public:
             setAlpha (c.getAlpha());
             setInterceptsMouseClicks (false, false);
 
-            if (Component* const parent = c.getParentComponent())
+            if (auto* parent = c.getParentComponent())
                 parent->addAndMakeVisible (this);
             else if (c.isOnDesktop() && c.getPeer() != nullptr)
                 addToDesktop (c.getPeer()->getStyleFlags() | ComponentPeer::windowIgnoresKeyPresses);
             else
-                jassertfalse; // seem to be trying to animate a component that's not visible..
+                jassertfalse; // seem to be trying to animate a component that's not visible
 
-            const float scale = (float) Desktop::getInstance().getDisplays()
-                                            .getDisplayContaining (getScreenBounds().getCentre()).scale;
+            auto scale = (float) Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds())->scale
+                           * Component::getApproximateScaleFactorForComponent (&c);
 
             image = c.createComponentSnapshot (c.getLocalBounds(), false, scale);
 
@@ -159,18 +184,23 @@ public:
         void paint (Graphics& g) override
         {
             g.setOpacity (1.0f);
-            g.drawImageTransformed (image, AffineTransform::scale (getWidth()  / (float) image.getWidth(),
-                                                                   getHeight() / (float) image.getHeight()), false);
+            g.drawImageTransformed (image, AffineTransform::scale ((float) getWidth()  / (float) jmax (1, image.getWidth()),
+                                                                   (float) getHeight() / (float) jmax (1, image.getHeight())), false);
         }
 
     private:
+        std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override
+        {
+            return createIgnoredAccessibilityHandler (*this);
+        }
+
         Image image;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ProxyComponent)
     };
 
     WeakReference<Component> component;
-    ScopedPointer<Component> proxy;
+    Component::SafePointer<Component> proxy;
 
     Rectangle<int> destination;
     double destAlpha;
@@ -187,6 +217,9 @@ private:
                             : 0.5 * (startSpeed + 0.5 * (midSpeed - startSpeed))
                                 + (time - 0.5) * (midSpeed + (time - 0.5) * (endSpeed - midSpeed));
     }
+
+    JUCE_DECLARE_WEAK_REFERENCEABLE (AnimationTask)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AnimationTask)
 };
 
 //==============================================================================
@@ -197,8 +230,8 @@ ComponentAnimator::~ComponentAnimator() {}
 ComponentAnimator::AnimationTask* ComponentAnimator::findTaskFor (Component* const component) const noexcept
 {
     for (int i = tasks.size(); --i >= 0;)
-        if (component == tasks.getUnchecked(i)->component.get())
-            return tasks.getUnchecked(i);
+        if (component == tasks.getUnchecked (i)->component.get())
+            return tasks.getUnchecked (i);
 
     return nullptr;
 }
@@ -216,7 +249,7 @@ void ComponentAnimator::animateComponent (Component* const component,
 
     if (component != nullptr)
     {
-        AnimationTask* at = findTaskFor (component);
+        auto* at = findTaskFor (component);
 
         if (at == nullptr)
         {
@@ -249,7 +282,7 @@ void ComponentAnimator::fadeOut (Component* component, int millisecondsToTake)
 
 void ComponentAnimator::fadeIn (Component* component, int millisecondsToTake)
 {
-    if (component != nullptr && ! (component->isVisible() && component->getAlpha() == 1.0f))
+    if (component != nullptr && ! (component->isVisible() && approximatelyEqual (component->getAlpha(), 1.0f)))
     {
         component->setAlpha (0.0f);
         component->setVisible (true);
@@ -263,7 +296,7 @@ void ComponentAnimator::cancelAllAnimations (const bool moveComponentsToTheirFin
     {
         if (moveComponentsToTheirFinalPositions)
             for (int i = tasks.size(); --i >= 0;)
-                tasks.getUnchecked(i)->moveToFinalDestination();
+                tasks.getUnchecked (i)->moveToFinalDestination();
 
         tasks.clear();
         sendChangeMessage();
@@ -273,7 +306,7 @@ void ComponentAnimator::cancelAllAnimations (const bool moveComponentsToTheirFin
 void ComponentAnimator::cancelAnimation (Component* const component,
                                          const bool moveComponentToItsFinalPosition)
 {
-    if (AnimationTask* const at = findTaskFor (component))
+    if (auto* at = findTaskFor (component))
     {
         if (moveComponentToItsFinalPosition)
             at->moveToFinalDestination();
@@ -287,7 +320,7 @@ Rectangle<int> ComponentAnimator::getComponentDestination (Component* const comp
 {
     jassert (component != nullptr);
 
-    if (AnimationTask* const at = findTaskFor (component))
+    if (auto* at = findTaskFor (component))
         return at->destination;
 
     return component->getBounds();
@@ -305,18 +338,18 @@ bool ComponentAnimator::isAnimating() const noexcept
 
 void ComponentAnimator::timerCallback()
 {
-    const uint32 timeNow = Time::getMillisecondCounter();
+    auto timeNow = Time::getMillisecondCounter();
 
-    if (lastTime == 0 || lastTime == timeNow)
+    if (lastTime == 0)
         lastTime = timeNow;
 
-    const int elapsed = (int) (timeNow - lastTime);
+    auto elapsed = (int) (timeNow - lastTime);
 
-    for (int i = tasks.size(); --i >= 0;)
+    for (auto* task : Array<AnimationTask*> (tasks.begin(), tasks.size()))
     {
-        if (! tasks.getUnchecked(i)->useTimeslice (elapsed))
+        if (tasks.contains (task) && ! task->useTimeslice (elapsed))
         {
-            tasks.remove (i);
+            tasks.removeObject (task);
             sendChangeMessage();
         }
     }
@@ -326,3 +359,5 @@ void ComponentAnimator::timerCallback()
     if (tasks.size() == 0)
         stopTimer();
 }
+
+} // namespace juce

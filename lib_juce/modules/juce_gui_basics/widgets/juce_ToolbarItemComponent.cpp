@@ -1,120 +1,42 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
+namespace juce
+{
+
 ToolbarItemFactory::ToolbarItemFactory() {}
 ToolbarItemFactory::~ToolbarItemFactory() {}
-
-//==============================================================================
-class ToolbarItemComponent::ItemDragAndDropOverlayComponent    : public Component
-{
-public:
-    ItemDragAndDropOverlayComponent()
-        : isDragging (false)
-    {
-        setAlwaysOnTop (true);
-        setRepaintsOnMouseActivity (true);
-        setMouseCursor (MouseCursor::DraggingHandCursor);
-    }
-
-    void paint (Graphics& g) override
-    {
-        if (ToolbarItemComponent* const tc = getToolbarItemComponent())
-        {
-            if (isMouseOverOrDragging()
-                  && tc->getEditingMode() == ToolbarItemComponent::editableOnToolbar)
-            {
-                g.setColour (findColour (Toolbar::editingModeOutlineColourId, true));
-                g.drawRect (getLocalBounds(), jmin (2, (getWidth() - 1) / 2,
-                                                       (getHeight() - 1) / 2));
-            }
-        }
-    }
-
-    void mouseDown (const MouseEvent& e) override
-    {
-        isDragging = false;
-
-        if (ToolbarItemComponent* const tc = getToolbarItemComponent())
-        {
-            tc->dragOffsetX = e.x;
-            tc->dragOffsetY = e.y;
-        }
-    }
-
-    void mouseDrag (const MouseEvent& e) override
-    {
-        if (! (isDragging || e.mouseWasClicked()))
-        {
-            isDragging = true;
-
-            if (DragAndDropContainer* const dnd = DragAndDropContainer::findParentDragContainerFor (this))
-            {
-                dnd->startDragging (Toolbar::toolbarDragDescriptor, getParentComponent(), Image::null, true);
-
-                if (ToolbarItemComponent* const tc = getToolbarItemComponent())
-                {
-                    tc->isBeingDragged = true;
-
-                    if (tc->getEditingMode() == ToolbarItemComponent::editableOnToolbar)
-                        tc->setVisible (false);
-                }
-            }
-        }
-    }
-
-    void mouseUp (const MouseEvent&) override
-    {
-        isDragging = false;
-
-        if (ToolbarItemComponent* const tc = getToolbarItemComponent())
-        {
-            tc->isBeingDragged = false;
-
-            if (Toolbar* const tb = tc->getToolbar())
-                tb->updateAllItemPositions (true);
-            else if (tc->getEditingMode() == ToolbarItemComponent::editableOnToolbar)
-                delete tc;
-        }
-    }
-
-    void parentSizeChanged() override
-    {
-        setBounds (0, 0, getParentWidth(), getParentHeight());
-    }
-
-private:
-    //==============================================================================
-    bool isDragging;
-
-    ToolbarItemComponent* getToolbarItemComponent() const noexcept
-    {
-        return dynamic_cast<ToolbarItemComponent*> (getParentComponent());
-    }
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ItemDragAndDropOverlayComponent)
-};
-
 
 //==============================================================================
 ToolbarItemComponent::ToolbarItemComponent (const int itemId_,
@@ -136,7 +58,7 @@ ToolbarItemComponent::ToolbarItemComponent (const int itemId_,
 
 ToolbarItemComponent::~ToolbarItemComponent()
 {
-    overlayComp = nullptr;
+    overlayComp.reset();
 }
 
 Toolbar* ToolbarItemComponent::getToolbar() const
@@ -168,9 +90,9 @@ void ToolbarItemComponent::paintButton (Graphics& g, const bool over, const bool
 
     if (toolbarStyle != Toolbar::iconsOnly)
     {
-        const int indent = contentArea.getX();
-        int y = indent;
-        int h = getHeight() - indent * 2;
+        auto indent = contentArea.getX();
+        auto y = indent;
+        auto h = getHeight() - indent * 2;
 
         if (toolbarStyle == Toolbar::iconsWithText)
         {
@@ -207,7 +129,7 @@ void ToolbarItemComponent::resized()
     }
     else
     {
-        contentArea = Rectangle<int>();
+        contentArea = {};
     }
 
     contentAreaChanged (contentArea);
@@ -222,14 +144,30 @@ void ToolbarItemComponent::setEditingMode (const ToolbarEditingMode newMode)
 
         if (mode == normalMode)
         {
-            overlayComp = nullptr;
+            overlayComp.reset();
         }
         else if (overlayComp == nullptr)
         {
-            addAndMakeVisible (overlayComp = new ItemDragAndDropOverlayComponent());
+            overlayComp.reset (new detail::ToolbarItemDragAndDropOverlayComponent());
+            addAndMakeVisible (overlayComp.get());
             overlayComp->parentSizeChanged();
         }
 
         resized();
     }
 }
+
+//==============================================================================
+std::unique_ptr<AccessibilityHandler> ToolbarItemComponent::createAccessibilityHandler()
+{
+    const auto shouldItemBeAccessible = (itemId != ToolbarItemFactory::separatorBarId
+                                      && itemId != ToolbarItemFactory::spacerId
+                                      && itemId != ToolbarItemFactory::flexibleSpacerId);
+
+    if (! shouldItemBeAccessible)
+        return createIgnoredAccessibilityHandler (*this);
+
+    return std::make_unique<detail::ButtonAccessibilityHandler> (*this, AccessibilityRole::button);
+}
+
+} // namespace juce

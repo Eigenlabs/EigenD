@@ -1,90 +1,113 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-XmlDocument::XmlDocument (const String& documentText)
-    : originalText (documentText),
-      input (nullptr),
-      outOfData (false),
-      errorOccurred (false),
-      needToLoadDTD (false),
-      ignoreEmptyTextElements (true)
+namespace juce
 {
+
+XmlDocument::XmlDocument (const String& text)  : originalText (text) {}
+XmlDocument::XmlDocument (const File& file)  : inputSource (new FileInputSource (file)) {}
+
+XmlDocument::~XmlDocument() {}
+
+std::unique_ptr<XmlElement> XmlDocument::parse (const File& file)
+{
+    return XmlDocument (file).getDocumentElement();
 }
 
-XmlDocument::XmlDocument (const File& file)
-    : input (nullptr),
-      outOfData (false),
-      errorOccurred (false),
-      needToLoadDTD (false),
-      ignoreEmptyTextElements (true),
-      inputSource (new FileInputSource (file))
+std::unique_ptr<XmlElement> XmlDocument::parse (const String& textToParse)
 {
+    return XmlDocument (textToParse).getDocumentElement();
 }
 
-XmlDocument::~XmlDocument()
+std::unique_ptr<XmlElement> parseXML (const String& textToParse)
 {
+    return XmlDocument (textToParse).getDocumentElement();
 }
 
-XmlElement* XmlDocument::parse (const File& file)
+std::unique_ptr<XmlElement> parseXML (const File& file)
 {
-    XmlDocument doc (file);
-    return doc.getDocumentElement();
+    return XmlDocument (file).getDocumentElement();
 }
 
-XmlElement* XmlDocument::parse (const String& xmlData)
+std::unique_ptr<XmlElement> parseXMLIfTagMatches (const String& textToParse, StringRef requiredTag)
 {
-    XmlDocument doc (xmlData);
-    return doc.getDocumentElement();
+    return XmlDocument (textToParse).getDocumentElementIfTagMatches (requiredTag);
 }
 
-void XmlDocument::setInputSource (InputSource* const newSource) noexcept
+std::unique_ptr<XmlElement> parseXMLIfTagMatches (const File& file, StringRef requiredTag)
 {
-    inputSource = newSource;
+    return XmlDocument (file).getDocumentElementIfTagMatches (requiredTag);
 }
 
-void XmlDocument::setEmptyTextElementsIgnored (const bool shouldBeIgnored) noexcept
+void XmlDocument::setInputSource (InputSource* newSource) noexcept
+{
+    inputSource.reset (newSource);
+    externalEntitiesAllowed = true;
+}
+
+void XmlDocument::setEmptyTextElementsIgnored (bool shouldBeIgnored) noexcept
 {
     ignoreEmptyTextElements = shouldBeIgnored;
 }
 
+namespace XmlParsingLimits
+{
+    constexpr int maxElementNestingDepth = 256,
+                  maxEntityNestingDepth = 40;
+
+    constexpr int64 entityAmplificationThreshold = 8 * 1024 * 1024,
+                    maxEntityAmplification = 100;
+}
+
+static bool entityTextIsMarkup (const String& text)
+{
+    return text[0] == '<' && text[1] != 0;
+}
+
 namespace XmlIdentifierChars
 {
-    static bool isIdentifierCharSlow (const juce_wchar c) noexcept
+    static bool isIdentifierCharSlow (juce_wchar c) noexcept
     {
         return CharacterFunctions::isLetterOrDigit (c)
                  || c == '_' || c == '-' || c == ':' || c == '.';
     }
 
-    static bool isIdentifierChar (const juce_wchar c) noexcept
+    static bool isIdentifierChar (juce_wchar c) noexcept
     {
         static const uint32 legalChars[] = { 0, 0x7ff6000, 0x87fffffe, 0x7fffffe, 0 };
 
-        return ((int) c < (int) numElementsInArray (legalChars) * 32) ? ((legalChars [c >> 5] & (1 << (c & 31))) != 0)
+        return ((int) c < (int) numElementsInArray (legalChars) * 32) ? ((legalChars [c >> 5] & (uint32) (1 << (c & 31))) != 0)
                                                                       : isIdentifierCharSlow (c);
     }
 
@@ -102,7 +125,7 @@ namespace XmlIdentifierChars
         DBG (s);
     }*/
 
-    static String::CharPointerType findEndOfToken (String::CharPointerType p)
+    static String::CharPointerType findEndOfToken (String::CharPointerType p) noexcept
     {
         while (isIdentifierChar (*p))
             ++p;
@@ -111,11 +134,11 @@ namespace XmlIdentifierChars
     }
 }
 
-XmlElement* XmlDocument::getDocumentElement (const bool onlyReadOuterDocumentElement)
+std::unique_ptr<XmlElement> XmlDocument::getDocumentElement (const bool onlyReadOuterDocumentElement)
 {
     if (originalText.isEmpty() && inputSource != nullptr)
     {
-        ScopedPointer<InputStream> in (inputSource->createInputStream());
+        std::unique_ptr<InputStream> in (inputSource->createInputStream());
 
         if (in != nullptr)
         {
@@ -126,7 +149,7 @@ XmlElement* XmlDocument::getDocumentElement (const bool onlyReadOuterDocumentEle
             if (data.getDataSize() > 2)
             {
                 data.writeByte (0);
-                const char* text = static_cast<const char*> (data.getData());
+                auto* text = static_cast<const char*> (data.getData());
 
                 if (CharPointer_UTF16::isByteOrderMarkBigEndian (text)
                       || CharPointer_UTF16::isByteOrderMarkLittleEndian (text))
@@ -138,7 +161,7 @@ XmlElement* XmlDocument::getDocumentElement (const bool onlyReadOuterDocumentEle
                     if (CharPointer_UTF8::isByteOrderMark (text))
                         text += 3;
 
-                    // parse the input buffer directly to avoid copying it all to a string..
+                    // parse the input buffer directly to avoid copying it all to a string
                     return parseDocumentElement (String::CharPointerType (text), onlyReadOuterDocumentElement);
                 }
             }
@@ -151,6 +174,15 @@ XmlElement* XmlDocument::getDocumentElement (const bool onlyReadOuterDocumentEle
     return parseDocumentElement (originalText.getCharPointer(), onlyReadOuterDocumentElement);
 }
 
+std::unique_ptr<XmlElement> XmlDocument::getDocumentElementIfTagMatches (StringRef requiredTag)
+{
+    if (auto xml = getDocumentElement (true))
+        if (xml->hasTagName (requiredTag))
+            return getDocumentElement (false);
+
+    return {};
+}
+
 const String& XmlDocument::getLastParseError() const noexcept
 {
     return lastError;
@@ -158,26 +190,31 @@ const String& XmlDocument::getLastParseError() const noexcept
 
 void XmlDocument::setLastError (const String& desc, const bool carryOn)
 {
+    if (errorOccurred)
+        return;
+
     lastError = desc;
     errorOccurred = ! carryOn;
 }
 
 String XmlDocument::getFileContents (const String& filename) const
 {
-    if (inputSource != nullptr)
+    // A document can name any file or URL as an external entity, so these are only fetched
+    // through an input source that the caller has explicitly supplied
+    if (externalEntitiesAllowed && inputSource != nullptr)
     {
-        const ScopedPointer<InputStream> in (inputSource->createInputStreamFor (filename.trim().unquoted()));
+        std::unique_ptr<InputStream> in (inputSource->createInputStreamFor (filename.trim().unquoted()));
 
         if (in != nullptr)
             return in->readEntireStreamAsString();
     }
 
-    return String::empty;
+    return {};
 }
 
 juce_wchar XmlDocument::readNextChar() noexcept
 {
-    const juce_wchar c = input.getAndAdvance();
+    auto c = input.getAndAdvance();
 
     if (c == 0)
     {
@@ -188,13 +225,17 @@ juce_wchar XmlDocument::readNextChar() noexcept
     return c;
 }
 
-XmlElement* XmlDocument::parseDocumentElement (String::CharPointerType textToParse,
-                                               const bool onlyReadOuterDocumentElement)
+std::unique_ptr<XmlElement> XmlDocument::parseDocumentElement (String::CharPointerType textToParse,
+                                                               bool onlyReadOuterDocumentElement)
 {
     input = textToParse;
     errorOccurred = false;
     outOfData = false;
     needToLoadDTD = true;
+    elementNestingDepth = 0;
+    inputLength = (int64) textToParse.length();
+    expandedEntityLength = 0;
+    entitiesBeingExpanded.clear();
 
     if (textToParse.isEmpty())
     {
@@ -211,14 +252,13 @@ XmlElement* XmlDocument::parseDocumentElement (String::CharPointerType textToPar
     else
     {
         lastError.clear();
-
-        ScopedPointer<XmlElement> result (readNextElement (! onlyReadOuterDocumentElement));
+        std::unique_ptr<XmlElement> result (readNextElement (! onlyReadOuterDocumentElement));
 
         if (! errorOccurred)
-            return result.release();
+            return result;
     }
 
-    return nullptr;
+    return {};
 }
 
 bool XmlDocument::parseHeader()
@@ -227,20 +267,21 @@ bool XmlDocument::parseHeader()
 
     if (CharacterFunctions::compareUpTo (input, CharPointer_ASCII ("<?xml"), 5) == 0)
     {
-        const String::CharPointerType headerEnd (CharacterFunctions::find (input, CharPointer_ASCII ("?>")));
+        auto headerEnd = CharacterFunctions::find (input, CharPointer_ASCII ("?>"));
 
         if (headerEnd.isEmpty())
             return false;
 
        #if JUCE_DEBUG
-        const String encoding (String (input, headerEnd)
-                                 .fromFirstOccurrenceOf ("encoding", false, true)
-                                 .fromFirstOccurrenceOf ("=", false, false)
-                                 .fromFirstOccurrenceOf ("\"", false, false)
-                                 .upToFirstOccurrenceOf ("\"", false, false).trim());
+        auto encoding = String (input, headerEnd)
+                          .fromFirstOccurrenceOf ("encoding", false, true)
+                          .fromFirstOccurrenceOf ("=", false, false)
+                          .fromFirstOccurrenceOf ("\"", false, false)
+                          .upToFirstOccurrenceOf ("\"", false, false)
+                          .trim();
 
         /* If you load an XML document with a non-UTF encoding type, it may have been
-           loaded wrongly.. Since all the files are read via the normal juce file streams,
+           loaded wrongly. Since all the files are read via the normal juce file streams,
            they're treated as UTF-8, so by the time it gets to the parser, the encoding will
            have been lost. Best plan is to stick to utf-8 or if you have specific files to
            read, use your own code to convert them to a unicode String, and pass that to the
@@ -261,11 +302,11 @@ bool XmlDocument::parseDTD()
     if (CharacterFunctions::compareUpTo (input, CharPointer_ASCII ("<!DOCTYPE"), 9) == 0)
     {
         input += 9;
-        const String::CharPointerType dtdStart (input);
+        auto dtdStart = input;
 
         for (int n = 1; n > 0;)
         {
-            const juce_wchar c = readNextChar();
+            auto c = readNextChar();
 
             if (outOfData)
                 return false;
@@ -282,11 +323,51 @@ bool XmlDocument::parseDTD()
     return true;
 }
 
+template <typename CharPtr>
+static auto skipIgnoredElement (CharPtr p)
+{
+    struct SkipIgnoredElementResult
+    {
+        CharPtr next;
+        bool exhausted;
+    };
+
+    jassert (*p == '<');
+
+    if (p[1] == '!' && p[2] == '-' && p[3] == '-')
+    {
+        p += 4;
+        const auto close = p.indexOf (CharPointer_ASCII ("-->"));
+
+        if (close < 0)
+        {
+            return SkipIgnoredElementResult { p.findTerminatingNull(), true };
+        }
+
+        return SkipIgnoredElementResult { p + close + 3, false };
+    }
+
+    if (p[1] == '?')
+    {
+        p += 2;
+        const auto close = p.indexOf (CharPointer_ASCII ("?>"));
+
+        if (close < 0)
+        {
+            return SkipIgnoredElementResult { p.findTerminatingNull(), true };
+        }
+
+        return SkipIgnoredElementResult { p + close + 2, false };
+    }
+
+    return SkipIgnoredElementResult { p, false };
+}
+
 void XmlDocument::skipNextWhiteSpace()
 {
     for (;;)
     {
-        input = input.findEndOfWhitespace();
+        input.incrementToEndOfWhitespace();
 
         if (input.isEmpty())
         {
@@ -296,37 +377,14 @@ void XmlDocument::skipNextWhiteSpace()
 
         if (*input == '<')
         {
-            if (input[1] == '!'
-                 && input[2] == '-'
-                 && input[3] == '-')
-            {
-                input += 4;
-                const int closeComment = input.indexOf (CharPointer_ASCII ("-->"));
+            const auto prevInput = input;
+            const auto result = skipIgnoredElement (input);
+            std::tie (input, outOfData) = std::tie (result.next, result.exhausted);
 
-                if (closeComment < 0)
-                {
-                    outOfData = true;
-                    break;
-                }
+            if (outOfData || input == prevInput)
+                break;
 
-                input += closeComment + 3;
-                continue;
-            }
-
-            if (input[1] == '?')
-            {
-                input += 2;
-                const int closeBracket = input.indexOf (CharPointer_ASCII ("?>"));
-
-                if (closeBracket < 0)
-                {
-                    outOfData = true;
-                    break;
-                }
-
-                input += closeBracket + 2;
-                continue;
-            }
+            continue;
         }
 
         break;
@@ -335,11 +393,11 @@ void XmlDocument::skipNextWhiteSpace()
 
 void XmlDocument::readQuotedString (String& result)
 {
-    const juce_wchar quote = readNextChar();
+    auto quote = readNextChar();
 
     while (! outOfData)
     {
-        const juce_wchar c = readNextChar();
+        auto c = readNextChar();
 
         if (c == quote)
             break;
@@ -352,11 +410,11 @@ void XmlDocument::readQuotedString (String& result)
         }
         else
         {
-            const String::CharPointerType start (input);
+            auto start = input;
 
             for (;;)
             {
-                const juce_wchar character = *input;
+                auto character = *input;
 
                 if (character == quote)
                 {
@@ -364,12 +422,14 @@ void XmlDocument::readQuotedString (String& result)
                     ++input;
                     return;
                 }
-                else if (character == '&')
+
+                if (character == '&')
                 {
                     result.appendCharPointer (start, input);
                     break;
                 }
-                else if (character == 0)
+
+                if (character == 0)
                 {
                     setLastError ("unmatched quotes", false);
                     outOfData = true;
@@ -385,15 +445,15 @@ void XmlDocument::readQuotedString (String& result)
 XmlElement* XmlDocument::readNextElement (const bool alsoParseSubElements)
 {
     XmlElement* node = nullptr;
-
     skipNextWhiteSpace();
+
     if (outOfData)
         return nullptr;
 
     if (*input == '<')
     {
         ++input;
-        String::CharPointerType endOfToken (XmlIdentifierChars::findEndOfToken (input));
+        auto endOfToken = XmlIdentifierChars::findEndOfToken (input);
 
         if (endOfToken == input)
         {
@@ -416,51 +476,57 @@ XmlElement* XmlDocument::readNextElement (const bool alsoParseSubElements)
         for (;;)
         {
             skipNextWhiteSpace();
+            auto c = *input;
 
-            const juce_wchar c = *input;
-
-            // empty tag..
+            // empty tag
             if (c == '/' && input[1] == '>')
             {
                 input += 2;
                 break;
             }
 
-            // parse the guts of the element..
+            // parse the guts of the element
             if (c == '>')
             {
                 ++input;
 
                 if (alsoParseSubElements)
+                {
+                    if (XmlParsingLimits::maxElementNestingDepth <= elementNestingDepth)
+                    {
+                        setLastError ("elements nested too deeply", false);
+                        outOfData = true;
+                        return node;
+                    }
+
+                    ++elementNestingDepth;
                     readChildElements (*node);
+                    --elementNestingDepth;
+                }
 
                 break;
             }
 
-            // get an attribute..
+            // get an attribute
             if (XmlIdentifierChars::isIdentifierChar (c))
             {
-                String::CharPointerType attNameEnd (XmlIdentifierChars::findEndOfToken (input));
+                auto attNameEnd = XmlIdentifierChars::findEndOfToken (input);
 
                 if (attNameEnd != input)
                 {
-                    const String::CharPointerType attNameStart (input);
+                    auto attNameStart = input;
                     input = attNameEnd;
-
                     skipNextWhiteSpace();
 
                     if (readNextChar() == '=')
                     {
                         skipNextWhiteSpace();
-
-                        const juce_wchar nextChar = *input;
+                        auto nextChar = *input;
 
                         if (nextChar == '"' || nextChar == '\'')
                         {
-                            XmlElement::XmlAttributeNode* const newAtt
-                                = new XmlElement::XmlAttributeNode (attNameStart, attNameEnd);
-
-                            readQuotedString (newAtt->value);
+                            auto* newAtt = new XmlElement::XmlAttributeNode (attNameStart, attNameEnd);
+                            readQuotedString (newAtt->attribute.value);
                             attributeAppender.append (newAtt);
                             continue;
                         }
@@ -492,7 +558,7 @@ void XmlDocument::readChildElements (XmlElement& parent)
 
     for (;;)
     {
-        const String::CharPointerType preWhitespaceInput (input);
+        auto preWhitespaceInput = input;
         skipNextWhiteSpace();
 
         if (outOfData)
@@ -503,12 +569,12 @@ void XmlDocument::readChildElements (XmlElement& parent)
 
         if (*input == '<')
         {
-            const juce_wchar c1 = input[1];
+            auto c1 = input[1];
 
             if (c1 == '/')
             {
-                // our close tag..
-                const int closeTag = input.indexOf ((juce_wchar) '>');
+                // our close tag
+                auto closeTag = input.indexOf ((juce_wchar) '>');
 
                 if (closeTag >= 0)
                     input += closeTag + 1;
@@ -519,11 +585,11 @@ void XmlDocument::readChildElements (XmlElement& parent)
             if (c1 == '!' && CharacterFunctions::compareUpTo (input + 2, CharPointer_ASCII ("[CDATA["), 7) == 0)
             {
                 input += 9;
-                const String::CharPointerType inputStart (input);
+                auto inputStart = input;
 
                 for (;;)
                 {
-                    const juce_wchar c0 = *input;
+                    auto c0 = *input;
 
                     if (c0 == 0)
                     {
@@ -531,9 +597,8 @@ void XmlDocument::readChildElements (XmlElement& parent)
                         outOfData = true;
                         break;
                     }
-                    else if (c0 == ']'
-                              && input[1] == ']'
-                              && input[2] == '>')
+
+                    if (c0 == ']' && input[1] == ']' && input[2] == '>')
                     {
                         childAppender.append (XmlElement::createTextElement (String (inputStart, input)));
                         input += 3;
@@ -545,8 +610,8 @@ void XmlDocument::readChildElements (XmlElement& parent)
             }
             else
             {
-                // this is some other element, so parse and add it..
-                if (XmlElement* const n = readNextElement (true))
+                // this is some other element, so parse and add it
+                if (auto* n = readNextElement (true))
                     childAppender.append (n);
                 else
                     break;
@@ -560,27 +625,24 @@ void XmlDocument::readChildElements (XmlElement& parent)
 
             for (;;)
             {
-                const juce_wchar c = *input;
+                auto c = *input;
 
                 if (c == '<')
                 {
-                    if (input[1] == '!' && input[2] == '-' && input[3] == '-')
+                    const auto prevInput = input;
+                    const auto result = skipIgnoredElement (input);
+                    std::tie (input, outOfData) = std::tie (result.next, result.exhausted);
+
+                    if (outOfData)
                     {
-                        input += 4;
-                        const int closeComment = input.indexOf (CharPointer_ASCII ("-->"));
-
-                        if (closeComment < 0)
-                        {
-                            setLastError ("unterminated comment", false);
-                            outOfData = true;
-                            return;
-                        }
-
-                        input += closeComment + 3;
-                        continue;
+                        setLastError ("unexpected end of stream", false);
+                        return;
                     }
 
-                    break;
+                    if (prevInput == input)
+                        break;
+
+                    continue;
                 }
 
                 if (c == 0)
@@ -593,18 +655,24 @@ void XmlDocument::readChildElements (XmlElement& parent)
                 if (c == '&')
                 {
                     String entity;
-                    readEntity (entity);
+                    const auto entityName = readEntity (entity);
 
-                    if (entity.startsWithChar ('<') && entity [1] != 0)
+                    if (entityTextIsMarkup (entity))
                     {
-                        const String::CharPointerType oldInput (input);
-                        const bool oldOutOfData = outOfData;
+                        auto oldInput = input;
+                        auto oldOutOfData = outOfData;
 
                         input = entity.getCharPointer();
                         outOfData = false;
 
-                        while (XmlElement* n = readNextElement (true))
+                        // References inside markup are only resolved while the text is parsed, so the
+                        // entity stays marked as expanding until then
+                        entitiesBeingExpanded.add (entityName);
+
+                        while (auto* n = readNextElement (true))
                             childAppender.append (n);
+
+                        entitiesBeingExpanded.removeString (entityName);
 
                         input = oldInput;
                         outOfData = oldOutOfData;
@@ -617,9 +685,17 @@ void XmlDocument::readChildElements (XmlElement& parent)
                 }
                 else
                 {
-                    for (;;)
+                    for (;; ++input)
                     {
-                        const juce_wchar nextChar = *input;
+                        auto nextChar = *input;
+
+                        if (nextChar == '\r')
+                        {
+                            nextChar = '\n';
+
+                            if (input[1] == '\n')
+                                continue;
+                        }
 
                         if (nextChar == '<' || nextChar == '&')
                             break;
@@ -633,7 +709,6 @@ void XmlDocument::readChildElements (XmlElement& parent)
 
                         textElementContent.appendUTF8Char (nextChar);
                         contentShouldBeUsed = contentShouldBeUsed || ! CharacterFunctions::isWhitespace (nextChar);
-                        ++input;
                     }
                 }
             }
@@ -644,7 +719,7 @@ void XmlDocument::readChildElements (XmlElement& parent)
     }
 }
 
-void XmlDocument::readEntity (String& result)
+String XmlDocument::readEntity (String& result)
 {
     // skip over the ampersand
     ++input;
@@ -676,7 +751,7 @@ void XmlDocument::readEntity (String& result)
     }
     else if (*input == '#')
     {
-        int charCode = 0;
+        int64_t charCode = 0;
         ++input;
 
         if (*input == 'x' || *input == 'X')
@@ -686,7 +761,7 @@ void XmlDocument::readEntity (String& result)
 
             while (input[0] != ';')
             {
-                const int hexValue = CharacterFunctions::getHexDigitValue (input[0]);
+                auto hexValue = CharacterFunctions::getHexDigitValue (input[0]);
 
                 if (hexValue < 0 || ++numChars > 8)
                 {
@@ -704,15 +779,26 @@ void XmlDocument::readEntity (String& result)
         {
             int numChars = 0;
 
-            while (input[0] != ';')
+            for (;;)
             {
+                const auto firstChar = input[0];
+
+                if (firstChar == 0)
+                {
+                    setLastError ("unexpected end of input", true);
+                    return {};
+                }
+
+                if (firstChar == ';')
+                    break;
+
                 if (++numChars > 12)
                 {
                     setLastError ("illegal escape sequence", true);
                     break;
                 }
 
-                charCode = charCode * 10 + ((int) input[0] - '0');
+                charCode = charCode * 10 + ((int) firstChar - '0');
                 ++input;
             }
 
@@ -722,15 +808,15 @@ void XmlDocument::readEntity (String& result)
         {
             setLastError ("illegal escape sequence", true);
             result += '&';
-            return;
+            return {};
         }
 
         result << (juce_wchar) charCode;
     }
     else
     {
-        const String::CharPointerType entityNameStart (input);
-        const int closingSemiColon = input.indexOf ((juce_wchar) ';');
+        auto entityNameStart = input;
+        auto closingSemiColon = input.indexOf ((juce_wchar) ';');
 
         if (closingSemiColon < 0)
         {
@@ -740,10 +826,13 @@ void XmlDocument::readEntity (String& result)
         else
         {
             input += closingSemiColon + 1;
-
-            result += expandExternalEntity (String (entityNameStart, (size_t) closingSemiColon));
+            const String entityName (entityNameStart, (size_t) closingSemiColon);
+            result += expandExternalEntity (entityName);
+            return entityName;
         }
     }
+
+    return {};
 }
 
 String XmlDocument::expandEntity (const String& ent)
@@ -756,7 +845,7 @@ String XmlDocument::expandEntity (const String& ent)
 
     if (ent[0] == '#')
     {
-        const juce_wchar char1 = ent[1];
+        auto char1 = ent[1];
 
         if (char1 == 'x' || char1 == 'X')
             return String::charToString (static_cast<juce_wchar> (ent.substring (2).getHexValue32()));
@@ -773,6 +862,9 @@ String XmlDocument::expandEntity (const String& ent)
 
 String XmlDocument::expandExternalEntity (const String& entity)
 {
+    if (errorOccurred)
+        return {};
+
     if (needToLoadDTD)
     {
         if (dtdText.isNotEmpty())
@@ -780,10 +872,10 @@ String XmlDocument::expandExternalEntity (const String& entity)
             dtdText = dtdText.trimCharactersAtEnd (">");
             tokenisedDTD.addTokens (dtdText, true);
 
-            if (tokenisedDTD [tokenisedDTD.size() - 2].equalsIgnoreCase ("system")
-                 && tokenisedDTD [tokenisedDTD.size() - 1].isQuotedString())
+            if (tokenisedDTD[tokenisedDTD.size() - 2].equalsIgnoreCase ("system")
+                 && tokenisedDTD[tokenisedDTD.size() - 1].isQuotedString())
             {
-                const String fn (tokenisedDTD [tokenisedDTD.size() - 1]);
+                auto fn = tokenisedDTD[tokenisedDTD.size() - 1];
 
                 tokenisedDTD.clear();
                 tokenisedDTD.addTokens (getFileContents (fn), true);
@@ -791,11 +883,11 @@ String XmlDocument::expandExternalEntity (const String& entity)
             else
             {
                 tokenisedDTD.clear();
-                const int openBracket = dtdText.indexOfChar ('[');
+                auto openBracket = dtdText.indexOfChar ('[');
 
                 if (openBracket > 0)
                 {
-                    const int closeBracket = dtdText.lastIndexOfChar (']');
+                    auto closeBracket = dtdText.lastIndexOfChar (']');
 
                     if (closeBracket > openBracket)
                         tokenisedDTD.addTokens (dtdText.substring (openBracket + 1,
@@ -808,7 +900,12 @@ String XmlDocument::expandExternalEntity (const String& entity)
                 if (tokenisedDTD[i].startsWithChar ('%')
                      && tokenisedDTD[i].endsWithChar (';'))
                 {
-                    const String parsed (getParameterEntity (tokenisedDTD[i].substring (1, tokenisedDTD[i].length() - 1)));
+                    auto parsed = getParameterEntity (tokenisedDTD[i].substring (1, tokenisedDTD[i].length() - 1));
+                    checkEntityExpansionLimit (parsed);
+
+                    if (errorOccurred)
+                        break;
+
                     StringArray newToks;
                     newToks.addTokens (parsed, true);
 
@@ -829,14 +926,29 @@ String XmlDocument::expandExternalEntity (const String& entity)
         {
             if (tokenisedDTD[i - 1].equalsIgnoreCase ("<!entity"))
             {
-                String ent (tokenisedDTD [i + 1].trimCharactersAtEnd (">").trim().unquoted());
-
-                // check for sub-entities..
-                int ampersand = ent.indexOfChar ('&');
-
-                while (ampersand >= 0)
+                if (entitiesBeingExpanded.contains (entity))
                 {
-                    const int semiColon = ent.indexOf (i + 1, ";");
+                    setLastError ("recursive entity reference", false);
+                    outOfData = true;
+                    return {};
+                }
+
+                if (XmlParsingLimits::maxEntityNestingDepth <= entitiesBeingExpanded.size())
+                {
+                    setLastError ("entities nested too deeply", false);
+                    outOfData = true;
+                    return {};
+                }
+
+                entitiesBeingExpanded.add (entity);
+                auto ent = tokenisedDTD [i + 1].trimCharactersAtEnd (">").trim().unquoted();
+
+                // check for sub-entities
+                auto ampersand = ent.indexOfChar ('&');
+
+                while (ampersand >= 0 && ! errorOccurred)
+                {
+                    auto semiColon = ent.indexOf (ampersand + 1, ";");
 
                     if (semiColon < 0)
                     {
@@ -844,23 +956,50 @@ String XmlDocument::expandExternalEntity (const String& entity)
                         break;
                     }
 
-                    const String resolved (expandEntity (ent.substring (i + 1, semiColon)));
+                    const auto reference = ent.substring (ampersand + 1, semiColon);
+
+                    // The content parser resolves general entity references in markup, so
+                    // expanding them here too would turn an escaped "&amp;a;" into a live
+                    // reference. Character references are part of the text and are always expanded.
+                    if (reference[0] != '#' && entityTextIsMarkup (ent))
+                    {
+                        ampersand = ent.indexOfChar (semiColon + 1, '&');
+                        continue;
+                    }
+
+                    auto resolved = expandEntity (reference);
 
                     ent = ent.substring (0, ampersand)
                            + resolved
                            + ent.substring (semiColon + 1);
 
-                    ampersand = ent.indexOfChar (semiColon + 1, '&');
+                    ampersand = ent.indexOfChar (ampersand + resolved.length(), '&');
                 }
 
-                return ent;
+                entitiesBeingExpanded.removeString (entity);
+
+                if (! errorOccurred)
+                    checkEntityExpansionLimit (ent);
+
+                return errorOccurred ? String() : ent;
             }
         }
     }
 
     setLastError ("unknown entity", true);
-
     return entity;
+}
+
+void XmlDocument::checkEntityExpansionLimit (const String& expandedText)
+{
+    expandedEntityLength += (int64) expandedText.length();
+
+    if (XmlParsingLimits::entityAmplificationThreshold < expandedEntityLength
+         && inputLength * XmlParsingLimits::maxEntityAmplification < expandedEntityLength)
+    {
+        setLastError ("entity expansion too large", false);
+        outOfData = true;
+    }
 }
 
 String XmlDocument::getParameterEntity (const String& entity)
@@ -871,7 +1010,7 @@ String XmlDocument::getParameterEntity (const String& entity)
              && tokenisedDTD [i - 1] == "%"
              && tokenisedDTD [i - 2].equalsIgnoreCase ("<!entity"))
         {
-            const String ent (tokenisedDTD [i + 1].trimCharactersAtEnd (">"));
+            auto ent = tokenisedDTD [i + 1].trimCharactersAtEnd (">");
 
             if (ent.equalsIgnoreCase ("system"))
                 return getFileContents (tokenisedDTD [i + 2].trimCharactersAtEnd (">"));
@@ -881,4 +1020,119 @@ String XmlDocument::getParameterEntity (const String& entity)
     }
 
     return entity;
+}
+
+//==============================================================================
+#if JUCE_UNIT_TESTS
+
+class XmlDocumentTests final : public UnitTest
+{
+public:
+    XmlDocumentTests()
+        : UnitTest ("XmlDocument", UnitTestCategories::xml)
+    {}
+
+    void runTest() override
+    {
+        testCase ("Entities referenced from other entities are expanded", [&]
+        {
+            const auto xml = parseXML ("<!DOCTYPE doc [<!ENTITY a \"1\"> <!ENTITY b \"&a;2&a;\">]><doc>&b;</doc>");
+            expect (xml != nullptr);
+
+            if (xml != nullptr)
+                expectEquals (xml->getAllSubText(), String ("121"));
+        });
+
+        testCase ("Entities that refer to themselves are rejected", [&]
+        {
+            expectParseFailure ("<!DOCTYPE doc [<!ENTITY a \"x&a;\">]><doc>&a;</doc>", "recursive entity reference");
+            expectParseFailure ("<!DOCTYPE doc [<!ENTITY a \"&b;\"> <!ENTITY b \"<e>&a;</e>\">]><doc>&a;</doc>", "recursive entity reference");
+            expectParseFailure ("<!DOCTYPE doc [<!ENTITY a \"<e>&#38;a;</e>\">]><doc>&a;</doc>", "recursive entity reference");
+
+            // A recoverable error before or after the fatal one, or an attribute value, must not hide it
+            expectParseFailure ("<!DOCTYPE doc [<!ENTITY a \"x&a;\">]><doc>&a;&nope;</doc>", "recursive entity reference");
+            expectParseFailure ("<!DOCTYPE doc [<!ENTITY a \"x&a;\">]><doc>&nope;&a;</doc>", "recursive entity reference");
+            expectParseFailure ("<!DOCTYPE doc [<!ENTITY a \"x&a;\">]><doc y=\"&a;\"/>", "recursive entity reference");
+        });
+
+        testCase ("Escaped references inside entity markup are not expanded again", [&]
+        {
+            const auto markup = parseXML ("<!DOCTYPE doc [<!ENTITY a \"<e x='&amp;a;'>&amp;a; &lt;b&gt;</e>\">]><doc>&a;</doc>");
+            expect (markup != nullptr);
+
+            if (markup != nullptr)
+            {
+                expectEquals (markup->getAllSubText(), String ("&a; <b>"));
+
+                auto* e = markup->getChildByName ("e");
+                expect (e != nullptr);
+
+                if (e != nullptr)
+                    expectEquals (e->getStringAttribute ("x"), String ("&a;"));
+            }
+
+            const auto text = parseXML ("<!DOCTYPE doc [<!ENTITY a \"x &amp; y\">]><doc>&a;</doc>");
+            expect (text != nullptr);
+
+            if (text != nullptr)
+                expectEquals (text->getAllSubText(), String ("x & y"));
+        });
+
+        testCase ("Deeply nested entity references are rejected", [&]
+        {
+            const auto chainedDocument = [] (int chainLength)
+            {
+                String dtd ("<!ENTITY e0 \"x\">");
+
+                for (int i = 1; i < chainLength; ++i)
+                    dtd << " <!ENTITY e" << i << " \"&e" << (i - 1) << ";\">";
+
+                return "<!DOCTYPE doc [" + dtd + "]><doc>&e" + String (chainLength - 1) + ";</doc>";
+            };
+
+            expect (parseXML (chainedDocument (XmlParsingLimits::maxEntityNestingDepth)) != nullptr);
+            expectParseFailure (chainedDocument (XmlParsingLimits::maxEntityNestingDepth + 1), "entities nested too deeply");
+        });
+
+        testCase ("Entity expansion that grows far beyond the document is rejected", [&]
+        {
+            const auto doublingDocument = [] (int numDoublings)
+            {
+                String dtd ("<!ENTITY e0 \"" + String::repeatedString ("x", 1024) + "\">");
+
+                for (int i = 1; i <= numDoublings; ++i)
+                    dtd << " <!ENTITY e" << i << " \"&e" << (i - 1) << ";&e" << (i - 1) << ";\">";
+
+                return "<!DOCTYPE doc [" + dtd + "]><doc>&e" + String (numDoublings) + ";</doc>";
+            };
+
+            expect (parseXML (doublingDocument (9)) != nullptr);
+            expectParseFailure (doublingDocument (10), "entity expansion too large");
+        });
+
+        testCase ("Deeply nested elements are rejected", [&]
+        {
+            const auto nestedDocument = [] (int depth)
+            {
+                return String::repeatedString ("<e>", depth) + String::repeatedString ("</e>", depth);
+            };
+
+            expect (parseXML (nestedDocument (XmlParsingLimits::maxElementNestingDepth)) != nullptr);
+            expectParseFailure (nestedDocument (XmlParsingLimits::maxElementNestingDepth + 1), "elements nested too deeply");
+        });
+    }
+
+private:
+    void expectParseFailure (const String& documentText, const String& expectedError)
+    {
+        XmlDocument document (documentText);
+        expect (document.getDocumentElement() == nullptr);
+        expectEquals (document.getLastParseError(), expectedError);
+    }
+};
+
+static XmlDocumentTests xmlDocumentTests;
+
+#endif
+
 }

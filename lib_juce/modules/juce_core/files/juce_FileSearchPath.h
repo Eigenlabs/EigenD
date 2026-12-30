@@ -1,47 +1,57 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_FILESEARCHPATH_H_INCLUDED
-#define JUCE_FILESEARCHPATH_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
     Represents a set of folders that make up a search path.
 
     @see File
+
+    @tags{Core}
 */
 class JUCE_API  FileSearchPath
 {
 public:
     //==============================================================================
     /** Creates an empty search path. */
-    FileSearchPath();
+    FileSearchPath() = default;
+
+    /** Destructor. */
+    ~FileSearchPath() = default;
 
     /** Creates a search path from a string of pathnames.
 
@@ -58,9 +68,6 @@ public:
     /** Copies another search path. */
     FileSearchPath& operator= (const FileSearchPath&);
 
-    /** Destructor. */
-    ~FileSearchPath();
-
     /** Uses a string containing a list of pathnames to re-initialise this list.
 
         This search path is cleared and the semicolon- or comma-separated folders
@@ -76,12 +83,26 @@ public:
 
     /** Returns one of the folders in this search path.
         The file returned isn't guaranteed to actually be a valid directory.
-        @see getNumPaths
+        @see getNumPaths, getRawString
     */
     File operator[] (int index) const;
 
+    /** Returns the unaltered text of the folder at the specified index.
+
+        Unlike operator[], this function returns the exact text that was entered. It does not
+        attempt to convert the path into an absolute path.
+
+        This may be useful if the directory string is expected to understand environment variables
+        or other placeholders that the File constructor doesn't necessarily understand.
+        @see operator[]
+    */
+    String getRawString (int index) const;
+
     /** Returns the search path as a semicolon-separated list of directories. */
     String toString() const;
+
+    /** Returns the search paths, joined with the provided separator. */
+    String toStringWithSeparator (StringRef separator) const;
 
     //==============================================================================
     /** Adds a new directory to the search path.
@@ -92,8 +113,11 @@ public:
     void add (const File& directoryToAdd,
               int insertIndex = -1);
 
-    /** Adds a new directory to the search path if it's not already in there. */
-    void addIfNotAlreadyThere (const File& directoryToAdd);
+    /** Adds a new directory to the search path if it's not already in there.
+
+        @return true if the directory has been added, false otherwise.
+    */
+    bool addIfNotAlreadyThere (const File& directoryToAdd);
 
     /** Removes a directory from the search path. */
     void remove (int indexToRemove);
@@ -118,16 +142,24 @@ public:
     //==============================================================================
     /** Searches the path for a wildcard.
 
-        This will search all the directories in the search path in order, adding any
-        matching files to the results array.
+        This will search all the directories in the search path in order and return
+        an array of the files that were found.
 
-        @param results                  an array to append the results to
         @param whatToLookFor            a value from the File::TypesOfFileToFind enum, specifying whether to
                                         return files, directories, or both.
         @param searchRecursively        whether to recursively search the subdirectories too
         @param wildCardPattern          a pattern to match against the filenames
         @returns the number of files added to the array
         @see File::findChildFiles
+    */
+    Array<File> findChildFiles (int whatToLookFor,
+                                bool searchRecursively,
+                                const String& wildCardPattern = "*") const;
+
+    /** Searches the path for a wildcard.
+        Note that there's a newer, better version of this method which returns the results
+        array, and in almost all cases, you should use that one instead! This one is kept around
+        mainly for legacy code to use.
     */
     int findChildFiles (Array<File>& results,
                         int whatToLookFor,
@@ -162,4 +194,4 @@ private:
     JUCE_LEAK_DETECTOR (FileSearchPath)
 };
 
-#endif   // JUCE_FILESEARCHPATH_H_INCLUDED
+} // namespace juce

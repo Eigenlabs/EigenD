@@ -1,28 +1,41 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-class ActionBroadcaster::ActionMessage  : public MessageManager::MessageBase
+namespace juce
+{
+
+class ActionBroadcaster::ActionMessage final : public MessageManager::MessageBase
 {
 public:
     ActionMessage (const ActionBroadcaster* ab,
@@ -34,7 +47,7 @@ public:
 
     void messageCallback() override
     {
-        if (const ActionBroadcaster* const b = broadcaster)
+        if (auto b = broadcaster.get())
             if (b->actionListeners.contains (listener))
                 listener->actionListenerCallback (message);
     }
@@ -50,16 +63,14 @@ private:
 //==============================================================================
 ActionBroadcaster::ActionBroadcaster()
 {
-    // are you trying to create this object before or after juce has been intialised??
-    jassert (MessageManager::getInstanceWithoutCreating() != nullptr);
+    // are you trying to create this object before or after juce has been initialised??
+    JUCE_ASSERT_MESSAGE_MANAGER_EXISTS
 }
 
 ActionBroadcaster::~ActionBroadcaster()
 {
     // all event-based objects must be deleted BEFORE juce is shut down!
-    jassert (MessageManager::getInstanceWithoutCreating() != nullptr);
-
-    masterReference.clear();
+    JUCE_ASSERT_MESSAGE_MANAGER_EXISTS
 }
 
 void ActionBroadcaster::addActionListener (ActionListener* const listener)
@@ -87,5 +98,7 @@ void ActionBroadcaster::sendActionMessage (const String& message) const
     const ScopedLock sl (actionListenerLock);
 
     for (int i = actionListeners.size(); --i >= 0;)
-        (new ActionMessage (this, message, actionListeners.getUnchecked(i)))->post();
+        (new ActionMessage (this, message, actionListeners.getUnchecked (i)))->post();
 }
+
+} // namespace juce

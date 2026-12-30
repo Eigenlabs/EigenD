@@ -1,42 +1,53 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-ResizableEdgeComponent::ResizableEdgeComponent (Component* const componentToResize,
-                                                ComponentBoundsConstrainer* const constrainer_,
-                                                Edge edge_)
+namespace juce
+{
+
+ResizableEdgeComponent::ResizableEdgeComponent (Component* componentToResize,
+                                                ComponentBoundsConstrainer* boundsConstrainer,
+                                                Edge e)
    : component (componentToResize),
-     constrainer (constrainer_),
-     edge (edge_)
+     constrainer (boundsConstrainer),
+     edge (e)
 {
     setRepaintsOnMouseActivity (true);
     setMouseCursor (isVertical() ? MouseCursor::LeftRightResizeCursor
                                  : MouseCursor::UpDownResizeCursor);
 }
 
-ResizableEdgeComponent::~ResizableEdgeComponent()
-{
-}
+ResizableEdgeComponent::~ResizableEdgeComponent() = default;
 
 //==============================================================================
 bool ResizableEdgeComponent::isVertical() const noexcept
@@ -50,7 +61,7 @@ void ResizableEdgeComponent::paint (Graphics& g)
                                                       isMouseOver(), isMouseButtonDown());
 }
 
-void ResizableEdgeComponent::mouseDown (const MouseEvent&)
+void ResizableEdgeComponent::mouseDown (const MouseEvent& e)
 {
     if (component == nullptr)
     {
@@ -59,6 +70,25 @@ void ResizableEdgeComponent::mouseDown (const MouseEvent&)
     }
 
     originalBounds = component->getBounds();
+
+    using Zone = ResizableBorderComponent::Zone;
+
+    const Zone zone { [&]
+    {
+        switch (edge)
+        {
+            case Edge::leftEdge:    return Zone::left;
+            case Edge::rightEdge:   return Zone::right;
+            case Edge::topEdge:     return Zone::top;
+            case Edge::bottomEdge:  return Zone::bottom;
+        }
+
+        return Zone::centre;
+    }() };
+
+    if (auto* peer = component->getPeer())
+        if (&peer->getComponent() == component)
+            peer->startHostManagedResize (peer->globalToLocal (localPointToGlobal (e.getPosition())), zone);
 
     if (constrainer != nullptr)
         constrainer->resizeStart();
@@ -72,7 +102,7 @@ void ResizableEdgeComponent::mouseDrag (const MouseEvent& e)
         return;
     }
 
-    Rectangle<int> newBounds (originalBounds);
+    auto newBounds = originalBounds;
 
     switch (edge)
     {
@@ -93,8 +123,8 @@ void ResizableEdgeComponent::mouseDrag (const MouseEvent& e)
     }
     else
     {
-        if (Component::Positioner* const pos = component->getPositioner())
-            pos->applyNewBounds (newBounds);
+        if (auto* p = component->getPositioner())
+            p->applyNewBounds (newBounds);
         else
             component->setBounds (newBounds);
     }
@@ -105,3 +135,5 @@ void ResizableEdgeComponent::mouseUp (const MouseEvent&)
     if (constrainer != nullptr)
         constrainer->resizeEnd();
 }
+
+} // namespace juce

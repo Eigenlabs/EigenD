@@ -1,26 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
+
+namespace juce
+{
 
 XmlTokeniser::XmlTokeniser() {}
 XmlTokeniser::~XmlTokeniser() {}
@@ -48,11 +61,11 @@ CodeEditorComponent::ColourScheme XmlTokeniser::getDefaultColourScheme()
 
     CodeEditorComponent::ColourScheme cs;
 
-    for (unsigned int i = 0; i < sizeof (types) / sizeof (types[0]); ++i)  // (NB: numElementsInArray doesn't work here in GCC4.2)
-        cs.set (types[i].name, Colour (types[i].colour));
+    for (auto& t : types)
+        cs.set (t.name, Colour (t.colour));
 
     return cs;
-};
+}
 
 template <typename Iterator>
 static void skipToEndOfXmlDTD (Iterator& source) noexcept
@@ -61,7 +74,7 @@ static void skipToEndOfXmlDTD (Iterator& source) noexcept
 
     for (;;)
     {
-        const juce_wchar c = source.nextChar();
+        auto c = source.nextChar();
 
         if (c == 0 || (c == '>' && lastWasQuestionMark))
             break;
@@ -73,11 +86,11 @@ static void skipToEndOfXmlDTD (Iterator& source) noexcept
 template <typename Iterator>
 static void skipToEndOfXmlComment (Iterator& source) noexcept
 {
-    juce_wchar last[2] = { 0 };
+    juce_wchar last[2] = {};
 
     for (;;)
     {
-        const juce_wchar c = source.nextChar();
+        auto c = source.nextChar();
 
         if (c == 0 || (c == '>' && last[0] == '-' && last[1] == '-'))
             break;
@@ -90,7 +103,7 @@ static void skipToEndOfXmlComment (Iterator& source) noexcept
 int XmlTokeniser::readNextToken (CodeDocument::Iterator& source)
 {
     source.skipWhitespace();
-    const juce_wchar firstChar = source.peekNextChar();
+    auto firstChar = source.peekNextChar();
 
     switch (firstChar)
     {
@@ -105,7 +118,7 @@ int XmlTokeniser::readNextToken (CodeDocument::Iterator& source)
         {
             source.skip();
             source.skipWhitespace();
-            const juce_wchar nextChar = source.peekNextChar();
+            auto nextChar = source.peekNextChar();
 
             if (nextChar == '?')
             {
@@ -164,3 +177,5 @@ int XmlTokeniser::readNextToken (CodeDocument::Iterator& source)
 
     return tokenType_identifier;
 }
+
+} // namespace juce

@@ -939,7 +939,6 @@ class StageXMLRPCFuncs:
                         newOSCPath = changedNodes[widgetAddress]
                         print('    updated widget path',newOSCPath,'from',widgetPath)
                         widgetNode.setAttribute('path', newOSCPath)
-                        widgetDoc.documentElement = widgetNode
                         widgetXML = widgetDoc.documentElement.toxml()
                         widgets.get_widget(widgetIndex).setXML(widgetXML)
 

@@ -1,130 +1,157 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
+namespace juce
+{
+
 struct AudioVisualiserComponent::ChannelInfo
 {
-    ChannelInfo (AudioVisualiserComponent& o, int bufferSize)
-       : owner (o), nextSample (0), subSample (0)
+    void setFifoSize (int numBlocks)
     {
-        setBufferSize (bufferSize);
-        clear();
+        fifoStorage.clear();
+        fifoStorage.resize ((size_t) numBlocks);
+        fifo.setTotalSize (numBlocks);
     }
 
-    void clear() noexcept
+    void setBufferSize (int numBlocks)
     {
-        for (int i = 0; i < levels.size(); ++i)
-            levels.getReference(i) = Range<float>();
-
-        value = Range<float>();
-        subSample = 0;
+        levels.clear();
+        levels.resize ((size_t) numBlocks);
+        nextSample = 0;
     }
 
-    void pushSamples (const float* inputSamples, const int num) noexcept
+    void clear()
     {
-        for (int i = 0; i < num; ++i)
-            pushSample (inputSamples[i]);
+        for (auto& c : levels)
+            c = {};
+
+        counter = 0;
+        value = {};
     }
 
-    void pushSample (const float newSample) noexcept
+    void pushSamples (int blockSize, Span<const float> samples)
     {
-        if (--subSample <= 0)
+        for (const auto& sample : samples)
+            pushSample (blockSize, sample);
+    }
+
+    void pushSample (int blockSize, float sample)
+    {
+        if (++counter < blockSize)
         {
-            nextSample %= levels.size();
-            levels.getReference (nextSample++) = value;
-            subSample = owner.getSamplesPerBlock();
-            value = Range<float> (newSample, newSample);
+            value = value.getUnionWith (sample);
+            return;
         }
-        else
+
+        fifo.write (1).forEach ([this] (auto index)
         {
-            value = value.getUnionWith (newSample);
-        }
+            fifoStorage[(size_t) index] = value;
+        });
+
+        counter = 0;
+        value = Range (sample, sample);
     }
 
-    void setBufferSize (int newSize)
+    void popPending()
     {
-        levels.removeRange (newSize, levels.size());
-        levels.insertMultiple (-1, Range<float>(), newSize - levels.size());
-
-        if (nextSample >= newSize)
-            nextSample = 0;
+        fifo.read (fifo.getNumReady()).forEach ([this] (auto index)
+        {
+            levels[nextSample] = fifoStorage[(size_t) index];
+            nextSample = (nextSample + 1) % levels.size();
+        });
     }
 
-    AudioVisualiserComponent& owner;
-    Array<Range<float> > levels;
     Range<float> value;
-    int nextSample, subSample;
+    int counter = 0;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChannelInfo)
+    std::vector<Range<float>> fifoStorage;
+    AbstractFifo fifo { 1 };
+
+    std::vector<Range<float>> levels;
+    size_t nextSample = 0;
 };
 
 //==============================================================================
-AudioVisualiserComponent::AudioVisualiserComponent (const int initialNumChannels)
-  : numSamples (1024),
-    inputSamplesPerBlock (256),
-    backgroundColour (Colours::black),
-    waveformColour (Colours::white)
+AudioVisualiserComponent::AudioVisualiserComponent (int initialNumChannels)
+    : numSamples (1024),
+      inputSamplesPerBlock (256),
+      backgroundColour (Colours::black),
+      waveformColour (Colours::white)
 {
     setOpaque (true);
     setNumChannels (initialNumChannels);
     setRepaintRate (60);
 }
 
-AudioVisualiserComponent::~AudioVisualiserComponent()
-{
-}
+AudioVisualiserComponent::~AudioVisualiserComponent() = default;
 
-void AudioVisualiserComponent::setNumChannels (const int numChannels)
+void AudioVisualiserComponent::setNumChannels (int numChannels)
 {
     channels.clear();
 
     for (int i = 0; i < numChannels; ++i)
-        channels.add (new ChannelInfo (*this, numSamples));
+        channels.add (new ChannelInfo);
+
+    for (auto* channel : channels)
+        channel->setBufferSize (numSamples);
+
+    updateChannelFifoSizes();
 }
 
 void AudioVisualiserComponent::setBufferSize (int newNumSamples)
 {
     numSamples = newNumSamples;
 
-    for (int i = 0; i < channels.size(); ++i)
-        channels.getUnchecked(i)->setBufferSize (newNumSamples);
+    for (auto* c : channels)
+        c->setBufferSize (newNumSamples);
 }
 
 void AudioVisualiserComponent::clear()
 {
-    for (int i = 0; i < channels.size(); ++i)
-        channels.getUnchecked(i)->clear();
+    for (auto* c : channels)
+        c->clear();
 }
 
-void AudioVisualiserComponent::pushBuffer (const float** d, int numChannels, int num)
+void AudioVisualiserComponent::pushBuffer (const float* const* d, int numChannels, int num)
 {
     numChannels = jmin (numChannels, channels.size());
 
-    for (int i = 0; i < numChannels; ++i)
-        channels.getUnchecked(i)->pushSamples (d[i], num);
+    for (auto i = 0; i < numChannels; ++i)
+        channels.getUnchecked (i)->pushSamples (inputSamplesPerBlock, { d[i], (size_t) num });
 }
 
-void AudioVisualiserComponent::pushBuffer (const AudioSampleBuffer& buffer)
+void AudioVisualiserComponent::pushBuffer (const AudioBuffer<float>& buffer)
 {
     pushBuffer (buffer.getArrayOfReadPointers(),
                 buffer.getNumChannels(),
@@ -133,33 +160,40 @@ void AudioVisualiserComponent::pushBuffer (const AudioSampleBuffer& buffer)
 
 void AudioVisualiserComponent::pushBuffer (const AudioSourceChannelInfo& buffer)
 {
-    const int numChannels = jmin (buffer.buffer->getNumChannels(), channels.size());
+    auto numChannels = jmin (buffer.buffer->getNumChannels(), channels.size());
 
-    for (int i = 0; i < numChannels; ++i)
-        channels.getUnchecked(i)->pushSamples (buffer.buffer->getReadPointer (i, buffer.startSample),
-                                               buffer.numSamples);
+    for (auto i = 0; i < numChannels; ++i)
+    {
+        channels.getUnchecked (i)->pushSamples (inputSamplesPerBlock,
+                                                { buffer.buffer->getReadPointer (i, buffer.startSample), (size_t) buffer.numSamples });
+    }
 }
 
 void AudioVisualiserComponent::pushSample (const float* d, int numChannels)
 {
     numChannels = jmin (numChannels, channels.size());
 
-    for (int i = 0; i < numChannels; ++i)
-        channels.getUnchecked(i)->pushSample (d[i]);
+    for (auto i = 0; i < numChannels; ++i)
+        channels.getUnchecked (i)->pushSample (inputSamplesPerBlock, d[i]);
 }
 
 void AudioVisualiserComponent::setSamplesPerBlock (int newSamplesPerPixel) noexcept
 {
+    jassert (newSamplesPerPixel > 0);
     inputSamplesPerBlock = newSamplesPerPixel;
 }
 
 void AudioVisualiserComponent::setRepaintRate (int frequencyInHz)
 {
     startTimerHz (frequencyInHz);
+    updateChannelFifoSizes();
 }
 
 void AudioVisualiserComponent::timerCallback()
 {
+    for (auto* channel : channels)
+        channel->popPending();
+
     repaint();
 }
 
@@ -174,27 +208,29 @@ void AudioVisualiserComponent::paint (Graphics& g)
 {
     g.fillAll (backgroundColour);
 
-    Rectangle<float> r (getLocalBounds().toFloat());
-    const float channelHeight = r.getHeight() / channels.size();
+    auto r = getLocalBounds().toFloat();
+    auto channelHeight = r.getHeight() / (float) channels.size();
 
     g.setColour (waveformColour);
 
-    for (int i = 0; i < channels.size(); ++i)
+    for (auto* c : channels)
     {
-        const ChannelInfo& c = *channels.getUnchecked(i);
-
-        paintChannel (g, r.removeFromTop (channelHeight),
-                      c.levels.begin(), c.levels.size(), c.nextSample);
+        paintChannel (g,
+                      r.removeFromTop (channelHeight),
+                      c->levels.data(),
+                      (int) c->levels.size(),
+                      (int) c->nextSample);
     }
 }
 
-void AudioVisualiserComponent::getChannelAsPath (Path& path, const Range<float>* levels, int numLevels, int nextSample)
+void AudioVisualiserComponent::getChannelAsPath (Path& path, const Range<float>* levels,
+                                                 int numLevels, int nextSample)
 {
     path.preallocateSpace (4 * numLevels + 8);
 
     for (int i = 0; i < numLevels; ++i)
     {
-        const float level = -(levels[(nextSample + i) % numLevels].getEnd());
+        auto level = -(levels[(nextSample + i) % numLevels].getEnd());
 
         if (i == 0)
             path.startNewSubPath (0.0f, level);
@@ -218,3 +254,22 @@ void AudioVisualiserComponent::paintChannel (Graphics& g, Rectangle<float> area,
                                                       0.0f, 1.0f,                area.getX(), area.getBottom(),
                                                       (float) numLevels, -1.0f,  area.getRight(), area.getY()));
 }
+
+void AudioVisualiserComponent::updateChannelFifoSizes()
+{
+    // This is intended to make sure that the fifo for each channel is large enough to store
+    // at least one frame's incoming blocks with some extra padding to avoid dropping too much info
+    // if a frame is delayed.
+
+    const auto maxSampleRate = 192'000;
+    const auto maxBlocksPerSecond = inputSamplesPerBlock > 0
+                                  ? ((maxSampleRate + inputSamplesPerBlock - 1) / inputSamplesPerBlock)
+                                  : 1;
+    const auto maxBlocksPerRepaint = (maxBlocksPerSecond * getTimerInterval() + 999) / 1000;
+    const auto paddedBlocksPerRepaint = 10 + maxBlocksPerRepaint;
+
+    for (auto* channel : channels)
+        channel->setFifoSize (paddedBlocksPerRepaint);
+}
+
+} // namespace juce

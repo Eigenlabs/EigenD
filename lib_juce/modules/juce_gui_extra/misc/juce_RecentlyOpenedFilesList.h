@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_RECENTLYOPENEDFILESLIST_H_INCLUDED
-#define JUCE_RECENTLYOPENEDFILESLIST_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -35,6 +44,8 @@
     adding them to a menu, and making persistence easy.
 
     @see File, FileBasedDocument
+
+    @tags{GUI}
 */
 class JUCE_API  RecentlyOpenedFilesList
 {
@@ -43,9 +54,6 @@ public:
     /** Creates an empty list.
     */
     RecentlyOpenedFilesList();
-
-    /** Destructor. */
-    ~RecentlyOpenedFilesList();
 
     //==============================================================================
     /** Sets a limit for the number of files that will be stored in the list.
@@ -102,10 +110,25 @@ public:
     void removeNonExistentFiles();
 
     /** Tells the OS to add a file to the OS-managed list of recent documents for this app.
+
         Not all OSes maintain a list of recent files for an application, so this
         function will have no effect on some OSes. Currently it's just implemented for OSX.
     */
     static void registerRecentFileNatively (const File& file);
+
+    /** Tells the OS to remove a file from the OS-managed list of recent documents for this app.
+
+        Not all OSes maintain a list of recent files for an application, so this
+        function will have no effect on some OSes. Currently it's just implemented for OSX.
+    */
+    static void forgetRecentFileNatively (const File& file);
+
+    /** Tells the OS to clear the OS-managed list of recent documents for this app.
+
+        Not all OSes maintain a list of recent files for an application, so this
+        function will have no effect on some OSes. Currently it's just implemented for OSX.
+    */
+    static void clearRecentFilesNatively();
 
     //==============================================================================
     /** Adds entries to a menu, representing each of the files in the list.
@@ -118,10 +141,10 @@ public:
         If dontAddNonExistentFiles is true, then each file will be checked and only those
         that exist will be added.
 
-        If filesToAvoid is non-zero, then it is considered to be a zero-terminated array of
-        pointers to file objects. Any files that appear in this list will not be added to the
-        menu - the reason for this is that you might have a number of files already open, so
-        might not want these to be shown in the menu.
+        If filesToAvoid is not a nullptr, then it is considered to be a zero-terminated array
+        of pointers to file objects. Any files that appear in this list will not be added to
+        the menu - the reason for this is that you might have a number of files already open,
+        so might not want these to be shown in the menu.
 
         It returns the number of items that were added.
     */
@@ -160,5 +183,4 @@ private:
     JUCE_LEAK_DETECTOR (RecentlyOpenedFilesList)
 };
 
-
-#endif   // JUCE_RECENTLYOPENEDFILESLIST_H_INCLUDED
+} // namespace juce

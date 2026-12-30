@@ -51,7 +51,7 @@
    inkscape:window-y="0"
    inkscape:window-maximized="0"
    inkscape:current-layer="Layer_1" />
-<switch
+<g     
    id="switch3"
    transform="translate(2.894005,0.99599647)">
 	<g
@@ -69,5 +69,5 @@
 			</g>
 		</g>
 				</g>
-</switch>
+</g     >
 </svg>

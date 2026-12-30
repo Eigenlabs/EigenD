@@ -331,6 +331,7 @@ class EigenD : public ejuce::Application, virtual public pic::tracked_t
         void log(const char *msg);
         void handleWinch(const std::string &msg);
         void systemRequestedQuit();
+        void show_main_window();
 
     private:
         EigenMainWindow * volatile main_window_;
@@ -627,7 +628,7 @@ void EigenLoadComponent::selected(const piw::term_t &term,bool dbl)
     updateSetupButtons(true,user_);
 
     std::string default_setup = mediator_->backend()->get_default_setup(false);
-    getDefaultToggle()->setToggleState(!default_setup.compare(selected_.as_string()),false);
+    getDefaultToggle()->setToggleState(!default_setup.compare(selected_.as_string()),dontSendNotification);
 
     if(dbl)
     {
@@ -757,7 +758,7 @@ bool EigenLoadComponent::select_setup(const char *setup)
 
 void EigenLoadComponent::clear_selection()
 {
-    getDefaultToggle()->setToggleState(false,false);
+    getDefaultToggle()->setToggleState(false,dontSendNotification);
     updateSetupButtons(false, false);
     slot_ = piw::data_t();
     selected_ = piw::data_t();
@@ -792,7 +793,6 @@ void EigenLoadComponent::tree_changed()
     model_->tree_changed(mediator_->backend()->get_setups());
 
     // traverse the tree to restore the opened branches
-    std::vector<std::string>::iterator it;
     items.clear();
 
     items.push_back(ItemStackEntry(model_,""));
@@ -1507,7 +1507,7 @@ EigenSaveComponent::EigenSaveComponent(EigenMainWindow *mediator, const std::str
     bool c = false;
     bool cun = false;
 
-    getUserButton()->setToggleState(true,false);
+    getUserButton()->setToggleState(true,dontSendNotification);
     getErrorLabel()->setVisible(false);
 
     for(unsigned i=1;i<term_.arity();i++)
@@ -1564,11 +1564,11 @@ EigenSaveComponent::EigenSaveComponent(EigenMainWindow *mediator, const std::str
 
         getWordsChooser()->setEnabled(!cun);
         getWordsLabel()->setEnabled(!cun);
-        getWordsButton()->setToggleState(!cun,false);
+        getWordsButton()->setToggleState(!cun,dontSendNotification);
 
         getUserChooser()->setEnabled(cun);
         getUserLabel()->setEnabled(cun);
-        getUserButton()->setToggleState(cun,false);
+        getUserButton()->setToggleState(cun,dontSendNotification);
 
         juce::String d = mediator_->backend()->get_description(current.c_str()).c_str();
         getDescription()->setText(d,false);
@@ -1725,9 +1725,9 @@ void EigenSaveComponent::buttonClicked (Button* buttonThatWasClicked)
         getNotesLabel()->setEnabled(false);
         getUserLabel()->setEnabled(true);
 
-        getUserButton()->setToggleState(true,false);
-        getNotesButton()->setToggleState(false,false);
-        getWordsButton()->setToggleState(false,false);
+        getUserButton()->setToggleState(true,dontSendNotification);
+        getNotesButton()->setToggleState(false,dontSendNotification);
+        getWordsButton()->setToggleState(false,dontSendNotification);
         comboBoxChanged(getWordsChooser());
         return;
     }
@@ -1940,11 +1940,20 @@ EigenD::~EigenD()
 {
 }
 
+static void reopened__()
+{
+    EigenD *app = dynamic_cast<EigenD *>(JUCEApplication::getInstance());
+    if(app) app->show_main_window();
+}
+
 void EigenD::initialise (const String& commandLine)
 {
     pic_set_interrupt();
     pic_mlock_code();
     pic_init_time();
+
+    // before any window, including the one below
+    LookAndFeel::setDefaultLookAndFeel(new ejuce::EJuceLookandFeel);
 
     if(!lockfile_.lock())
     {
@@ -1964,7 +1973,6 @@ void EigenD::initialise (const String& commandLine)
     pic::f_string_t eigend_logger = EigenLogger::create("eigend",primary_logger);
 
     ejuce::Application::eInitialise(commandLine,eigend_logger,false,true);
-    LookAndFeel::setDefaultLookAndFeel(new ejuce::EJuceLookandFeel);
     ApplicationCommandManager *manager = new ApplicationCommandManager();
 
     python_ = new epython::PythonInterface();
@@ -1994,6 +2002,7 @@ void EigenD::initialise (const String& commandLine)
             }
 
             main_window_ = new EigenMainWindow(manager,scaffold(),backend,primary_logger);
+            pic::on_reopen(reopened__);
         }
         else
         {
@@ -2005,6 +2014,18 @@ void EigenD::initialise (const String& commandLine)
         juce::AlertWindow::showMessageBox(juce::AlertWindow::WarningIcon, "An unexpected error occurred ...", python_backend_->last_error().c_str());
     }
 
+}
+
+// On a Mac, closing the main window only hides it
+void EigenD::show_main_window()
+{
+    if(main_window_ != 0)
+    {
+        main_window_->setVisible(true);
+        main_window_->setMinimised(false);
+        main_window_->toFront(true);
+        main_window_->menuItemsChanged();
+    }
 }
 
 void EigenD::systemRequestedQuit()
@@ -2025,6 +2046,8 @@ void EigenD::systemRequestedQuit()
 
     juce::MessageManager::getInstance()->runDispatchLoopUntil(500);
     cleanup();
+    // cleanup lets go of the last plugins, which close on this thread
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(200);
     ejuce::Application::quit();
 }
 

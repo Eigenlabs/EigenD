@@ -1,23 +1,33 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
@@ -28,65 +38,40 @@
  #define __MACOSX__ 1
 #endif
 
+#if JUCE_INCLUDE_OGGVORBIS_CODE || ! defined (JUCE_INCLUDE_OGGVORBIS_CODE)
+ extern "C"
+ {
+  #include "ogg/include/ogg/ogg.h"
+ }
+#else
+ extern "C"
+ {
+  #include <ogg/ogg.h>
+ }
+#endif
+
+#endif
+
+namespace juce
+{
+
+#if JUCE_USE_OGGVORBIS
+
 namespace OggVorbisNamespace
 {
+ // The stdio callbacks that vorbisfile.h can define aren't used
+ #define OV_EXCLUDE_STATIC_CALLBACKS 1
+
 #if JUCE_INCLUDE_OGGVORBIS_CODE || ! defined (JUCE_INCLUDE_OGGVORBIS_CODE)
- #if JUCE_MSVC
-  #pragma warning (push)
-  #pragma warning (disable: 4267 4127 4244 4996 4100 4701 4702 4013 4133 4206 4305 4189 4706 4995 4365 4456 4457 4459)
- #endif
-
- #if JUCE_CLANG
-  #pragma clang diagnostic push
-  #pragma clang diagnostic ignored "-Wconversion"
-  #pragma clang diagnostic ignored "-Wshadow"
-  #pragma clang diagnostic ignored "-Wdeprecated-register"
- #endif
-
- #include "oggvorbis/vorbisenc.h"
- #include "oggvorbis/codec.h"
- #include "oggvorbis/vorbisfile.h"
-
- #include "oggvorbis/bitwise.c"
- #include "oggvorbis/framing.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/analysis.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/bitrate.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/block.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/codebook.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/envelope.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/floor0.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/floor1.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/info.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/lpc.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/lsp.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/mapping0.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/mdct.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/psy.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/registry.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/res0.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/sharedbook.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/smallft.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/synthesis.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/vorbisenc.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/vorbisfile.c"
- #include "oggvorbis/libvorbis-1.3.2/lib/window.c"
-
- #if JUCE_MSVC
-  #pragma warning (pop)
- #endif
-
- #if JUCE_CLANG
-  #pragma clang diagnostic pop
- #endif
+ #include "vorbis/include/vorbis/vorbisenc.h"
+ #include "vorbis/include/vorbis/codec.h"
+ #include "vorbis/include/vorbis/vorbisfile.h"
 #else
  #include <vorbis/vorbisenc.h>
  #include <vorbis/codec.h>
  #include <vorbis/vorbisfile.h>
 #endif
 }
-
-#undef max
-#undef min
 
 //==============================================================================
 static const char* const oggFormatName = "Ogg-Vorbis file";
@@ -102,15 +87,11 @@ const char* const OggVorbisAudioFormat::id3trackNumber = "id3trackNumber";
 
 
 //==============================================================================
-class OggReader : public AudioFormatReader
+class OggReader final : public AudioFormatReader
 {
 public:
-    OggReader (InputStream* const inp)
-        : AudioFormatReader (inp, oggFormatName),
-          reservoirStart (0),
-          samplesInReservoir (0)
+    OggReader (InputStream* inp)  : AudioFormatReader (inp, oggFormatName)
     {
-        using namespace OggVorbisNamespace;
         sampleRate = 0;
         usesFloatingPointData = true;
 
@@ -119,13 +100,13 @@ public:
         callbacks.close_func = &oggCloseCallback;
         callbacks.tell_func  = &oggTellCallback;
 
-        const int err = ov_open_callbacks (input, &ovFile, 0, 0, callbacks);
+        auto err = ov_open_callbacks (input, &ovFile, nullptr, 0, callbacks);
 
         if (err == 0)
         {
-            vorbis_info* info = ov_info (&ovFile, -1);
+            auto* info = ov_info (&ovFile, -1);
 
-            vorbis_comment* const comment = ov_comment (&ovFile, -1);
+            auto* comment = ov_comment (&ovFile, -1);
             addMetadataItem (comment, "ENCODER",     OggVorbisAudioFormat::encoderName);
             addMetadataItem (comment, "TITLE",       OggVorbisAudioFormat::id3title);
             addMetadataItem (comment, "ARTIST",      OggVorbisAudioFormat::id3artist);
@@ -138,94 +119,98 @@ public:
             lengthInSamples = (uint32) ov_pcm_total (&ovFile, -1);
             numChannels = (unsigned int) info->channels;
             bitsPerSample = 16;
-            sampleRate = info->rate;
+            sampleRate = (double) info->rate;
 
             reservoir.setSize ((int) numChannels, (int) jmin (lengthInSamples, (int64) 4096));
         }
     }
 
-    ~OggReader()
+    ~OggReader() override
     {
-        OggVorbisNamespace::ov_clear (&ovFile);
+        ov_clear (&ovFile);
     }
 
     void addMetadataItem (OggVorbisNamespace::vorbis_comment* comment, const char* name, const char* metadataName)
     {
-        if (const char* value = vorbis_comment_query (comment, name, 0))
+        if (auto* value = vorbis_comment_query (comment, name, 0))
             metadataValues.set (metadataName, value);
     }
 
     //==============================================================================
-    bool readSamples (int** destSamples, int numDestChannels, int startOffsetInDestBuffer,
+    bool readSamples (int* const* destSamples, int numDestChannels, int startOffsetInDestBuffer,
                       int64 startSampleInFile, int numSamples) override
     {
-        while (numSamples > 0)
+        const auto getBufferedRange = [this] { return bufferedRange; };
+
+        const auto readFromReservoir = [this, &destSamples, &numDestChannels, &startOffsetInDestBuffer, &startSampleInFile] (const Range<int64> rangeToRead)
         {
-            const int numAvailable = (int) (reservoirStart + samplesInReservoir - startSampleInFile);
+            const auto bufferIndices = rangeToRead - bufferedRange.getStart();
+            const auto writePos = (int64) startOffsetInDestBuffer + (rangeToRead.getStart() - startSampleInFile);
 
-            if (startSampleInFile >= reservoirStart && numAvailable > 0)
+            for (int i = jmin (numDestChannels, reservoir.getNumChannels()); --i >= 0;)
+                if (destSamples[i] != nullptr)
+                    memcpy (destSamples[i] + writePos,
+                            reservoir.getReadPointer (i) + bufferIndices.getStart(),
+                            (size_t) bufferIndices.getLength() * sizeof (float));
+        };
+
+        const auto fillReservoir = [this] (int64 requestedStart)
+        {
+            const auto newStart = jmax ((int64) 0, requestedStart);
+            bufferedRange = Range<int64> { newStart, newStart + reservoir.getNumSamples() };
+
+            if (bufferedRange.getStart() != ov_pcm_tell (&ovFile))
+                ov_pcm_seek (&ovFile, bufferedRange.getStart());
+
+            int bitStream = 0;
+            int offset = 0;
+            int numToRead = (int) bufferedRange.getLength();
+
+            while (numToRead > 0)
             {
-                // got a few samples overlapping, so use them before seeking..
+                float** dataIn = nullptr;
+                auto samps = static_cast<int> (ov_read_float (&ovFile, &dataIn, numToRead, &bitStream));
 
-                const int numToUse = jmin (numSamples, numAvailable);
-
-                for (int i = jmin (numDestChannels, reservoir.getNumChannels()); --i >= 0;)
-                    if (destSamples[i] != nullptr)
-                        memcpy (destSamples[i] + startOffsetInDestBuffer,
-                                reservoir.getReadPointer (i, (int) (startSampleInFile - reservoirStart)),
-                                sizeof (float) * (size_t) numToUse);
-
-                startSampleInFile += numToUse;
-                numSamples -= numToUse;
-                startOffsetInDestBuffer += numToUse;
-
-                if (numSamples == 0)
+                if (samps <= 0)
                     break;
-            }
 
-            if (startSampleInFile < reservoirStart
-                || startSampleInFile + numSamples > reservoirStart + samplesInReservoir)
-            {
-                // buffer miss, so refill the reservoir
-                int bitStream = 0;
+                jassert (samps <= numToRead);
 
-                reservoirStart = jmax (0, (int) startSampleInFile);
-                samplesInReservoir = reservoir.getNumSamples();
-
-                if (reservoirStart != (int) OggVorbisNamespace::ov_pcm_tell (&ovFile))
-                    OggVorbisNamespace::ov_pcm_seek (&ovFile, reservoirStart);
-
-                int offset = 0;
-                int numToRead = samplesInReservoir;
-
-                while (numToRead > 0)
+                // Each link of a chained stream has its own channel count
+                const auto numChannelsInLink = std::invoke ([&]
                 {
-                    float** dataIn = nullptr;
+                    if (const auto* info = ov_info (&ovFile, bitStream))
+                        return info->channels;
 
-                    const long samps = OggVorbisNamespace::ov_read_float (&ovFile, &dataIn, numToRead, &bitStream);
-                    if (samps <= 0)
-                        break;
+                    return 0;
+                });
 
-                    jassert (samps <= numToRead);
-
-                    for (int i = jmin ((int) numChannels, reservoir.getNumChannels()); --i >= 0;)
-                        memcpy (reservoir.getWritePointer (i, offset), dataIn[i], sizeof (float) * (size_t) samps);
-
-                    numToRead -= samps;
-                    offset += samps;
+                for (int i = reservoir.getNumChannels(); --i >= 0;)
+                {
+                    if (i < numChannelsInLink)
+                        memcpy (reservoir.getWritePointer (i, offset), dataIn[i], (size_t) samps * sizeof (float));
+                    else
+                        reservoir.clear (i, offset, samps);
                 }
 
-                if (numToRead > 0)
-                    reservoir.clear (offset, numToRead);
+                numToRead -= samps;
+                offset += samps;
             }
-        }
 
-        if (numSamples > 0)
-        {
+            if (numToRead > 0)
+                reservoir.clear (offset, numToRead);
+        };
+
+        const auto remainingSamples = Reservoir::doBufferedRead (Range<int64> { startSampleInFile, startSampleInFile + numSamples },
+                                                                 getBufferedRange,
+                                                                 readFromReservoir,
+                                                                 fillReservoir);
+
+        if (! remainingSamples.isEmpty())
             for (int i = numDestChannels; --i >= 0;)
                 if (destSamples[i] != nullptr)
-                    zeromem (destSamples[i] + startOffsetInDestBuffer, sizeof (int) * (size_t) numSamples);
-        }
+                    zeromem (destSamples[i] + startOffsetInDestBuffer + (remainingSamples.getStart() - startSampleInFile),
+                             (size_t) remainingSamples.getLength() * sizeof (int));
 
         return true;
     }
@@ -236,9 +221,9 @@ public:
         return (size_t) (static_cast<InputStream*> (datasource)->read (ptr, (int) (size * nmemb))) / size;
     }
 
-    static int oggSeekCallback (void* datasource, OggVorbisNamespace::ogg_int64_t offset, int whence)
+    static int oggSeekCallback (void* datasource, ogg_int64_t offset, int whence)
     {
-        InputStream* const in = static_cast<InputStream*> (datasource);
+        auto* in = static_cast<InputStream*> (datasource);
 
         if (whence == SEEK_CUR)
             offset += in->getPosition();
@@ -262,135 +247,135 @@ public:
 private:
     OggVorbisNamespace::OggVorbis_File ovFile;
     OggVorbisNamespace::ov_callbacks callbacks;
-    AudioSampleBuffer reservoir;
-    int reservoirStart, samplesInReservoir;
+    AudioBuffer<float> reservoir;
+    Range<int64> bufferedRange;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OggReader)
 };
 
 //==============================================================================
-class OggWriter  : public AudioFormatWriter
+class OggWriter final : public AudioFormatWriter
 {
 public:
-    OggWriter (OutputStream* const out,
-               const double sampleRate_,
-               const unsigned int numChannels_,
-               const unsigned int bitsPerSample_,
-               const int qualityIndex,
-               const StringPairArray& metadata)
-        : AudioFormatWriter (out, oggFormatName, sampleRate_, numChannels_, bitsPerSample_),
-          ok (false)
+    struct VorbisInfoDeleter
     {
-        using namespace OggVorbisNamespace;
-
-        vorbis_info_init (&vi);
-
-        if (vorbis_encode_init_vbr (&vi, (int) numChannels_, (int) sampleRate_,
-                                    jlimit (0.0f, 1.0f, qualityIndex * 0.1f)) == 0)
+        void operator() (OggVorbisNamespace::vorbis_info* v) const
         {
-            vorbis_comment_init (&vc);
+            vorbis_info_clear (v);
+            delete v;
+        }
+    };
 
-            addMetadata (metadata, OggVorbisAudioFormat::encoderName,    "ENCODER");
-            addMetadata (metadata, OggVorbisAudioFormat::id3title,       "TITLE");
-            addMetadata (metadata, OggVorbisAudioFormat::id3artist,      "ARTIST");
-            addMetadata (metadata, OggVorbisAudioFormat::id3album,       "ALBUM");
-            addMetadata (metadata, OggVorbisAudioFormat::id3comment,     "COMMENT");
-            addMetadata (metadata, OggVorbisAudioFormat::id3date,        "DATE");
-            addMetadata (metadata, OggVorbisAudioFormat::id3genre,       "GENRE");
-            addMetadata (metadata, OggVorbisAudioFormat::id3trackNumber, "TRACKNUMBER");
+    using VorbisInfo = std::unique_ptr<OggVorbisNamespace::vorbis_info, VorbisInfoDeleter>;
 
-            vorbis_analysis_init (&vd, &vi);
-            vorbis_block_init (&vd, &vb);
+    /** Creates the encoder settings for the options, or nullptr if libvorbis
+        rejects them.
+    */
+    static VorbisInfo createVorbisInfo (const AudioFormatWriterOptions& options)
+    {
+        VorbisInfo vi (new OggVorbisNamespace::vorbis_info);
+        vorbis_info_init (vi.get());
 
-            ogg_stream_init (&os, Random::getSystemRandom().nextInt());
+        if (vorbis_encode_init_vbr (vi.get(),
+                                    options.getNumChannels(),
+                                    (long) options.getSampleRate(),
+                                    jlimit (0.0f, 1.0f, (float) options.getQualityOptionIndex() * 0.1f)) != 0)
+            return nullptr;
 
-            ogg_packet header;
-            ogg_packet header_comm;
-            ogg_packet header_code;
+        return vi;
+    }
 
-            vorbis_analysis_headerout (&vd, &vc, &header, &header_comm, &header_code);
+    OggWriter (OutputStream* out, VorbisInfo infoToUse, const AudioFormatWriterOptions& options)
+        : AudioFormatWriter (out,
+                             oggFormatName,
+                             options.getSampleRate(),
+                             (unsigned int) options.getNumChannels(),
+                             (unsigned int) options.getBitsPerSample()),
+          vi (std::move (infoToUse))
+    {
+        vorbis_comment_init (&vc);
 
-            ogg_stream_packetin (&os, &header);
-            ogg_stream_packetin (&os, &header_comm);
-            ogg_stream_packetin (&os, &header_code);
+        const auto metadata = options.getMetadataValues();
 
-            for (;;)
-            {
-                if (ogg_stream_flush (&os, &og) == 0)
-                    break;
+        const std::pair<const char*, const char*> tags[] = { { OggVorbisAudioFormat::encoderName,    "ENCODER" },
+                                                             { OggVorbisAudioFormat::id3title,       "TITLE" },
+                                                             { OggVorbisAudioFormat::id3artist,      "ARTIST" },
+                                                             { OggVorbisAudioFormat::id3album,       "ALBUM" },
+                                                             { OggVorbisAudioFormat::id3comment,     "COMMENT" },
+                                                             { OggVorbisAudioFormat::id3date,        "DATE" },
+                                                             { OggVorbisAudioFormat::id3genre,       "GENRE" },
+                                                             { OggVorbisAudioFormat::id3trackNumber, "TRACKNUMBER" } };
 
-                output->write (og.header, (size_t) og.header_len);
-                output->write (og.body,   (size_t) og.body_len);
-            }
+        for (const auto& [key, tag] : tags)
+            if (const auto it = metadata.find (key); it != metadata.end() && it->second.isNotEmpty())
+                vorbis_comment_add_tag (&vc, tag, it->second.toRawUTF8());
 
-            ok = true;
+        vorbis_analysis_init (&vd, vi.get());
+        vorbis_block_init (&vd, &vb);
+
+        ogg_stream_init (&os, Random::getSystemRandom().nextInt());
+
+        ogg_packet header, header_comm, header_code;
+        vorbis_analysis_headerout (&vd, &vc, &header, &header_comm, &header_code);
+
+        ogg_stream_packetin (&os, &header);
+        ogg_stream_packetin (&os, &header_comm);
+        ogg_stream_packetin (&os, &header_code);
+
+        for (;;)
+        {
+            if (ogg_stream_flush (&os, &og) == 0)
+                break;
+
+            output->write (og.header, (size_t) og.header_len);
+            output->write (og.body,   (size_t) og.body_len);
         }
     }
 
-    ~OggWriter()
+    ~OggWriter() override
     {
-        using namespace OggVorbisNamespace;
-        if (ok)
-        {
-            // write a zero-length packet to show ogg that we're finished..
-            writeSamples (0);
+        // write a zero-length packet to show ogg that we're finished
+        writeSamples (0);
 
-            ogg_stream_clear (&os);
-            vorbis_block_clear (&vb);
-            vorbis_dsp_clear (&vd);
-            vorbis_comment_clear (&vc);
-
-            vorbis_info_clear (&vi);
-            output->flush();
-        }
-        else
-        {
-            vorbis_info_clear (&vi);
-            output = nullptr; // to stop the base class deleting this, as it needs to be returned
-                              // to the caller of createWriter()
-        }
+        ogg_stream_clear (&os);
+        vorbis_block_clear (&vb);
+        vorbis_dsp_clear (&vd);
+        vorbis_comment_clear (&vc);
+        output->flush();
     }
 
     //==============================================================================
     bool write (const int** samplesToWrite, int numSamples) override
     {
-        if (ok)
+        if (numSamples > 0)
         {
-            using namespace OggVorbisNamespace;
+            const double gain = 1.0 / 0x80000000u;
+            float** const vorbisBuffer = vorbis_analysis_buffer (&vd, numSamples);
 
-            if (numSamples > 0)
+            for (int i = (int) numChannels; --i >= 0;)
             {
-                const double gain = 1.0 / 0x80000000u;
-                float** const vorbisBuffer = vorbis_analysis_buffer (&vd, numSamples);
-
-                for (int i = (int) numChannels; --i >= 0;)
+                if (auto* dst = vorbisBuffer[i])
                 {
-                    float* const dst = vorbisBuffer[i];
-                    const int* const src = samplesToWrite [i];
-
-                    if (src != nullptr && dst != nullptr)
+                    if (const int* src = samplesToWrite [i])
                     {
                         for (int j = 0; j < numSamples; ++j)
                             dst[j] = (float) (src[j] * gain);
                     }
                 }
             }
-
-            writeSamples (numSamples);
         }
 
-        return ok;
+        writeSamples (numSamples);
+        return true;
     }
 
     void writeSamples (int numSamples)
     {
-        using namespace OggVorbisNamespace;
-
         vorbis_analysis_wrote (&vd, numSamples);
 
         while (vorbis_analysis_blockout (&vd, &vb) == 1)
         {
-            vorbis_analysis (&vb, 0);
+            vorbis_analysis (&vb, nullptr);
             vorbis_bitrate_addblock (&vb);
 
             while (vorbis_bitrate_flushpacket (&vd, &op))
@@ -412,24 +397,14 @@ public:
         }
     }
 
-    bool ok;
-
 private:
-    OggVorbisNamespace::ogg_stream_state os;
-    OggVorbisNamespace::ogg_page og;
-    OggVorbisNamespace::ogg_packet op;
-    OggVorbisNamespace::vorbis_info vi;
+    ogg_stream_state os;
+    ogg_page og;
+    ogg_packet op;
+    VorbisInfo vi;
     OggVorbisNamespace::vorbis_comment vc;
     OggVorbisNamespace::vorbis_dsp_state vd;
     OggVorbisNamespace::vorbis_block vb;
-
-    void addMetadata (const StringPairArray& metadata, const char* name, const char* vorbisName)
-    {
-        const String s (metadata [name]);
-
-        if (s.isNotEmpty())
-            vorbis_comment_add_tag (&vc, vorbisName, const_cast<char*> (s.toRawUTF8()));
-    }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OggWriter)
 };
@@ -446,26 +421,22 @@ OggVorbisAudioFormat::~OggVorbisAudioFormat()
 
 Array<int> OggVorbisAudioFormat::getPossibleSampleRates()
 {
-    const int rates[] = { 8000, 11025, 12000, 16000, 22050, 32000,
-                          44100, 48000, 88200, 96000, 176400, 192000 };
-
-    return Array<int> (rates, numElementsInArray (rates));
+    return { 8000, 11025, 12000, 16000, 22050, 32000,
+             44100, 48000, 88200, 96000, 176400, 192000 };
 }
 
 Array<int> OggVorbisAudioFormat::getPossibleBitDepths()
 {
-    const int depths[] = { 32 };
-
-    return Array<int> (depths, numElementsInArray (depths));
+    return { 32 };
 }
 
 bool OggVorbisAudioFormat::canDoStereo()    { return true; }
 bool OggVorbisAudioFormat::canDoMono()      { return true; }
 bool OggVorbisAudioFormat::isCompressed()   { return true; }
 
-AudioFormatReader* OggVorbisAudioFormat::createReaderFor (InputStream* in, const bool deleteStreamIfOpeningFails)
+AudioFormatReader* OggVorbisAudioFormat::createReaderFor (InputStream* in, bool deleteStreamIfOpeningFails)
 {
-    ScopedPointer<OggReader> r (new OggReader (in));
+    std::unique_ptr<OggReader> r (new OggReader (in));
 
     if (r->sampleRate > 0)
         return r.release();
@@ -476,44 +447,40 @@ AudioFormatReader* OggVorbisAudioFormat::createReaderFor (InputStream* in, const
     return nullptr;
 }
 
-AudioFormatWriter* OggVorbisAudioFormat::createWriterFor (OutputStream* out,
-                                                          double sampleRate,
-                                                          unsigned int numChannels,
-                                                          int bitsPerSample,
-                                                          const StringPairArray& metadataValues,
-                                                          int qualityOptionIndex)
+std::unique_ptr<AudioFormatWriter> OggVorbisAudioFormat::createWriterFor (std::unique_ptr<OutputStream>& streamToWriteTo,
+                                                                          const AudioFormatWriterOptions& options)
 {
-    ScopedPointer<OggWriter> w (new OggWriter (out, sampleRate, numChannels,
-                                               (unsigned int) bitsPerSample, qualityOptionIndex, metadataValues));
+    if (streamToWriteTo == nullptr)
+        return nullptr;
 
-    return w->ok ? w.release() : nullptr;
+    if (auto info = OggWriter::createVorbisInfo (options))
+        return std::make_unique<OggWriter> (std::exchange (streamToWriteTo, {}).release(), std::move (info), options);
+
+    return nullptr;
 }
 
 StringArray OggVorbisAudioFormat::getQualityOptions()
 {
-    static const char* options[] = { "64 kbps", "80 kbps", "96 kbps", "112 kbps", "128 kbps", "160 kbps",
-                                     "192 kbps", "224 kbps", "256 kbps", "320 kbps", "500 kbps", 0 };
-    return StringArray (options);
+    return { "64 kbps", "80 kbps", "96 kbps", "112 kbps", "128 kbps", "160 kbps",
+             "192 kbps", "224 kbps", "256 kbps", "320 kbps", "500 kbps" };
 }
 
 int OggVorbisAudioFormat::estimateOggFileQuality (const File& source)
 {
-    if (FileInputStream* const in = source.createInputStream())
+    if (auto in = source.createInputStream())
     {
-        ScopedPointer<AudioFormatReader> r (createReaderFor (in, true));
-
-        if (r != nullptr)
+        if (auto r = std::unique_ptr<AudioFormatReader> (createReaderFor (in.release(), true)))
         {
-            const double lengthSecs = r->lengthInSamples / r->sampleRate;
-            const int approxBitsPerSecond = (int) (source.getSize() * 8 / lengthSecs);
+            auto lengthSecs = (double) r->lengthInSamples / r->sampleRate;
+            auto approxBitsPerSecond = (int) ((double) source.getSize() * 8 / lengthSecs);
 
-            const StringArray qualities (getQualityOptions());
+            auto qualities = getQualityOptions();
             int bestIndex = 0;
             int bestDiff = 10000;
 
             for (int i = qualities.size(); --i >= 0;)
             {
-                const int diff = std::abs (qualities[i].getIntValue() - approxBitsPerSecond);
+                auto diff = std::abs (qualities[i].getIntValue() - approxBitsPerSecond);
 
                 if (diff < bestDiff)
                 {
@@ -529,4 +496,35 @@ int OggVorbisAudioFormat::estimateOggFileQuality (const File& source)
     return 0;
 }
 
+//==============================================================================
+#if JUCE_UNIT_TESTS
+
+struct OggVorbisAudioFormatTests final : public UnitTest
+{
+    OggVorbisAudioFormatTests()  : UnitTest ("Ogg Vorbis audio format tests", UnitTestCategories::audio) {}
+
+    void runTest() override
+    {
+        OggVorbisAudioFormat format;
+
+        beginTest ("Rejected writer options leave the stream with the caller");
+        {
+            MemoryBlock block;
+            std::unique_ptr<OutputStream> out = std::make_unique<MemoryOutputStream> (block, false);
+
+            auto writer = format.createWriterFor (out, AudioFormatWriterOptions{}.withSampleRate (44100)
+                                                                                 .withNumChannels (0)
+                                                                                 .withBitsPerSample (32));
+            expect (writer == nullptr);
+            expect (out != nullptr);
+        }
+    }
+};
+
+static const OggVorbisAudioFormatTests oggVorbisAudioFormatTests;
+
 #endif
+
+#endif
+
+} // namespace juce

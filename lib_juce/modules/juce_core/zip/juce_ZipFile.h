@@ -1,34 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the juce_core module of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission to use, copy, modify, and/or distribute this software for any purpose with
-   or without fee is hereby granted, provided that the above copyright notice and this
-   permission notice appear in all copies.
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD
-   TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN
-   NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-   DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
-   IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   ------------------------------------------------------------------------------
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   NOTE! This permissive ISC license applies ONLY to files within the juce_core module!
-   All other JUCE modules are covered by a dual GPL/commercial license, so if you are
-   using any other modules, be sure to check that you also comply with their license.
+   Or:
 
-   For more details, visit www.juce.com
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_ZIPFILE_H_INCLUDED
-#define JUCE_ZIPFILE_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -36,6 +41,8 @@
 
     This can enumerate the items in a ZIP file and can create suitable stream objects
     to read each one.
+
+    @tags{Core}
 */
 class JUCE_API  ZipFile
 {
@@ -43,26 +50,35 @@ public:
     /** Creates a ZipFile to read a specific file. */
     explicit ZipFile (const File& file);
 
+    /** Creates a ZipFile for the given stream. */
+    explicit ZipFile (std::unique_ptr<InputStream> inputStream);
+
+    /** Creates a ZipFile for the given input source. */
+    explicit ZipFile (std::unique_ptr<InputSource> inputSource);
+
+    /** Creates a ZipFile for the given stream.
+
+        The stream will not be owned or deleted by this class - if you want the ZipFile to
+        manage the stream's lifetime, use the constructor that takes a unique_ptr argument.
+    */
+    explicit ZipFile (InputStream& inputStream);
+
     //==============================================================================
-    /** Creates a ZipFile for a given stream.
+    /** @deprecated
 
         @param inputStream                  the stream to read from
         @param deleteStreamWhenDestroyed    if set to true, the object passed-in
                                             will be deleted when this ZipFile object is deleted
     */
+    [[deprecated ("Prefer the overload that takes a unique_ptr, or the overload that takes a reference")]]
     ZipFile (InputStream* inputStream, bool deleteStreamWhenDestroyed);
 
-    /** Creates a ZipFile for a given stream.
-        The stream will not be owned or deleted by this class - if you want the ZipFile to
-        manage the stream's lifetime, use the other constructor.
-    */
-    explicit ZipFile (InputStream& inputStream);
-
-    /** Creates a ZipFile for an input source.
+    /** @deprecated
 
         The inputSource object will be owned by the zip file, which will delete
         it later when not needed.
     */
+    [[deprecated ("Prefer the overload that takes a unique_ptr")]]
     explicit ZipFile (InputSource* inputSource);
 
     /** Destructor. */
@@ -80,10 +96,19 @@ public:
         String filename;
 
         /** The file's original size. */
-        unsigned int uncompressedSize;
+        int64 uncompressedSize;
 
         /** The last time the file was modified. */
         Time fileTime;
+
+        /** True if the zip entry is a symbolic link. */
+        bool isSymbolicLink;
+
+        /** Platform specific data. Depending on how the zip file was created this
+            may contain macOS and Linux file types, permissions and
+            setuid/setgid/sticky bits.
+        */
+        uint32 externalFileAttributes;
     };
 
     //==============================================================================
@@ -91,7 +116,7 @@ public:
     int getNumEntries() const noexcept;
 
     /** Returns a structure that describes one of the entries in the zip file.
-        This may return zero if the index is out of range.
+        This may return a nullptr if the index is out of range.
         @see ZipFile::ZipEntry
     */
     const ZipEntry* getEntry (int index) const noexcept;
@@ -102,7 +127,7 @@ public:
 
         @see ZipFile::ZipEntry
     */
-    int getIndexOfFileName (const String& fileName) const noexcept;
+    int getIndexOfFileName (const String& fileName, bool ignoreCase = false) const noexcept;
 
     /** Returns a structure that describes one of the entries in the zip file.
 
@@ -111,7 +136,7 @@ public:
 
         @see ZipFile::ZipEntry
     */
-    const ZipEntry* getEntry (const String& fileName) const noexcept;
+    const ZipEntry* getEntry (const String& fileName, bool ignoreCase = false) const noexcept;
 
     /** Sorts the list of entries, based on the filename. */
     void sortEntriesByFilename();
@@ -120,7 +145,7 @@ public:
     /** Creates a stream that can read from one of the zip file's entries.
 
         The stream that is returned must be deleted by the caller (and
-        zero might be returned if a stream can't be opened for some reason).
+        a nullptr might be returned if a stream can't be opened for some reason).
 
         The stream must not be used after the ZipFile object that created
         has been deleted.
@@ -135,7 +160,7 @@ public:
     /** Creates a stream that can read from one of the zip file's entries.
 
         The stream that is returned must be deleted by the caller (and
-        zero might be returned if a stream can't be opened for some reason).
+        a nullptr might be returned if a stream can't be opened for some reason).
 
         The stream must not be used after the ZipFile object that created
         has been deleted.
@@ -153,9 +178,17 @@ public:
         This will expand all the entries into a target directory. The relative
         paths of the entries are used.
 
+        Extraction stops at the first entry that fails, which includes an entry
+        whose path leads outside the target directory, a symbolic link whose
+        target does not stay inside the target directory, and an entry that
+        holds more data than the size recorded in the archive's central
+        directory. The sum of the entries' uncompressedSize fields is therefore
+        an upper bound on the disk space that this call can use.
+
         @param targetDirectory      the root folder to uncompress to
         @param shouldOverwriteFiles whether to overwrite existing files with similarly-named ones
         @returns success if the file is successfully unzipped
+        @see uncompressEntry
     */
     Result uncompressTo (const File& targetDirectory,
                          bool shouldOverwriteFiles = true);
@@ -164,6 +197,11 @@ public:
 
         This will expand the entry and write it in a target directory. The entry's path is used to
         determine which subfolder of the target should contain the new file.
+
+        The call fails if the entry's path leads outside the target directory, if the entry is a
+        symbolic link whose target does not stay inside the target directory, or if the entry
+        holds more data than the size recorded in the archive's central directory. If writing a
+        regular entry fails, the partially written file is removed.
 
         @param index                the index of the entry to uncompress - this must be a valid index
                                     between 0 and (getNumEntries() - 1).
@@ -175,24 +213,51 @@ public:
                             const File& targetDirectory,
                             bool shouldOverwriteFiles = true);
 
+    enum class OverwriteFiles { no, yes };
+    enum class FollowSymlinks { no, yes };
+
+    /** Uncompresses one of the entries from the zip file.
+
+        This will expand the entry and write it in a target directory. The entry's path is used to
+        determine which subfolder of the target should contain the new file.
+
+        The call fails if the entry's path leads outside the target directory, if the entry is a
+        symbolic link whose target does not stay inside the target directory, or if the entry
+        holds more data than the size recorded in the archive's central directory. If writing a
+        regular entry fails, the partially written file is removed.
+
+        @param index                the index of the entry to uncompress - this must be a valid index
+                                    between 0 and (getNumEntries() - 1).
+        @param targetDirectory      the root folder to uncompress into
+        @param overwriteFiles       whether to overwrite existing files with similarly-named ones
+        @param followSymlinks       whether to write an entry whose parent path leads outside the
+                                    target directory through a symbolic link. Links created from
+                                    the archive always resolve inside the target directory, so
+                                    this only matters for links that were already present there.
+        @returns success if all the files are successfully unzipped
+    */
+    Result uncompressEntry (int index,
+                            const File& targetDirectory,
+                            OverwriteFiles overwriteFiles,
+                            FollowSymlinks followSymlinks);
 
     //==============================================================================
     /** Used to create a new zip file.
 
         Create a ZipFile::Builder object, and call its addFile() method to add some files,
         then you can write it to a stream with write().
-
-        Currently this just stores the files with no compression.. That will be added
-        soon!
     */
-    class Builder
+    class JUCE_API  Builder
     {
     public:
+        /** Creates an empty builder object. */
         Builder();
+
+        /** Destructor. */
         ~Builder();
 
-        /** Adds a file while should be added to the archive.
-            The file isn't read immediately, all the files will be read later when the writeToStream()
+        /** Adds a file to the list of items which will be added to the archive.
+            The file isn't read immediately: the files will be read later when the writeToStream()
             method is called.
 
             The compressionLevel can be between 0 (no compression), and 9 (maximum compression).
@@ -202,7 +267,12 @@ public:
         void addFile (const File& fileToAdd, int compressionLevel,
                       const String& storedPathName = String());
 
-        /** Adds a file while should be added to the archive.
+        /** @deprecated */
+        [[deprecated ("Prefer the overload that takes a unique_ptr argument")]]
+        void addEntry (InputStream* streamToRead, int compressionLevel,
+                       const String& storedPathName, Time fileModificationTime);
+
+        /** Adds a stream to the list of items which will be added to the archive.
 
             @param streamToRead this stream isn't read immediately - a pointer to the stream is
                                 stored, then used later when the writeToStream() method is called, and
@@ -214,8 +284,10 @@ public:
             @param fileModificationTime the timestamp that will be stored as the last modification time
                                         of this entry
         */
-        void addEntry (InputStream* streamToRead, int compressionLevel,
-                       const String& storedPathName, Time fileModificationTime);
+        void addEntry (std::unique_ptr<InputStream> streamToRead,
+                       int compressionLevel,
+                       const String& storedPathName,
+                       Time fileModificationTime);
 
         /** Generates the zip file, writing it to the specified stream.
             If the progress parameter is non-null, it will be updated with an approximate
@@ -225,8 +297,7 @@ public:
 
         //==============================================================================
     private:
-        class Item;
-        friend struct ContainerDeletePolicy<Item>;
+        struct Item;
         OwnedArray<Item> items;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Builder)
@@ -234,24 +305,24 @@ public:
 
 private:
     //==============================================================================
-    class ZipInputStream;
-    class ZipEntryHolder;
-    friend class ZipInputStream;
-    friend class ZipEntryHolder;
+    explicit ZipFile (OptionalScopedPointer<InputStream>);
+
+    struct ZipInputStream;
+    struct ZipEntryHolder;
 
     OwnedArray<ZipEntryHolder> entries;
     CriticalSection lock;
-    InputStream* inputStream;
-    ScopedPointer<InputStream> streamToDelete;
-    ScopedPointer<InputSource> inputSource;
+    InputStream* inputStream = nullptr;
+    std::unique_ptr<InputStream> streamToDelete;
+    std::unique_ptr<InputSource> inputSource;
 
    #if JUCE_DEBUG
     struct OpenStreamCounter
     {
-        OpenStreamCounter() : numOpenStreams (0) {}
+        OpenStreamCounter() = default;
         ~OpenStreamCounter();
 
-        int numOpenStreams;
+        int numOpenStreams = 0;
     };
 
     OpenStreamCounter streamCounter;
@@ -262,4 +333,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZipFile)
 };
 
-#endif   // JUCE_ZIPFILE_H_INCLUDED
+} // namespace juce

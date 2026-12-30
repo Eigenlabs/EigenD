@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_RECTANGLELIST_H_INCLUDED
-#define JUCE_RECTANGLELIST_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -35,16 +44,18 @@
     adjacent rectangles.
 
     @see Rectangle
+
+    @tags{Graphics}
 */
 template <typename ValueType>
-class RectangleList
+class RectangleList  final
 {
 public:
-    typedef Rectangle<ValueType> RectangleType;
+    using RectangleType = Rectangle<ValueType>;
 
     //==============================================================================
     /** Creates an empty RectangleList */
-    RectangleList() noexcept {}
+    RectangleList() = default;
 
     /** Creates a copy of another list */
     RectangleList (const RectangleList& other)  : rects (other.rects)
@@ -52,7 +63,7 @@ public:
     }
 
     /** Creates a list containing just one rectangle. */
-    RectangleList (const RectangleType& rect)
+    RectangleList (RectangleType rect)
     {
         addWithoutMerging (rect);
     }
@@ -64,22 +75,22 @@ public:
         return *this;
     }
 
-   #if JUCE_COMPILER_SUPPORTS_MOVE_SEMANTICS
+    /** Move constructor */
     RectangleList (RectangleList&& other) noexcept
-        : rects (static_cast<Array<RectangleType>&&> (other.rects))
+        : rects (std::move (other.rects))
     {
     }
 
+    /** Move assignment operator */
     RectangleList& operator= (RectangleList&& other) noexcept
     {
-        rects = static_cast<Array<RectangleType>&&> (other.rects);
+        rects = std::move (other.rects);
         return *this;
     }
-   #endif
 
     //==============================================================================
     /** Returns true if the region is empty. */
-    bool isEmpty() const noexcept                               { return rects.size() == 0; }
+    bool isEmpty() const noexcept                               { return rects.isEmpty(); }
 
     /** Returns the number of rectangles in the list. */
     int getNumRectangles() const noexcept                       { return rects.size(); }
@@ -105,13 +116,13 @@ public:
         The rectangle can have any size and may be empty, but if it's floating point
         then it's expected to not contain any INF values.
     */
-    void add (const RectangleType& rect)
+    void add (RectangleType rect)
     {
         jassert (rect.isFinite()); // You must provide a valid rectangle to this method!
 
         if (! rect.isEmpty())
         {
-            if (rects.size() == 0)
+            if (isEmpty())
             {
                 rects.add (rect);
             }
@@ -121,7 +132,7 @@ public:
 
                 for (int j = rects.size(); --j >= 0;)
                 {
-                    RectangleType& ourRect = rects.getReference (j);
+                    auto& ourRect = rects.getReference (j);
 
                     if (rect.intersects (ourRect))
                     {
@@ -132,19 +143,17 @@ public:
                     }
                 }
 
-                if (anyOverlaps && rects.size() > 0)
+                if (anyOverlaps && ! isEmpty())
                 {
                     RectangleList r (rect);
 
-                    for (int i = rects.size(); --i >= 0;)
+                    for (auto& ourRect : rects)
                     {
-                        const RectangleType& ourRect = rects.getReference (i);
-
                         if (rect.intersects (ourRect))
                         {
                             r.subtract (ourRect);
 
-                            if (r.rects.size() == 0)
+                            if (r.isEmpty())
                                 return;
                         }
                     }
@@ -177,7 +186,7 @@ public:
         The rectangle can have any size and may be empty, but if it's floating point
         then it's expected to not contain any INF values.
     */
-    void addWithoutMerging (const RectangleType& rect)
+    void addWithoutMerging (RectangleType rect)
     {
         jassert (rect.isFinite()); // You must provide a valid rectangle to this method!
 
@@ -192,8 +201,8 @@ public:
     */
     void add (const RectangleList& other)
     {
-        for (const RectangleType* r = other.begin(), * const e = other.end(); r != e; ++r)
-            add (*r);
+        for (auto& r : other)
+            add (r);
     }
 
     /** Removes a rectangular region from the list.
@@ -201,87 +210,12 @@ public:
         Any rectangles in the list which overlap this will be clipped and subdivided
         if necessary.
     */
-    void subtract (const RectangleType& rect)
+    void subtract (const RectangleType rect)
     {
-        const int originalNumRects = rects.size();
+        if (rects.isEmpty())
+            return;
 
-        if (originalNumRects > 0)
-        {
-            const ValueType x1 = rect.getX();
-            const ValueType y1 = rect.getY();
-            const ValueType x2 = x1 + rect.getWidth();
-            const ValueType y2 = y1 + rect.getHeight();
-
-            for (int i = getNumRectangles(); --i >= 0;)
-            {
-                RectangleType& r = rects.getReference (i);
-
-                const ValueType rx1 = r.getX();
-                const ValueType ry1 = r.getY();
-                const ValueType rx2 = rx1 + r.getWidth();
-                const ValueType ry2 = ry1 + r.getHeight();
-
-                if (! (x2 <= rx1 || x1 >= rx2 || y2 <= ry1 || y1 >= ry2))
-                {
-                    if (x1 > rx1 && x1 < rx2)
-                    {
-                        if (y1 <= ry1 && y2 >= ry2 && x2 >= rx2)
-                        {
-                            r.setWidth (x1 - rx1);
-                        }
-                        else
-                        {
-                            r.setX (x1);
-                            r.setWidth (rx2 - x1);
-
-                            rects.insert (++i, RectangleType (rx1, ry1, x1 - rx1,  ry2 - ry1));
-                            ++i;
-                        }
-                    }
-                    else if (x2 > rx1 && x2 < rx2)
-                    {
-                        r.setX (x2);
-                        r.setWidth (rx2 - x2);
-
-                        if (y1 > ry1 || y2 < ry2 || x1 > rx1)
-                        {
-                            rects.insert (++i, RectangleType (rx1, ry1, x2 - rx1,  ry2 - ry1));
-                            ++i;
-                        }
-                    }
-                    else if (y1 > ry1 && y1 < ry2)
-                    {
-                        if (x1 <= rx1 && x2 >= rx2 && y2 >= ry2)
-                        {
-                            r.setHeight (y1 - ry1);
-                        }
-                        else
-                        {
-                            r.setY (y1);
-                            r.setHeight (ry2 - y1);
-
-                            rects.insert (++i, RectangleType (rx1, ry1, rx2 - rx1, y1 - ry1));
-                            ++i;
-                        }
-                    }
-                    else if (y2 > ry1 && y2 < ry2)
-                    {
-                        r.setY (y2);
-                        r.setHeight (ry2 - y2);
-
-                        if (x1 > rx1 || x2 < rx2 || y1 > ry1)
-                        {
-                            rects.insert (++i, RectangleType (rx1, ry1, rx2 - rx1, y2 - ry1));
-                            ++i;
-                        }
-                    }
-                    else
-                    {
-                        rects.remove (i);
-                    }
-                }
-            }
-        }
+        modifyWithExactEdges ([&] (auto& rectList) { subtract (rectList, rect); });
     }
 
     /** Removes all areas in another RectangleList from this one.
@@ -293,10 +227,15 @@ public:
     */
     bool subtract (const RectangleList& otherList)
     {
-        for (int i = otherList.rects.size(); --i >= 0 && rects.size() > 0;)
-            subtract (otherList.rects.getReference (i));
+        for (auto& r : otherList)
+        {
+            if (isEmpty())
+                return false;
 
-        return rects.size() > 0;
+            subtract (r);
+        }
+
+        return ! isEmpty();
     }
 
     /** Removes any areas of the region that lie outside a given rectangle.
@@ -308,7 +247,7 @@ public:
 
         @see getIntersectionWith
     */
-    bool clipTo (const RectangleType& rect)
+    bool clipTo (RectangleType rect)
     {
         jassert (rect.isFinite()); // You must provide a valid rectangle to this method!
 
@@ -322,7 +261,7 @@ public:
         {
             for (int i = rects.size(); --i >= 0;)
             {
-                RectangleType& r = rects.getReference (i);
+                auto& r = rects.getReference (i);
 
                 if (! rect.intersectRectangle (r))
                     rects.remove (i);
@@ -346,18 +285,16 @@ public:
     template <typename OtherValueType>
     bool clipTo (const RectangleList<OtherValueType>& other)
     {
-        if (rects.size() == 0)
+        if (isEmpty())
             return false;
 
         RectangleList result;
 
-        for (int j = 0; j < rects.size(); ++j)
+        for (auto& rect : rects)
         {
-            const RectangleType& rect = rects.getReference (j);
-
-            for (const Rectangle<OtherValueType>* r = other.begin(), * const e = other.end(); r != e; ++r)
+            for (auto& r : other)
             {
-                RectangleType clipped (r->template toType<ValueType>());
+                auto clipped = r.template toType<ValueType>();
 
                 if (rect.intersectRectangle (clipped))
                     result.rects.add (clipped);
@@ -377,24 +314,18 @@ public:
 
         @see clipTo
     */
-    bool getIntersectionWith (const RectangleType& rect, RectangleList& destRegion) const
+    bool getIntersectionWith (RectangleType rect, RectangleList& destRegion) const
     {
         jassert (rect.isFinite()); // You must provide a valid rectangle to this method!
 
         destRegion.clear();
 
         if (! rect.isEmpty())
-        {
-            for (int i = rects.size(); --i >= 0;)
-            {
-                RectangleType r (rects.getReference (i));
-
+            for (auto r : rects)
                 if (rect.intersectRectangle (r))
                     destRegion.rects.add (r);
-            }
-        }
 
-        return destRegion.rects.size() > 0;
+        return ! destRegion.isEmpty();
     }
 
     /** Swaps the contents of this and another list.
@@ -413,8 +344,8 @@ public:
     */
     bool containsPoint (Point<ValueType> point) const noexcept
     {
-        for (const RectangleType* r = rects.begin(), * const e = rects.end(); r != e; ++r)
-            if (r->contains (point))
+        for (auto& r : rects)
+            if (r.contains (point))
                 return true;
 
         return false;
@@ -434,21 +365,21 @@ public:
                     defined by this object
         @see intersectsRectangle, containsPoint
     */
-    bool containsRectangle (const RectangleType& rectangleToCheck) const
+    bool containsRectangle (RectangleType rectangleToCheck) const
     {
         if (rects.size() > 1)
         {
             RectangleList r (rectangleToCheck);
 
-            for (int i = rects.size(); --i >= 0;)
+            for (auto& rect : rects)
             {
-                r.subtract (rects.getReference (i));
+                r.subtract (rect);
 
-                if (r.rects.size() == 0)
+                if (r.isEmpty())
                     return true;
             }
         }
-        else if (rects.size() > 0)
+        else if (! isEmpty())
         {
             return rects.getReference (0).contains (rectangleToCheck);
         }
@@ -462,23 +393,22 @@ public:
                     defined by this object
         @see containsRectangle
     */
-    bool intersectsRectangle (const RectangleType& rectangleToCheck) const noexcept
+    bool intersectsRectangle (RectangleType rectangleToCheck) const noexcept
     {
-        for (const RectangleType* r = rects.begin(), * const e = rects.end(); r != e; ++r)
-            if (r->intersects (rectangleToCheck))
+        for (auto& r : rects)
+            if (r.intersects (rectangleToCheck))
                 return true;
 
         return false;
     }
 
     /** Checks whether this region intersects any part of another one.
-
         @see intersectsRectangle
     */
     bool intersects (const RectangleList& other) const noexcept
     {
-        for (const RectangleType* r = rects.begin(), * const e = rects.end(); r != e; ++r)
-            if (other.intersectsRectangle (*r))
+        for (auto& r : rects)
+            if (other.intersectsRectangle (r))
                 return true;
 
         return false;
@@ -488,24 +418,22 @@ public:
     /** Returns the smallest rectangle that can enclose the whole of this region. */
     RectangleType getBounds() const noexcept
     {
-        if (rects.size() <= 1)
-        {
-            if (rects.size() == 0)
-                return RectangleType();
+        if (isEmpty())
+            return {};
 
-            return rects.getReference (0);
-        }
+        auto& r = rects.getReference (0);
 
-        const RectangleType& r = rects.getReference (0);
+        if (rects.size() == 1)
+            return r;
 
-        ValueType minX = r.getX();
-        ValueType minY = r.getY();
-        ValueType maxX = minX + r.getWidth();
-        ValueType maxY = minY + r.getHeight();
+        auto minX = r.getX();
+        auto minY = r.getY();
+        auto maxX = minX + r.getWidth();
+        auto maxY = minY + r.getHeight();
 
         for (int i = rects.size(); --i > 0;)
         {
-            const RectangleType& r2 = rects.getReference (i);
+            auto& r2 = rects.getReference (i);
 
             minX = jmin (minX, r2.getX());
             minY = jmin (minY, r2.getY());
@@ -513,91 +441,28 @@ public:
             maxY = jmax (maxY, r2.getBottom());
         }
 
-        return RectangleType (minX, minY, maxX - minX, maxY - minY);
+        return { minX, minY, maxX - minX, maxY - minY };
     }
 
-    /** Optimises the list into a minimum number of constituent rectangles.
+    /** Simplifies the list by splitting and merging adjacent rectangles.
 
-        This will try to combine any adjacent rectangles into larger ones where
-        possible, to simplify lists that might have been fragmented by repeated
-        add/subtract calls.
+        This will try to combine adjacent rectangles into larger ones where possible,
+        to simplify lists that might have been fragmented by repeated add/subtract
+        calls.
     */
     void consolidate()
     {
-        for (int i = 0; i < getNumRectangles() - 1; ++i)
-        {
-            RectangleType& r = rects.getReference (i);
-            const ValueType rx1 = r.getX();
-            const ValueType ry1 = r.getY();
-            const ValueType rx2 = rx1 + r.getWidth();
-            const ValueType ry2 = ry1 + r.getHeight();
+        if (rects.size() < 2)
+            return;
 
-            for (int j = rects.size(); --j > i;)
-            {
-                RectangleType& r2 = rects.getReference (j);
-                const ValueType jrx1 = r2.getX();
-                const ValueType jry1 = r2.getY();
-                const ValueType jrx2 = jrx1 + r2.getWidth();
-                const ValueType jry2 = jry1 + r2.getHeight();
-
-                // if the vertical edges of any blocks are touching and their horizontals don't
-                // line up, split them horizontally..
-                if (jrx1 == rx2 || jrx2 == rx1)
-                {
-                    if (jry1 > ry1 && jry1 < ry2)
-                    {
-                        r.setHeight (jry1 - ry1);
-                        rects.add (RectangleType (rx1, jry1, rx2 - rx1, ry2 - jry1));
-                        i = -1;
-                        break;
-                    }
-
-                    if (jry2 > ry1 && jry2 < ry2)
-                    {
-                        r.setHeight (jry2 - ry1);
-                        rects.add (RectangleType (rx1, jry2, rx2 - rx1, ry2 - jry2));
-                        i = -1;
-                        break;
-                    }
-                    else if (ry1 > jry1 && ry1 < jry2)
-                    {
-                        r2.setHeight (ry1 - jry1);
-                        rects.add (RectangleType (jrx1, ry1, jrx2 - jrx1, jry2 - ry1));
-                        i = -1;
-                        break;
-                    }
-                    else if (ry2 > jry1 && ry2 < jry2)
-                    {
-                        r2.setHeight (ry2 - jry1);
-                        rects.add (RectangleType (jrx1, ry2, jrx2 - jrx1, jry2 - ry2));
-                        i = -1;
-                        break;
-                    }
-                }
-            }
-        }
-
-        for (int i = 0; i < rects.size() - 1; ++i)
-        {
-            RectangleType& r = rects.getReference (i);
-
-            for (int j = rects.size(); --j > i;)
-            {
-                if (r.enlargeIfAdjacent (rects.getReference (j)))
-                {
-                    rects.remove (j);
-                    i = -1;
-                    break;
-                }
-            }
-        }
+        modifyWithExactEdges ([&] (auto& rectList) { consolidate (rectList); });
     }
 
     /** Adds an x and y value to all the coordinates. */
     void offsetAll (Point<ValueType> offset) noexcept
     {
-        for (RectangleType* r = rects.begin(), * const e = rects.end(); r != e; ++r)
-            *r += offset;
+        for (auto& r : rects)
+            r += offset;
     }
 
     /** Adds an x and y value to all the coordinates. */
@@ -610,8 +475,8 @@ public:
     template <typename ScaleType>
     void scaleAll (ScaleType scaleFactor) noexcept
     {
-        for (RectangleType* r = rects.begin(), * const e = rects.end(); r != e; ++r)
-            *r *= scaleFactor;
+        for (auto& r : rects)
+            r *= scaleFactor;
     }
 
     /** Applies a transform to all the rectangles.
@@ -620,8 +485,8 @@ public:
     */
     void transformAll (const AffineTransform& transform) noexcept
     {
-        for (RectangleType* r = rects.begin(), * const e = rects.end(); r != e; ++r)
-            *r = r->transformedBy (transform);
+        for (auto& r : rects)
+            r = r.transformedBy (transform);
     }
 
     //==============================================================================
@@ -630,8 +495,8 @@ public:
     {
         Path p;
 
-        for (int i = 0; i < rects.size(); ++i)
-            p.addRectangle (rects.getReference (i));
+        for (auto& r : rects)
+            p.addRectangle (r);
 
         return p;
     }
@@ -654,9 +519,231 @@ public:
     }
 
 private:
+    using PointType = Point<ValueType>;
+
+    struct AABB
+    {
+        AABB() = default;
+        AABB (const RectangleType& r) : tl (r.getTopLeft()), br (r.getBottomRight()) {}
+        AABB (PointType a, PointType b) : tl (a), br (b) {}
+        operator RectangleType() const { return RectangleType { tl, br }; }
+
+        bool completelyOutside (const AABB& other) const
+        {
+            return other.br.x <= tl.x || br.x <= other.tl.x || other.br.y <= tl.y || br.y <= other.tl.y;
+        }
+
+        PointType tl, br;
+    };
+
+    // Selects the axis that a single pass over the list modifies (major) and the one it
+    // leaves unchanged (minor), so the same code can be run once per axis.
+    struct Fields
+    {
+        ValueType PointType::* major;
+        ValueType PointType::* minor;
+    };
+
+    // Floating-point lists are edited as pairs of corners, so that moving an edge copies a
+    // coordinate rather than computing a width or height that may round to a different edge.
+    template <typename Fn>
+    void modifyWithExactEdges (Fn&& fn)
+    {
+        if constexpr (std::is_floating_point_v<ValueType>)
+        {
+            Array<AABB> alternativeRepresentation;
+            alternativeRepresentation.resize (rects.size());
+            std::copy (rects.begin(), rects.end(), alternativeRepresentation.begin());
+
+            fn (alternativeRepresentation);
+
+            rects.resize (alternativeRepresentation.size());
+            std::copy (alternativeRepresentation.begin(), alternativeRepresentation.end(), rects.begin());
+        }
+        else
+        {
+            fn (rects);
+        }
+    }
+
+    static PointType getTL (const AABB& aabb)
+    {
+        return aabb.tl;
+    }
+
+    static PointType getBR (const AABB& aabb)
+    {
+        return aabb.br;
+    }
+
+    static PointType getTL (const RectangleType& r)
+    {
+        return r.getTopLeft();
+    }
+
+    static PointType getBR (const RectangleType& r)
+    {
+        return r.getBottomRight();
+    }
+
+    template <typename Rect>
+    static void subtract (Array<Rect>& rectList, RectangleType rect)
+    {
+        jassert (! rectList.isEmpty());
+
+        const AABB rAABB { getTL (rect), getBR (rect) };
+
+        for (int i = rectList.size(); --i >= 0;)
+        {
+            auto& iRef = rectList.getReference (i);
+            const AABB iAABB { getTL (iRef), getBR (iRef) };
+
+            if (iAABB.completelyOutside (rAABB))
+                continue;
+
+            std::invoke ([&]
+            {
+                // For each rectangle in the list, we check for an overlap with the parameter rect
+                // and subdivide the list rectangles as necessary.
+                // The checks for each list rectangle happen in two stages, treating first the X
+                // then the Y axis as the 'major' axis. The terms 'major' and 'minor' are somewhat
+                // arbitrary. Essentially, in each pass, the rectangles in the list are only
+                // modified and/or subdivided on the major axis, without changing any minor axis
+                // coordinates. Subdividing an overlapping rect in this way may produce new rects
+                // that still overlap with the parameter rect. However, those will get cleaned up
+                // on the subsequent pass, where the major/minor axes are swapped.
+
+                for (const auto& fields : { Fields { &PointType::x, &PointType::y },
+                                            Fields { &PointType::y, &PointType::x } })
+                {
+                    const auto replaceMajor = [&] (auto modified, const auto& replacement)
+                    {
+                        modified.*(fields.major) = replacement.*(fields.major);
+                        return modified;
+                    };
+
+                    const auto insert = [&] (const PointType& rAABBpt)
+                    {
+                        rectList.insert (++i, { iAABB.tl, replaceMajor (iAABB.br, rAABBpt) });
+                        ++i;
+                    };
+
+                    if (   iAABB.tl.*(fields.major) < rAABB.tl.*(fields.major)
+                        && rAABB.tl.*(fields.major) < iAABB.br.*(fields.major))
+                    {
+                        if (   rAABB.tl.*(fields.minor) <= iAABB.tl.*(fields.minor)
+                            && iAABB.br.*(fields.minor) <= rAABB.br.*(fields.minor)
+                            && iAABB.br.*(fields.major) <= rAABB.br.*(fields.major))
+                        {
+                            iRef = { iAABB.tl, replaceMajor (iAABB.br, rAABB.tl) };
+                        }
+                        else
+                        {
+                            iRef = { replaceMajor (iAABB.tl, rAABB.tl), iAABB.br };
+                            insert (rAABB.tl);
+                        }
+
+                        return;
+                    }
+
+                    if (   iAABB.tl.*(fields.major) < rAABB.br.*(fields.major)
+                        && rAABB.br.*(fields.major) < iAABB.br.*(fields.major))
+                    {
+                        iRef = { replaceMajor (iAABB.tl, rAABB.br), iAABB.br };
+
+                        if (   iAABB.tl.*(fields.minor) < rAABB.tl.*(fields.minor)
+                            || rAABB.br.*(fields.minor) < iAABB.br.*(fields.minor)
+                            || iAABB.tl.*(fields.major) < rAABB.tl.*(fields.major))
+                        {
+                            insert (rAABB.br);
+                        }
+
+                        return;
+                    }
+                }
+
+                rectList.remove (i);
+            });
+        }
+    }
+
+    // The equivalent of Rectangle::enlargeIfAdjacent, operating on corners rather than sizes.
+    static std::optional<AABB> mergeIfAdjacent (const AABB& a, const AABB& b)
+    {
+        for (const auto& fields : { Fields { &PointType::x, &PointType::y },
+                                    Fields { &PointType::y, &PointType::x } })
+        {
+            if (   exactlyEqual (a.tl.*(fields.minor), b.tl.*(fields.minor))
+                && exactlyEqual (a.br.*(fields.minor), b.br.*(fields.minor))
+                && a.tl.*(fields.major) <= b.br.*(fields.major)
+                && b.tl.*(fields.major) <= a.br.*(fields.major))
+            {
+                auto merged = a;
+                merged.tl.*(fields.major) = jmin (a.tl.*(fields.major), b.tl.*(fields.major));
+                merged.br.*(fields.major) = jmax (a.br.*(fields.major), b.br.*(fields.major));
+                return merged;
+            }
+        }
+
+        return {};
+    }
+
+    template <typename Rect>
+    static void consolidate (Array<Rect>& rectList)
+    {
+        // Where the vertical edges of two rectangles touch but their horizontal edges don't line
+        // up, split them horizontally so that the merging pass below can combine them.
+        for (int i = 0; i < rectList.size() - 1; ++i)
+        {
+            const AABB r { getTL (rectList.getReference (i)), getBR (rectList.getReference (i)) };
+
+            for (int j = rectList.size(); --j > i;)
+            {
+                const AABB r2 { getTL (rectList.getReference (j)), getBR (rectList.getReference (j)) };
+
+                if (! (exactlyEqual (r2.tl.x, r.br.x) || exactlyEqual (r2.br.x, r.tl.x)))
+                    continue;
+
+                const auto splitIfInside = [&] (int index, const AABB& aabb, ValueType y)
+                {
+                    if (! (aabb.tl.y < y && y < aabb.br.y))
+                        return false;
+
+                    rectList.getReference (index) = { aabb.tl, PointType { aabb.br.x, y } };
+                    rectList.add ({ PointType { aabb.tl.x, y }, aabb.br });
+                    return true;
+                };
+
+                if (   splitIfInside (i, r, r2.tl.y) || splitIfInside (i, r, r2.br.y)
+                    || splitIfInside (j, r2, r.tl.y) || splitIfInside (j, r2, r.br.y))
+                {
+                    i = -1;
+                    break;
+                }
+            }
+        }
+
+        for (int i = 0; i < rectList.size() - 1; ++i)
+        {
+            auto& r = rectList.getReference (i);
+
+            for (int j = rectList.size(); --j > i;)
+            {
+                const auto& r2 = rectList.getReference (j);
+
+                if (const auto merged = mergeIfAdjacent ({ getTL (r), getBR (r) }, { getTL (r2), getBR (r2) }))
+                {
+                    r = *merged;
+                    rectList.remove (j);
+                    i = -1;
+                    break;
+                }
+            }
+        }
+    }
+
     //==============================================================================
     Array<RectangleType> rects;
 };
 
-
-#endif   // JUCE_RECTANGLELIST_H_INCLUDED
+} // namespace juce

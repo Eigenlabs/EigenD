@@ -1,30 +1,39 @@
 /*
   ==============================================================================
 
-   This file is part of the JUCE library.
-   Copyright (c) 2015 - ROLI Ltd.
+   This file is part of the JUCE framework.
+   Copyright (c) Raw Material Software Limited
 
-   Permission is granted to use this software under the terms of either:
-   a) the GPL v2 (or any later version)
-   b) the Affero GPL v3
+   JUCE is an open source framework subject to commercial or open source
+   licensing.
 
-   Details of these licenses can be found at: www.gnu.org/licenses
+   By downloading, installing, or using the JUCE framework, or combining the
+   JUCE framework with any other source code, object code, content or any other
+   copyrightable work, you agree to the terms of the JUCE End User Licence
+   Agreement, and all incorporated terms including the JUCE Privacy Policy and
+   the JUCE Website Terms of Service, as applicable, which will bind you. If you
+   do not agree to the terms of these agreements, we will not license the JUCE
+   framework to you, and you must discontinue the installation or download
+   process and cease use of the JUCE framework.
 
-   JUCE is distributed in the hope that it will be useful, but WITHOUT ANY
-   WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-   A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+   JUCE End User Licence Agreement: https://juce.com/legal/juce-9-licence/
+   JUCE Privacy Policy: https://juce.com/juce-privacy-policy
+   JUCE Website Terms of Service: https://juce.com/juce-website-terms-of-service/
 
-   ------------------------------------------------------------------------------
+   Or:
 
-   To release a closed-source product which uses JUCE, commercial licenses are
-   available: visit www.juce.com for more information.
+   You may also use this code under the terms of the AGPLv3:
+   https://www.gnu.org/licenses/agpl-3.0.en.html
+
+   THE JUCE FRAMEWORK IS PROVIDED "AS IS" WITHOUT ANY WARRANTY, AND ALL
+   WARRANTIES, WHETHER EXPRESSED OR IMPLIED, INCLUDING WARRANTY OF
+   MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE, ARE DISCLAIMED.
 
   ==============================================================================
 */
 
-#ifndef JUCE_MODIFIERKEYS_H_INCLUDED
-#define JUCE_MODIFIERKEYS_H_INCLUDED
-
+namespace juce
+{
 
 //==============================================================================
 /**
@@ -34,13 +43,15 @@
     the state of keys such as shift, control, alt, etc.
 
     @see KeyPress, MouseEvent::mods
+
+    @tags{GUI}
 */
 class JUCE_API  ModifierKeys
 {
 public:
     //==============================================================================
     /** Creates a ModifierKeys object with no flags set. */
-    ModifierKeys() noexcept;
+    ModifierKeys() = default;
 
     /** Creates a ModifierKeys object from a raw set of flags.
 
@@ -51,16 +62,16 @@ public:
     ModifierKeys (int flags) noexcept;
 
     /** Creates a copy of another object. */
-    ModifierKeys (const ModifierKeys& other) noexcept;
+    ModifierKeys (const ModifierKeys&) = default;
 
     /** Copies this object from another one. */
-    ModifierKeys& operator= (const ModifierKeys other) noexcept;
+    ModifierKeys& operator= (const ModifierKeys&) = default;
 
     //==============================================================================
     /** Checks whether the 'command' key flag is set (or 'ctrl' on Windows/Linux).
 
         This is a platform-agnostic way of checking for the operating system's
-        preferred command-key modifier - so on the Mac it tests for the Apple key, on
+        preferred command-key modifier - so on the Mac it tests for the cmd key, on
         Windows/Linux, it's actually checking for the CTRL key.
     */
     inline bool isCommandDown() const noexcept          { return testFlags (commandModifier); }
@@ -86,6 +97,10 @@ public:
     inline bool isRightButtonDown() const noexcept      { return testFlags (rightButtonModifier); }
 
     inline bool isMiddleButtonDown() const noexcept     { return testFlags (middleButtonModifier); }
+
+    inline bool isBackButtonDown() const noexcept       { return testFlags (backButtonModifier); }
+
+    inline bool isForwardButtonDown() const noexcept    { return testFlags (forwardButtonModifier); }
 
     /** Tests for any of the mouse-button flags. */
     inline bool isAnyMouseButtonDown() const noexcept   { return testFlags (allMouseButtonModifiers); }
@@ -133,7 +148,13 @@ public:
         /** Middle mouse button flag. */
         middleButtonModifier                    = 64,
 
-       #if JUCE_MAC
+        /* Back mouse button flag. Otherwise known as button 4. */
+        backButtonModifier                      = 128,
+
+        /* Forward mouse button flag. Otherwise known as button 5. */
+        forwardButtonModifier                   = 256,
+
+       #if JUCE_MAC || JUCE_IOS
         /** Command key flag - on windows this is the same as the CTRL key flag. */
         commandModifier                         = 8,
 
@@ -153,7 +174,11 @@ public:
         allKeyboardModifiers                    = shiftModifier | ctrlModifier | altModifier | commandModifier,
 
         /** Represents a combination of all the mouse buttons at once. */
-        allMouseButtonModifiers                 = leftButtonModifier | rightButtonModifier | middleButtonModifier,
+        allMouseButtonModifiers                 = leftButtonModifier
+                                                | rightButtonModifier
+                                                | middleButtonModifier
+                                                | backButtonModifier
+                                                | forwardButtonModifier,
 
         /** Represents a combination of all the alt, ctrl and command key modifiers. */
         ctrlAltCommandModifiers                 = ctrlModifier | altModifier | commandModifier
@@ -161,63 +186,49 @@ public:
 
     //==============================================================================
     /** Returns a copy of only the mouse-button flags */
-    ModifierKeys withOnlyMouseButtons() const noexcept                  { return ModifierKeys (flags & allMouseButtonModifiers); }
+    [[nodiscard]] ModifierKeys withOnlyMouseButtons() const noexcept                  { return ModifierKeys (flags & allMouseButtonModifiers); }
 
     /** Returns a copy of only the non-mouse flags */
-    ModifierKeys withoutMouseButtons() const noexcept                   { return ModifierKeys (flags & ~allMouseButtonModifiers); }
+    [[nodiscard]] ModifierKeys withoutMouseButtons() const noexcept                   { return ModifierKeys (flags & ~allMouseButtonModifiers); }
 
-    bool operator== (const ModifierKeys other) const noexcept           { return flags == other.flags; }
-    bool operator!= (const ModifierKeys other) const noexcept           { return flags != other.flags; }
+    bool operator== (const ModifierKeys other) const noexcept                          { return flags == other.flags; }
+    bool operator!= (const ModifierKeys other) const noexcept                          { return flags != other.flags; }
 
     //==============================================================================
     /** Returns the raw flags for direct testing. */
-    inline int getRawFlags() const noexcept                             { return flags; }
+    inline int getRawFlags() const noexcept                                            { return flags; }
 
-    ModifierKeys withoutFlags (int rawFlagsToClear) const noexcept      { return ModifierKeys (flags & ~rawFlagsToClear); }
-    ModifierKeys withFlags (int rawFlagsToSet) const noexcept           { return ModifierKeys (flags | rawFlagsToSet); }
+    [[nodiscard]] ModifierKeys withoutFlags (int rawFlagsToClear) const noexcept      { return ModifierKeys (flags & ~rawFlagsToClear); }
+    [[nodiscard]] ModifierKeys withFlags (int rawFlagsToSet) const noexcept           { return ModifierKeys (flags | rawFlagsToSet); }
 
     /** Tests a combination of flags and returns true if any of them are set. */
-    bool testFlags (int flagsToTest) const noexcept                     { return (flags & flagsToTest) != 0; }
+    bool testFlags (int flagsToTest) const noexcept                                    { return (flags & flagsToTest) != 0; }
 
     /** Returns the total number of mouse buttons that are down. */
     int getNumMouseButtonsDown() const noexcept;
 
     //==============================================================================
+    /** This object represents the last-known state of the keyboard and mouse buttons. */
+    static ModifierKeys currentModifiers;
+
     /** Creates a ModifierKeys object to represent the last-known state of the
         keyboard and mouse buttons.
 
-        @see getCurrentModifiersRealtime
-    */
-    static ModifierKeys getCurrentModifiers() noexcept;
+        This method is here for backwards compatibility and there's no need to call it anymore,
+        you should use the public currentModifiers member directly.
+     */
+    static ModifierKeys getCurrentModifiers() noexcept                                 { return currentModifiers; }
 
     /** Creates a ModifierKeys object to represent the current state of the
         keyboard and mouse buttons.
 
-        This isn't often needed and isn't recommended, but will actively check all the
-        mouse and key states rather than just returning their last-known state like
-        getCurrentModifiers() does.
-
-        This is only needed in special circumstances for up-to-date modifier information
-        at times when the app's event loop isn't running normally.
-
-        Another reason to avoid this method is that it's not stateless, and calling it may
-        update the value returned by getCurrentModifiers(), which could cause subtle changes
-        in the behaviour of some components.
+        This method is here for backwards compatibility and you should call ComponentPeer::getCurrentModifiersRealtime()
+        instead (which is what this method now does).
     */
     static ModifierKeys getCurrentModifiersRealtime() noexcept;
 
-
 private:
-    //==============================================================================
-    int flags;
-
-    friend class ComponentPeer;
-    friend class MouseInputSource;
-    friend class MouseInputSourceInternal;
-
-    static ModifierKeys currentModifiers;
-    static void updateCurrentModifiers() noexcept;
+    int flags = 0;
 };
 
-
-#endif   // JUCE_MODIFIERKEYS_H_INCLUDED
+} // namespace juce

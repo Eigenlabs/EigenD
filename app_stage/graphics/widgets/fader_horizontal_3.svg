@@ -13,7 +13,7 @@
 <svg version="1.1" id="Layer_1" xmlns:x="&ns_extend;" xmlns:i="&ns_ai;" xmlns:graph="&ns_graphs;"
 	 xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" width="10.999px"
 	 height="43.994px" viewBox="0 0 10.999 43.994" enable-background="new 0 0 10.999 43.994" xml:space="preserve">
-<switch>
+<g     >
 	<g i:extraneous="self">
 		<g>
 			<path fill-rule="evenodd" clip-rule="evenodd" d="M5.499,43.996C2.466,43.996,0,41.527,0,38.494V5.499C0,2.466,2.466,0,5.499,0
@@ -23,5 +23,5 @@
 				C11.999,1.916,9.083-1,5.5-1L5.5-1z"/>
 		</g>
 	</g>
-</switch>
+</g     >
 </svg>
