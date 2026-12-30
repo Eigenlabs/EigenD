@@ -2112,7 +2112,11 @@ bool host::delete_plugin(void *p)
     pic::logmsg() << "deleting plugin " << p;
     if(p)
     {
-        delete (juce::AudioPluginInstance *)p;
+        // This is not the message thread, which JUCE's plugins need to close, and
+        // wait for. When quitting, the message thread is itself waiting for this
+        // one, so don't wait: EigenD runs its messages once more before it exits.
+        juce::AudioPluginInstance *plugin = (juce::AudioPluginInstance *)p;
+        juce::MessageManager::callAsync([plugin] { delete plugin; });
     }
     return true;
 }
