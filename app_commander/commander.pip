@@ -1,0 +1,39 @@
+<<<
+#include "commander.h"
+>>>
+
+class c2p[commander::c2p_t]
+{
+    c2p()
+    virtual void set_args(const char *) = 0
+    virtual stdstr get_logfile() = 0
+    virtual bool initialise(p2c *) = 0
+    virtual void quit() = 0
+    virtual bool execute(const stdstr &) = 0
+    virtual void window_resized(int,int) = 0
+
+    inline token(self,args)
+    <<<
+        return PyCapsule_New(self,"mediator",0);
+    >>>
+}
+
+class p2c[commander::p2c_t]
+{
+    p2c()
+    virtual void status_changed(const stdstr &, bool) = 0
+    virtual void line_begin() = 0
+    virtual void line_word(const stdstr &, const stdstr &) = 0
+    virtual void line_end(const stdstr &, bool) = 0
+    virtual void dictionary_begin(bool) = 0
+    virtual void dictionary_entry(const stdstr &, const stdstr &) = 0
+    virtual void dictionary_end() = 0
+    virtual void history_begin(int, const stdstr &) = 0
+    virtual void history_word(const stdstr &, const stdstr &) = 0
+    virtual void history_end(const stdstr &, const stdstr &) = 0
+    virtual void history_clear() = 0
+    virtual void scroll_dictionary(float) = 0
+    virtual void scroll_history(float) = 0
+    virtual void set_text_size(int) = 0
+    virtual void set_window_size(int,int) = 0
+}

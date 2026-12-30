@@ -253,7 +253,7 @@ Agents
 
     app_commander
 
-        The (Python/Wx) based Commander
+        The Commander: a JUCE window, with Python behind it
 
     app_eigend2
 
